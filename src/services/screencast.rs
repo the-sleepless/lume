@@ -16,9 +16,12 @@ use zbus::{
     zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
-use crate::{core::wake::wake, services::cast_stream};
+use crate::{
+    core::wake::wake,
+    services::{cast_stream, global_shortcuts, notify::Poster},
+};
 
-const PATH: &str = "/org/freedesktop/portal/desktop";
+pub const PATH: &str = "/org/freedesktop/portal/desktop";
 const NAME: &str = "org.freedesktop.impl.portal.desktop.lume";
 const FRONTEND: &str = "org.freedesktop.portal.Desktop";
 
@@ -121,7 +124,7 @@ fn send(events: &mpsc::Sender<Event>, event: Event) {
     wake();
 }
 
-async fn from_frontend(connection: &zbus::Connection, header: &Header<'_>) -> bool {
+pub async fn from_frontend(connection: &zbus::Connection, header: &Header<'_>) -> bool {
     let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else {
         return false;
     };
@@ -331,7 +334,7 @@ pub struct Screencast {
 }
 
 impl Screencast {
-    pub fn start() -> Self {
+    pub fn start(notices: Poster) -> Self {
         let (sender, events) = mpsc::channel();
         let connection = Arc::new(Mutex::new(None));
         let keep = connection.clone();
@@ -343,6 +346,7 @@ impl Screencast {
             };
             let built = connection::Builder::session()
                 .and_then(|builder| builder.serve_at(PATH, portal))
+                .and_then(|builder| builder.serve_at(PATH, global_shortcuts::Portal::new(notices)))
                 .and_then(|builder| builder.name(NAME))
                 .and_then(|builder| builder.build());
             match built {
@@ -355,6 +359,11 @@ impl Screencast {
             }
         });
         Self { events, connection }
+    }
+
+    /// The portal's connection, shared with the other interfaces served on it.
+    pub fn connection(&self) -> Arc<Mutex<Option<Connection>>> {
+        self.connection.clone()
     }
 
     pub fn next(&self) -> Option<Event> {

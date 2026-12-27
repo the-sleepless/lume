@@ -38,17 +38,22 @@ use crate::{
     core::render::{self, Element, Programs},
     services::{
         screencast::{Reply, Source},
-        settings, userdirs,
+        settings, shortcuts, userdirs,
     },
-    shell::prefs::page,
     shell::theme::{self, Canvas, Sprite, accent},
+    shell::{
+        annotate::{self, Editor, Tool},
+        font::Font,
+        prefs::page,
+    },
     state::Lume,
 };
 
-const BUTTONS: [(Mode, &str); 5] = [
+const BUTTONS: [(Mode, &str); 6] = [
     (Mode::Area, "Area"),
     (Mode::Window, "Window"),
     (Mode::Screen, "Screen"),
+    (Mode::Edit, "Edit"),
     (Mode::Options, "Options"),
     (Mode::Cancel, "Cancel"),
 ];
@@ -63,6 +68,8 @@ pub enum Mode {
     Area,
     Window,
     Screen,
+    /// Turns marking the picture before it is delivered on and off.
+    Edit,
     Options,
     Cancel,
 }
@@ -79,6 +86,107 @@ pub struct Shot {
     anchor: Option<Point<i32, Logical>>,
     selection: Option<Rectangle<i32, Logical>>,
     share: Option<Reply>,
+    editor: Option<Marking>,
+}
+
+/// A selection being marked, and where it is shown on the screen.
+struct Marking {
+    editor: Editor,
+    area: Rectangle<i32, Logical>,
+    shown: Sprite,
+    pressed: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Button {
+    Tool(Tool),
+    Color(usize),
+    Undo,
+    Copy,
+    Save,
+    Cancel,
+}
+
+const MARKING: [(Button, &str); 13] = [
+    (Button::Tool(Tool::Pen), "Pen"),
+    (Button::Tool(Tool::Arrow), "Arrow"),
+    (Button::Tool(Tool::Box), "Box"),
+    (Button::Tool(Tool::Text), "Text"),
+    (Button::Tool(Tool::Blur), "Blur"),
+    (Button::Color(0), ""),
+    (Button::Color(1), ""),
+    (Button::Color(2), ""),
+    (Button::Color(3), ""),
+    (Button::Undo, "Undo"),
+    (Button::Copy, "Copy"),
+    (Button::Save, "Save"),
+    (Button::Cancel, "Cancel"),
+];
+const SWATCH: i32 = 30;
+const WORD: i32 = 82;
+
+/// A button of the marking's toolbar: where it is, what it does and its label.
+type Placed = (Rectangle<i32, Logical>, Button, &'static str);
+
+/// The toolbar of the marking and its buttons, in screen units.
+fn marking_bar(width: i32) -> (Rectangle<i32, Logical>, Vec<Placed>) {
+    let wide = |button| match button {
+        Button::Color(_) => SWATCH,
+        _ => WORD,
+    };
+    let total: i32 = MARKING.iter().map(|(button, _)| wide(*button)).sum::<i32>() + 8;
+    let bar = Rectangle::new(
+        ((width - total) / 2, BAR_TOP).into(),
+        (total, BAR_HEIGHT).into(),
+    );
+    let mut x = bar.loc.x + 4;
+    let buttons = MARKING
+        .iter()
+        .map(|&(button, label)| {
+            let area = Rectangle::new(
+                (x, BAR_TOP + 4).into(),
+                (wide(button), BAR_HEIGHT - 8).into(),
+            );
+            x += wide(button);
+            (area, button, label)
+        })
+        .collect();
+    (bar, buttons)
+}
+
+/// A picture of `size` pixels, as large as fits under the toolbar without
+/// growing past its real size.
+fn placed(size: (u32, u32), zoom: f64, screen: Size<i32, Logical>) -> Rectangle<i32, Logical> {
+    let real = (f64::from(size.0) / zoom, f64::from(size.1) / zoom);
+    let top = BAR_TOP * 2 + BAR_HEIGHT;
+    let room = (f64::from(screen.w - 48), f64::from(screen.h - top - 24));
+    let factor = (room.0 / real.0).min(room.1 / real.1).min(1.0);
+    let shown: Size<i32, Logical> = (
+        ((real.0 * factor) as i32).max(1),
+        ((real.1 * factor) as i32).max(1),
+    )
+        .into();
+    let loc = (
+        (screen.w - shown.w) / 2,
+        top + (screen.h - top - shown.h) / 2,
+    );
+    Rectangle::new(loc.into(), shown)
+}
+
+fn sprite(picture: image::RgbaImage, size: Size<i32, Logical>) -> Sprite {
+    let pixels = (picture.width() as i32, picture.height() as i32);
+    Sprite {
+        buffer: MemoryRenderBuffer::from_slice(
+            &picture.into_raw(),
+            smithay::backend::allocator::Fourcc::Abgr8888,
+            pixels,
+            1,
+            smithay::utils::Transform::Normal,
+            None,
+        ),
+        size,
+        pixels,
+    }
 }
 
 #[derive(Default)]
@@ -220,6 +328,103 @@ fn element(
     .map(Element::Memory)
 }
 
+fn marking_elements(
+    renderer: &mut GlesRenderer,
+    shot: &Shot,
+    marking: &Marking,
+    font: Option<&Font>,
+) -> Vec<Element> {
+    let zoom = shot.zoom;
+    let (bar, buttons) = marking_bar(shot.screen.size.w);
+    let mut canvas = Canvas::new(bar.size.w, bar.size.h);
+    canvas.rounded((0, 0, bar.size.w, bar.size.h), 14, theme::raised());
+    for (area, button, label) in buttons {
+        let x = area.loc.x - bar.loc.x;
+        let (width, height) = (area.size.w, area.size.h);
+        let chosen = button == Button::Tool(marking.editor.tool);
+        if chosen {
+            canvas.rounded((x, 4, width - 4, height), 10, accent());
+        }
+        if let Button::Color(color) = button {
+            if color == marking.editor.color {
+                canvas.rounded((x + 3, 10, 24, 24), 12, theme::text());
+            }
+            canvas.rounded((x + 6, 13, 18, 18), 9, annotate::COLORS[color]);
+        } else if let Some(font) = font {
+            let label = i18n::tr(label);
+            let left = x + (width - 4 - theme::text_width(Some(font), label)) / 2;
+            let color = if chosen {
+                theme::on_accent()
+            } else {
+                theme::text()
+            };
+            canvas.text(font, label, (left, 27), bar.size.w, color);
+        }
+    }
+    let mut elements = Vec::new();
+    elements.extend(element(
+        renderer,
+        zoom,
+        &canvas.into_buffer(),
+        bar.loc,
+        None,
+        None,
+    ));
+    let (width, height) = marking.editor.size();
+    let whole = Rectangle::<f64, Logical>::from_size((f64::from(width), f64::from(height)).into());
+    elements.extend(element(
+        renderer,
+        zoom,
+        &marking.shown,
+        marking.area.loc,
+        Some(whole),
+        Some(marking.area.size),
+    ));
+    elements.extend(element(
+        renderer,
+        zoom,
+        &shot.shade,
+        (0, 0).into(),
+        None,
+        None,
+    ));
+    let whole =
+        Rectangle::<f64, Logical>::from_size((shot.size.0 as f64, shot.size.1 as f64).into());
+    elements.extend(element(
+        renderer,
+        zoom,
+        &shot.frozen,
+        (0, 0).into(),
+        Some(whole),
+        Some(shot.screen.size),
+    ));
+    elements
+}
+
+impl Marking {
+    /// The pixel of the picture under a point of the screen.
+    fn at(&self, point: Point<i32, Logical>) -> annotate::At {
+        let factor = f64::from(self.editor.size().0) / f64::from(self.area.size.w);
+        (
+            f64::from(point.x - self.area.loc.x) * factor,
+            f64::from(point.y - self.area.loc.y) * factor,
+        )
+    }
+
+    fn redraw(&mut self, font: Option<&Font>) {
+        self.shown = sprite(self.editor.picture(font), self.area.size);
+    }
+}
+
+/// Where a finished picture goes.
+#[derive(Clone, Copy, PartialEq)]
+enum Finish {
+    /// As the settings say.
+    Configured,
+    Copy,
+    Save,
+}
+
 impl Lume {
     pub fn request_screenshot(&mut self) {
         self.open_selection(None);
@@ -338,6 +543,7 @@ impl Lume {
             anchor: None,
             selection: None,
             share,
+            editor: None,
         }));
     }
 
@@ -364,6 +570,10 @@ impl Lume {
         }
         let zoom = shot.zoom;
         let logical: Size<i32, Logical> = shot.screen.size;
+        if let Some(marking) = &shot.editor {
+            let font = self.shell.art.font.as_ref();
+            return Some(marking_elements(renderer, shot, marking, font));
+        }
         let bar = bar_area(logical.w, shot.share.is_some());
         let mut canvas = Canvas::new(bar.size.w, bar.size.h);
         canvas.rounded((0, 0, bar.size.w, bar.size.h), 14, theme::raised());
@@ -392,9 +602,13 @@ impl Lume {
                 Mode::Area => "crop",
                 Mode::Window => "window",
                 Mode::Screen => "display",
+                Mode::Edit => "pencil",
                 Mode::Options => "sliders",
                 Mode::Cancel => "close",
             };
+            if *mode == Mode::Edit && settings::SHOT_EDIT.get() == 1 {
+                canvas.rounded((x, 4, BUTTON - 4, BAR_HEIGHT - 8), 10, theme::soft());
+            }
             let label = i18n::tr(label);
             if let Some(font) = font {
                 let width = theme::text_width(Some(font), label);
@@ -457,7 +671,110 @@ impl Lume {
         Some(elements)
     }
 
-    pub fn screenshot_key(&mut self, key: Keysym) {
+    fn marking_pointer(&mut self, button: Option<(u32, ButtonState)>, point: Point<i32, Logical>) {
+        let Screenshot::Open(shot) = &mut self.shell.screenshot else {
+            return;
+        };
+        let width = shot.screen.size.w;
+        let Some(marking) = &mut shot.editor else {
+            return;
+        };
+        let font = self.shell.art.font.as_ref();
+        let at = marking.at(point);
+        let mut finish = None;
+        match button {
+            None if marking.pressed => marking.editor.drag(at),
+            Some((LEFT_BUTTON, ButtonState::Pressed)) => {
+                let pressed = marking_bar(width)
+                    .1
+                    .into_iter()
+                    .find(|(area, ..)| area.contains(point));
+                match pressed.map(|(_, button, _)| button) {
+                    Some(Button::Tool(tool)) => {
+                        marking.editor.commit(font);
+                        marking.editor.tool = tool;
+                    }
+                    Some(Button::Color(color)) => marking.editor.color = color,
+                    Some(Button::Undo) => marking.editor.undo(font),
+                    Some(Button::Copy) => finish = Some(Finish::Copy),
+                    Some(Button::Save) => finish = Some(Finish::Save),
+                    Some(Button::Cancel) => {
+                        self.shell.screenshot = Screenshot::Idle;
+                        return;
+                    }
+                    None if marking.area.contains(point) => {
+                        marking.editor.press(at, font);
+                        marking.pressed = true;
+                    }
+                    None => return,
+                }
+            }
+            Some((LEFT_BUTTON, ButtonState::Released)) if marking.pressed => {
+                marking.editor.release(font);
+                marking.pressed = false;
+            }
+            // Other buttons do not throw the marks away.
+            _ => return,
+        }
+        marking.redraw(font);
+        if let Some(finish) = finish {
+            self.finish_marking(finish);
+        }
+    }
+
+    fn marking_key(&mut self, key: Keysym, mods: u32) {
+        let Screenshot::Open(shot) = &mut self.shell.screenshot else {
+            return;
+        };
+        let Some(marking) = &mut shot.editor else {
+            return;
+        };
+        let font = self.shell.art.font.as_ref();
+        let control = mods & shortcuts::CTRL != 0;
+        let mut finish = None;
+        match key {
+            Keysym::Escape if !marking.editor.typing() => {
+                self.shell.screenshot = Screenshot::Idle;
+                return;
+            }
+            Keysym::Escape => marking.editor.commit(font),
+            Keysym::Return | Keysym::KP_Enter if marking.editor.typing() => {
+                marking.editor.commit(font);
+            }
+            Keysym::Return | Keysym::KP_Enter => finish = Some(Finish::Configured),
+            Keysym::BackSpace => marking.editor.erase(),
+            Keysym::z | Keysym::Z if control => marking.editor.undo(font),
+            Keysym::c | Keysym::C if control => finish = Some(Finish::Copy),
+            Keysym::s | Keysym::S if control => finish = Some(Finish::Save),
+            _ => match key.key_char() {
+                Some(character) if !control => marking.editor.typed(character),
+                _ => return,
+            },
+        }
+        marking.redraw(font);
+        if let Some(finish) = finish {
+            self.finish_marking(finish);
+        }
+    }
+
+    fn finish_marking(&mut self, finish: Finish) {
+        let Screenshot::Open(shot) = std::mem::take(&mut self.shell.screenshot) else {
+            return;
+        };
+        if let Some(mut marking) = shot.editor {
+            let font = self.shell.art.font.as_ref();
+            marking.editor.commit(font);
+            let picture = marking.editor.picture(font);
+            self.deliver_screenshot(picture, finish);
+        }
+    }
+
+    pub fn screenshot_key(&mut self, key: Keysym, mods: u32) {
+        if let Screenshot::Open(shot) = &self.shell.screenshot
+            && shot.editor.is_some()
+        {
+            return self.marking_key(key, mods);
+        }
         match key {
             Keysym::Escape => self.shell.screenshot = Screenshot::Idle,
             Keysym::Return | Keysym::KP_Enter => {
@@ -475,6 +792,18 @@ impl Lume {
             return CursorIcon::Default;
         };
         let local = position.to_i32_round::<i32>() - shot.screen.loc;
+        if let Some(marking) = &shot.editor {
+            let buttons = marking_bar(shot.screen.size.w).1;
+            return if buttons.iter().any(|(area, ..)| area.contains(local)) {
+                CursorIcon::Pointer
+            } else if !marking.area.contains(local) {
+                CursorIcon::Default
+            } else if marking.editor.tool == Tool::Text {
+                CursorIcon::Text
+            } else {
+                CursorIcon::Crosshair
+            };
+        }
         let sharing = shot.share.is_some();
         clickable(button_at(shot.screen.size.w, sharing, local).is_some())
     }
@@ -527,6 +856,10 @@ impl Lume {
         };
         let size = shot.screen.size;
         let point = Point::from((local.x.clamp(0, size.w), local.y.clamp(0, size.h)));
+        if shot.editor.is_some() {
+            self.marking_pointer(button, point);
+            return;
+        }
         let under = shot
             .windows
             .iter()
@@ -549,6 +882,12 @@ impl Lume {
                         self.open_page(page::SCREENSHOT);
                     }
                     Some(Mode::Screen) => self.finish_screenshot(Rectangle::from_size(size)),
+                    Some(Mode::Edit) => {
+                        settings::SHOT_EDIT.set(1 - settings::SHOT_EDIT.get());
+                        if let Err(error) = settings::save() {
+                            eprintln!("screenshot: could not save: {error}");
+                        }
+                    }
                     Some(mode) => {
                         shot.mode = mode;
                         shot.selection = None;
@@ -607,8 +946,28 @@ impl Lume {
         let Some(image) = crop(&shot.pixels, shot.size, physical) else {
             return;
         };
-        let keep = settings::SHOT_SAVE.get() == 1;
-        let copy = !keep || settings::SHOT_COPY.get() == 1;
+        if settings::SHOT_EDIT.get() == 1 {
+            let area = placed(image.dimensions(), shot.zoom, shot.screen.size);
+            shot.editor = Some(Marking {
+                shown: sprite(image.clone(), area.size),
+                editor: Editor::new(image, shot.zoom),
+                area,
+                pressed: false,
+            });
+            (shot.anchor, shot.selection) = (None, None);
+            self.shell.screenshot = Screenshot::Open(shot);
+            return;
+        }
+        self.deliver_screenshot(image, Finish::Configured);
+    }
+
+    fn deliver_screenshot(&mut self, image: image::RgbaImage, finish: Finish) {
+        let keep = match finish {
+            Finish::Configured => settings::SHOT_SAVE.get() == 1,
+            Finish::Copy => false,
+            Finish::Save => true,
+        };
+        let copy = !keep || finish == Finish::Configured && settings::SHOT_COPY.get() == 1;
         let (sender, receiver) = mpsc::channel();
         if copy {
             self.shell.screenshot_png = Some(receiver);

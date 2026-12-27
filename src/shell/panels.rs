@@ -236,9 +236,8 @@ fn extent(spec: &Spec, id: &str, here: bool) -> i32 {
         "clock" if !spec.vertical() => CLOCK,
         "clock" => thickness.max(40),
         "menu" if !spec.vertical() && thickness < 40 => STATUS.min(thickness + 4),
-        "network" | "battery" | "clipboard" | "notifications" | "volume" | "power" | "tray" => {
-            STATUS.min(thickness + 4)
-        }
+        "network" | "battery" | "clipboard" | "notifications" | "volume" | "power"
+        | "microphone" | "tray" => STATUS.min(thickness + 4),
         "desktops" => if here { HERE } else { ELSEWHERE }.min(thickness),
         _ => cell_size(spec),
     }
@@ -313,6 +312,9 @@ impl Lume {
     fn entries(&self, spec: &Spec) -> Vec<Entry> {
         let editing = self.editing().is_some();
         let battery = self.services.monitor.has_battery();
+        let copied =
+            crate::services::settings::HISTORY.get() != 0 && !self.clipboard.history.is_empty();
+        let recording = audio::read().0.recording;
         let mut entries = Vec::new();
         for (index, id) in spec.items.iter().enumerate() {
             let plain = Entry {
@@ -327,6 +329,7 @@ impl Lume {
             let before = entries.len();
             match id.as_str() {
                 "desktops" if self.desktop_count() < 2 => {}
+                "clipboard" if !copied => {}
                 "desktops" => entries.extend((0..self.desktop_count()).map(|desktop| Entry {
                     desktop: Some(desktop),
                     ..plain.clone()
@@ -354,7 +357,13 @@ impl Lume {
                         panels::SYSTEM_ICONS
                             .iter()
                             .filter(|(icon, shown)| {
-                                shown.get() == 1 && (battery || *icon != "battery")
+                                shown.get() == 1
+                                    && match *icon {
+                                        "battery" => battery,
+                                        "clipboard" => copied,
+                                        "microphone" => recording,
+                                        _ => true,
+                                    }
                             })
                             .map(|(icon, _)| Entry {
                                 id: (*icon).to_string(),
@@ -574,7 +583,9 @@ impl Lume {
                 // As a tile, the menu button lines up with the launchers beside it.
                 "menu" if is_tile(spec, &id) => cell_size(spec),
                 "menu" | "clock" | "network" | "battery" | "clipboard" | "notifications"
-                | "volume" | "power" | "tray" | "desktops" | SPACER => spec.thickness as i32 - 6,
+                | "volume" | "power" | "microphone" | "tray" | "desktops" | SPACER => {
+                    spec.thickness as i32 - 6
+                }
                 _ => cell_size(spec),
             };
             let inset = (spec.thickness as i32 - across) / 2;
@@ -812,6 +823,12 @@ impl Lume {
             "notifications" => self.toggle_flyout(Kind::Notifications, Some(panel)),
             "battery" => self.open_page(page::POWER),
             "network" => self.open_page(page::NETWORK),
+            "microphone" => {
+                self.close_flyout();
+                audio::set(Action::MuteMicrophones(
+                    !audio::read().0.microphones_muted(),
+                ));
+            }
             "volume" => {
                 self.close_flyout();
                 audio::set(Action::ToggleMute(audio::Target::Speaker));
@@ -1273,8 +1290,9 @@ impl Lume {
         }
         let unread = self.services.notifications.unread;
         let vertical = spec.vertical();
+        let muted = status.sound.microphones_muted();
         let key = format!(
-            "item-{id}-{width}-{height}-{vertical}-{hovered}-{}-{}-{:?}-{}-{:?}-{unread}",
+            "item-{id}-{width}-{height}-{vertical}-{hovered}-{}-{}-{:?}-{}-{:?}-{unread}-{muted}",
             status.time, status.date, status.volume, status.network, status.battery,
         );
         let status = status.clone();
@@ -1307,6 +1325,8 @@ impl Lume {
                             canvas.glyph("bell-tongue", at, size, text());
                         }
                     }
+                    "microphone" if muted => canvas.glyph("mic-off", at, size, theme::alarm()),
+                    "microphone" => canvas.glyph("mic", at, size, accent()),
                     "volume" => {
                         let name = match status.volume {
                             Some((_, true)) | None => "mute",

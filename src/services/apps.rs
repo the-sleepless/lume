@@ -153,6 +153,56 @@ fn keep(apps: Vec<App>) -> Arc<Vec<App>> {
     apps
 }
 
+/// What to call the application that goes by `id`, which may be its desktop
+/// file, its window class or whatever it chose to tell.
+pub fn name(id: &str) -> String {
+    pretty(&list(), id)
+}
+
+/// Like `name`, for the file name of a running program.
+pub fn program_name(program: &str) -> String {
+    /// Run many applications, so naming one of them would mislead.
+    const SHARED: [&str; 7] = [
+        "sh", "bash", "env", "python", "python3", "electron", "flatpak",
+    ];
+    let apps = list();
+    let owner = apps.iter().find(|app| {
+        app.exec
+            .split_whitespace()
+            .next()
+            .and_then(|command| command.rsplit('/').next())
+            == Some(program)
+    });
+    match owner {
+        Some(app) if !SHARED.contains(&program) => i18n::tr(&app.name).to_string(),
+        _ => pretty(&apps, program),
+    }
+}
+
+fn pretty(apps: &[App], id: &str) -> String {
+    let bare = id.strip_suffix(".desktop").unwrap_or(id);
+    let known = apps.iter().find(|app| {
+        app.id
+            .strip_suffix(".desktop")
+            .unwrap_or(&app.id)
+            .eq_ignore_ascii_case(bare)
+            || app.wm_class.eq_ignore_ascii_case(bare)
+    });
+    if let Some(app) = known {
+        return i18n::tr(&app.name).to_string();
+    }
+    // `org.example.Thing` is at least a Thing.
+    let reverse_domain = bare.matches('.').count() >= 2 && !bare.contains([' ', '/']);
+    match bare.rsplit('.').next() {
+        Some(last) if reverse_domain && !last.is_empty() => {
+            let mut letters = last.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            first.unwrap_or_default() + letters.as_str()
+        }
+        _ => id.to_string(),
+    }
+}
+
 pub fn list() -> Arc<Vec<App>> {
     let cached = LIST.lock().ok().and_then(|list| list.clone());
     cached.unwrap_or_else(reload)
@@ -398,4 +448,18 @@ pub fn save_favorites(favorites: &HashSet<String>) -> std::io::Result<()> {
     let mut lines: Vec<&str> = favorites.iter().map(String::as_str).collect();
     lines.sort_unstable();
     fs::write(path, lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_ids_are_shown_by_name() {
+        let apps = [settings_app()];
+        assert_eq!(pretty(&apps, "lume-settings"), "Settings");
+        assert_eq!(pretty(&apps, "org.kde.batata"), "Batata");
+        assert_eq!(pretty(&apps, "vesktop"), "vesktop");
+        assert_eq!(pretty(&apps, "My App 1.2.3"), "My App 1.2.3");
+    }
 }

@@ -49,7 +49,9 @@ Runtime dependencies are listed in [dist/PKGBUILD](dist/PKGBUILD), the optional 
 - Panels edited on screen, application menu with search and favorites, window previews, system tray and desktop widgets.
 - Themes, wallpapers, icon packs and desktop icons. Dark by default, and applications follow it.
 - Settings window with search; risky changes revert unless confirmed.
-- Screenshot application, notifications, clipboard history, sound per device and application, screen sharing through the portal.
+- Alt+Tab with the contents of each window; global shortcuts for applications (push-to-talk) with keys you choose.
+- Brightness also on monitors without a backlight.
+- Screenshot application with marking, notifications (also of crashed programs), clipboard history of texts and images, microphone switch while in use, sound per device and application, screen sharing through the portal.
 - Lock screen with limited password attempts; X11 applications through XWayland.
 - Several monitors, resolution, rotation and ICC profiles (hardware session only).
 - Files with Dolphin and system monitor from Plasma. Your autostart files run unless turned off in Startup; the system's only once turned on.

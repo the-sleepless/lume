@@ -9,6 +9,7 @@ use smithay::{
 };
 
 use crate::{
+    services::apps,
     shell::{
         decor::title_and_app,
         overview::Piece,
@@ -235,7 +236,11 @@ impl Lume {
 
     fn card_label(&mut self, window: &Window, hovered: bool) -> Sprite {
         let (title, app) = title_and_app(window);
-        let title = if title.is_empty() { app } else { title };
+        let title = if title.is_empty() {
+            apps::name(&app)
+        } else {
+            title
+        };
         let here = self.focused_window().as_ref() == Some(window);
         let key = format!("preview-{title}-{hovered}-{here}");
         self.shell.art.cached(key, CARD, |canvas, font, _| {

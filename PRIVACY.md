@@ -7,11 +7,13 @@ Lume has no telemetry, account, ads or server. It does not send data to the proj
 | Data | Where |
 |---|---|
 | Settings, panels, widgets and shortcuts | `~/.config/lume/` |
-| Clipboard history (when turned on) | Memory only; gone when the session ends |
+| Clipboard history (when turned on): texts and images | Memory only; gone when the session ends |
 | Resized copy of your profile picture | `~/.cache/lume/` |
 | Count of failed unlock attempts | `~/.local/state/lume/attempts` |
 | Crash log: error messages and backtraces, never sent anywhere | `~/.local/state/lume/crash.log` |
 | Profile picture | Handed to AccountsService when you choose one |
+
+To tell you when one of your programs crashes, Lume reads its name and signal from the system journal. To show the microphone icon, it asks the sound server whether a program is recording; it never records.
 
 Turn off clipboard history in Settings if you copy passwords or other sensitive data.
 

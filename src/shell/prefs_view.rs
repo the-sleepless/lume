@@ -4,6 +4,7 @@ use crate::shell::theme::Font;
 use crate::{
     services::apps,
     services::audio::{Level, Target},
+    services::global_shortcuts,
     services::rules,
     services::settings::{self, Setting},
     services::shortcuts,
@@ -101,6 +102,9 @@ enum Control {
     Shortcut(usize, bool),
     /// Application, its keys and whether it is being recorded.
     AppShortcut(String, Vec<String>, bool),
+    /// The settings key of a running application's action, and whether it is
+    /// being recorded.
+    GlobalShortcut(String, bool),
 }
 
 struct Row {
@@ -736,7 +740,12 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                         ("+".into(), Act::Brightness(10)),
                     ]),
                 )),
-                None => list.push(note("This computer offers no system brightness control.")),
+                None => list.push(slider(
+                    "Brightness",
+                    "Dims the picture of the monitor",
+                    &settings::BRIGHTNESS,
+                    percent(prefs, &settings::BRIGHTNESS),
+                )),
             }
             list
         }
@@ -892,6 +901,24 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                 "",
                 Control::Buttons(vec![("Add".into(), Act::Open(Menu::Shortcut))]),
             ));
+            let actions = global_shortcuts::actions();
+            if !actions.is_empty() {
+                list.push(heading("Shortcuts of running applications"));
+            }
+            for action in actions {
+                let key = action.key();
+                let recording = prefs.recording_global.as_ref() == Some(&key);
+                let detail = shortcuts::decode(&prefs.read(&key))
+                    .map(|(mods, sym)| shortcuts::names(mods, sym).join(" + "))
+                    .unwrap_or_default();
+                let mut item = row(
+                    format!("{}: {}", apps::name(&action.app), action.description),
+                    "",
+                    Control::GlobalShortcut(key, recording),
+                );
+                item.detail = detail;
+                list.push(item);
+            }
             list.push(heading("Defaults"));
             list.push(row(
                 "Restore all original shortcuts",
@@ -949,7 +976,7 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
             for (index, app) in apps.iter().enumerate() {
                 let detail = rules::get(app).describe();
                 list.push(action(
-                    app.clone(),
+                    apps::name(app),
                     &detail,
                     "Remove",
                     Act::ForgetRule(index),
@@ -1317,7 +1344,9 @@ impl View<'_> {
             | Control::Themes
             | Control::Wallpapers(_)
             | Control::Keyboard(_) => None,
-            Control::Shortcut(..) | Control::AppShortcut(..) => Some(46),
+            Control::Shortcut(..) | Control::AppShortcut(..) | Control::GlobalShortcut(..) => {
+                Some(46)
+            }
             control => {
                 let wide = self.control_width(control, width);
                 let mut height = if wide > 0 && width - wide < 220 {
@@ -1401,6 +1430,21 @@ impl View<'_> {
                 let label = if stored.is_empty() { "Remove" } else { "Reset" };
                 let clear = Some((label, Act::ClearApp(app.clone())));
                 let keys = (keys.clone(), recording, Act::RecordApp(app.clone()), clear);
+                self.shortcut(keys, &item.title, (x, y, width));
+                return 46;
+            }
+            Control::GlobalShortcut(ref key, recording) => {
+                let keys = shortcuts::decode(&self.text_value(key))
+                    .map(|(mods, sym)| shortcuts::names(mods, sym))
+                    .unwrap_or_default();
+                let clear = (!keys.is_empty()).then(|| ("Remove", Act::ClearGlobal(key.clone())));
+                // Without keys there would be nothing to click.
+                let keys = if keys.is_empty() {
+                    vec![i18n::tr("Choose…").to_string()]
+                } else {
+                    keys
+                };
+                let keys = (keys, recording, Act::RecordGlobal(key.clone()), clear);
                 self.shortcut(keys, &item.title, (x, y, width));
                 return 46;
             }

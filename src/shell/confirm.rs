@@ -1,4 +1,5 @@
 use crate::i18n;
+use crate::services::apps;
 use crate::shell::pointer::clickable;
 use smithay::input::pointer::CursorIcon;
 use std::time::Instant;
@@ -195,7 +196,11 @@ impl Lume {
                     continue;
                 }
                 let (title, class) = title_and_app(&window);
-                let name = if title.is_empty() { class } else { title };
+                let name = if title.is_empty() {
+                    apps::name(&class)
+                } else {
+                    title
+                };
                 let source = Source {
                     window: Some(window),
                     at: screen.loc.into(),
@@ -219,7 +224,11 @@ impl Lume {
         self.shell.overview = Default::default();
         self.shell.screenshot = Default::default();
         self.shell.confirm_at = screen.loc;
-        let app = app.chars().filter(|c| !c.is_control()).take(40).collect();
+        let app = apps::name(&app)
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(40)
+            .collect();
         self.shell.confirm = Some(Confirm {
             since: Instant::now(),
             change: Change::Share {

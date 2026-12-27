@@ -1,3 +1,4 @@
+pub mod annotate;
 pub mod confirm;
 pub mod context;
 pub mod decor;

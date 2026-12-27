@@ -82,6 +82,8 @@ pub static GLASS: Setting = Setting::range("opacity", 80, 40, 98, 2);
 pub static SCALE: Setting = Setting::range("scale", 100, 100, 200, 5);
 pub static TEXT_SCALE: Setting = Setting::range("text-scale", 100, 80, 200, 5);
 pub static NIGHT: Setting = Setting::choice("night-light", 0, &["Off", "On", "From 19:00 to 7:00"]);
+/// For monitors without a backlight, dimmed in the picture itself.
+pub static BRIGHTNESS: Setting = Setting::range("brightness", 75, 25, 100, 5);
 pub static WARMTH: Setting = Setting::range("temperature", 4000, 2000, 6000, 100);
 pub static BLUR: Setting = Setting::range("blur", 50, 0, 100, 10);
 pub static ANIMATION: Setting = Setting::choice("animation", 0, &["Zoom", "Slide", "Fade"]);
@@ -138,11 +140,13 @@ pub static SHOT_DELAY: Setting = Setting::choice(
 );
 pub const SHOT_DELAY_SECONDS: [u64; 5] = [0, 1, 3, 5, 10];
 
+pub static SHOT_EDIT: Setting = Setting::choice("shot-edit", 0, &["No", "Yes"]);
 pub static TRAY_NETWORK: Setting = Setting::choice("tray-network", 1, &["No", "Yes"]);
 pub static TRAY_BATTERY: Setting = Setting::choice("tray-battery", 1, &["No", "Yes"]);
 pub static TRAY_CLIPBOARD: Setting = Setting::choice("tray-clipboard", 1, &["No", "Yes"]);
 pub static TRAY_NOTIFICATIONS: Setting = Setting::choice("tray-notifications", 1, &["No", "Yes"]);
 pub static TRAY_VOLUME: Setting = Setting::choice("tray-volume", 1, &["No", "Yes"]);
+pub static TRAY_MICROPHONE: Setting = Setting::choice("tray-microphone", 1, &["No", "Yes"]);
 pub static TRAY_POWER: Setting = Setting::choice("tray-power", 1, &["No", "Yes"]);
 
 pub const BLANK_MINUTES: [u64; 5] = [0, 1, 5, 10, 30];
@@ -153,7 +157,7 @@ pub static MENU_VIEW: Setting = Setting::choice("menu-view", 0, &["List", "Grid"
 pub static MENU_PLACE: Setting = Setting::choice("menu-place", 0, &["At the button", "Centered"]);
 pub static MENU_NEW: Setting = Setting::choice("menu-new-apps", 1, &["No", "Yes"]);
 
-pub const ALL: [&Setting; 54] = [
+pub const ALL: [&Setting; 57] = [
     &MENU_SIZE,
     &MENU_VIEW,
     &MENU_PLACE,
@@ -185,6 +189,7 @@ pub const ALL: [&Setting; 54] = [
     &TEXT_SCALE,
     &NIGHT,
     &WARMTH,
+    &BRIGHTNESS,
     &REPEAT_RATE,
     &REPEAT_DELAY,
     &SWITCH,
@@ -202,12 +207,14 @@ pub const ALL: [&Setting; 54] = [
     &SHOT_SAVE,
     &SHOT_COPY,
     &SHOT_DELAY,
+    &SHOT_EDIT,
     &TRAY_NETWORK,
     &TRAY_BATTERY,
     &TRAY_CLIPBOARD,
     &TRAY_NOTIFICATIONS,
     &TRAY_VOLUME,
     &TRAY_POWER,
+    &TRAY_MICROPHONE,
 ];
 
 pub static TERMINAL: Setting =

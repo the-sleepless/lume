@@ -34,13 +34,14 @@ pub const BUILTIN: [(&str, &str); 9] = [
 pub const SPACER: &str = "spacer";
 
 /// The system's own icons inside the tray, each of which can be turned off.
-pub const SYSTEM_ICONS: [(&str, &Setting); 6] = [
+pub const SYSTEM_ICONS: [(&str, &Setting); 7] = [
     ("network", &settings::TRAY_NETWORK),
     ("battery", &settings::TRAY_BATTERY),
     ("clipboard", &settings::TRAY_CLIPBOARD),
     ("notifications", &settings::TRAY_NOTIFICATIONS),
     ("volume", &settings::TRAY_VOLUME),
     ("power", &settings::TRAY_POWER),
+    ("microphone", &settings::TRAY_MICROPHONE),
 ];
 
 #[derive(Clone, PartialEq, Debug)]
@@ -179,9 +180,11 @@ fn gather_tray(panels: &mut [Spec]) -> Vec<(&'static str, &'static Setting)> {
     let absent = SYSTEM_ICONS
         .into_iter()
         .filter(|(icon, _)| {
-            !panels
-                .iter()
-                .any(|spec| spec.items.iter().any(|item| item == icon))
+            // Never an item of its own, so its absence says nothing.
+            *icon != "microphone"
+                && !panels
+                    .iter()
+                    .any(|spec| spec.items.iter().any(|item| item == icon))
         })
         .collect();
     for spec in panels {

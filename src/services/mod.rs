@@ -5,8 +5,10 @@ pub mod audio;
 pub mod autostart;
 pub mod cast_stream;
 pub mod color;
+pub mod crashes;
 pub mod desktop;
 pub mod face;
+pub mod global_shortcuts;
 pub mod launchers;
 pub mod logind;
 pub mod media;
@@ -29,8 +31,8 @@ pub mod users;
 pub mod widgets;
 
 use crate::services::{
-    apps::Installed, media::Media, notify::Notifications, screencast::Screencast, status::Monitor,
-    tray::Tray,
+    apps::Installed, global_shortcuts::GlobalShortcuts, media::Media, notify::Notifications,
+    screencast::Screencast, status::Monitor, tray::Tray,
 };
 
 pub struct Services {
@@ -40,16 +42,20 @@ pub struct Services {
     pub media: Media,
     pub installed: Installed,
     pub screencast: Screencast,
+    pub global_shortcuts: GlobalShortcuts,
 }
 
 impl Services {
     pub fn new() -> Self {
         let notifications = Notifications::start();
+        crashes::start(notifications.poster());
+        let screencast = Screencast::start(notifications.poster());
         Self {
+            global_shortcuts: GlobalShortcuts::new(screencast.connection()),
             monitor: Monitor::start(notifications.poster()),
             notifications,
             installed: Installed::new(),
-            screencast: Screencast::start(),
+            screencast,
             tray: Tray::start(),
             media: Media::start(),
         }

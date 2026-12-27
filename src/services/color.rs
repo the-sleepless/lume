@@ -133,6 +133,13 @@ fn white(kelvin: f32) -> [f32; 3] {
     [1.0, green(t) / green(65.0), blue(t) / blue(65.0)]
 }
 
+/// Lowers the brightness of a monitor to `percent`.
+pub fn dim(tables: &mut [Vec<u16>; 3], percent: usize) {
+    for value in tables.iter_mut().flatten() {
+        *value = (u32::from(*value) * percent.min(100) as u32 / 100) as u16;
+    }
+}
+
 /// Adds the night light to the calibration of a monitor.
 pub fn warm(tables: &mut [Vec<u16>; 3], kelvin: usize) {
     for (table, factor) in tables.iter_mut().zip(white(kelvin as f32)) {
@@ -165,6 +172,17 @@ mod tests {
         data.extend((tag.len() as u32).to_be_bytes());
         data.extend(tag);
         data
+    }
+
+    #[test]
+    fn dimming_scales_every_channel() {
+        let mut tables = identity(256);
+        dim(&mut tables, 25);
+        assert!(
+            tables
+                .iter()
+                .all(|table| table[255] == 16383 && table[0] == 0)
+        );
     }
 
     #[test]

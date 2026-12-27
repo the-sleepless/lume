@@ -1,4 +1,5 @@
 use crate::core::wake::wake;
+use crate::services::apps;
 use crate::services::process::Detach;
 use std::{
     collections::HashMap,
@@ -310,7 +311,7 @@ impl Server {
         self.post(
             Notification {
                 id: 0,
-                app: cut(app_name, APP),
+                app: cut(apps::name(&app_name), APP),
                 summary: cut(summary, SUMMARY),
                 body: cut(body, BODY),
                 icon: icon(&app_icon, &mut hints),

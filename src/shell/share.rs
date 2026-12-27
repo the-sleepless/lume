@@ -28,6 +28,7 @@ use crate::{
         wake::wake,
     },
     services::{cast_stream, screencast::Event},
+    shell::prefs::page,
     shell::{
         screenshot,
         theme::{self, Canvas},
@@ -131,6 +132,14 @@ fn window_elements(
 
 impl Lume {
     pub fn advance_screencast(&mut self) {
+        if self.services.global_shortcuts.sync()
+            && let Some(prefs) = self.prefs()
+        {
+            prefs.revision += 1;
+        }
+        if self.services.global_shortcuts.take_configure() {
+            self.open_page(page::SHORTCUTS);
+        }
         while let Some(event) = self.services.screencast.next() {
             match event {
                 Event::Ask { app, types, reply } => {

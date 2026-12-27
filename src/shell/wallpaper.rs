@@ -118,6 +118,11 @@ impl Wallpapers {
             .or_else(|| self.ready.values().next())
             .map(|(_, buffer)| buffer.clone())
     }
+
+    /// Whether everything asked for has been painted.
+    pub fn settled(&self) -> bool {
+        !self.ready.is_empty() && self.pending.is_empty()
+    }
 }
 
 pub const THUMBNAIL: (u32, u32) = (212, 119);

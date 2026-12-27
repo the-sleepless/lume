@@ -20,7 +20,9 @@ use smithay::{
 };
 
 use crate::{
-    core::{clipboard::Clipboard, globals::Globals, outputs::Outputs, windows::Windows},
+    core::{
+        clipboard::Clipboard, globals::Globals, input::Taken, outputs::Outputs, windows::Windows,
+    },
     services::{Services, settings},
     shell::Shell,
 };
@@ -39,6 +41,7 @@ pub struct Lume {
     pub last_input: Instant,
     pub super_armed: bool,
     pub super_tapped: bool,
+    pub taken: Taken,
     pub absolute_pointer: bool,
     pub blanked: bool,
     pub look: (bool, bool, u64),
@@ -117,6 +120,7 @@ impl Lume {
             last_input: Instant::now(),
             super_armed: false,
             super_tapped: false,
+            taken: Taken::default(),
             absolute_pointer: false,
             blanked: false,
             look: (settings::light(), settings::night(), 1.0f64.to_bits()),

@@ -61,7 +61,7 @@ use crate::{
     core::pacing::{HIDDEN, Pacing, frame_time},
     core::render::{self, Element},
     core::wake,
-    services::{color, settings},
+    services::{color, settings, system},
     state::Lume,
 };
 
@@ -95,10 +95,12 @@ struct Tty {
     program: render::Programs,
     cursors: Cursors,
     active: bool,
-    tint: Option<usize>,
+    tint: (Option<usize>, usize),
     pacing: Pacing,
     /// Some monitor's windows still wait for their callbacks.
     owed: bool,
+    /// When the shell last moved on.
+    advanced: Instant,
     gbm: GbmDevice<DrmDeviceFd>,
 }
 
@@ -253,7 +255,7 @@ pub fn init(
     arrange(&mut screens, state);
     state.outputs.castable = true;
     for screen in &screens {
-        apply_profile(&drm, screen, None);
+        apply_profile(&drm, screen, wanted_tint());
     }
 
     let program = render::programs(&mut renderer)?;
@@ -280,9 +282,10 @@ pub fn init(
         program,
         cursors: Cursors::default(),
         active: true,
-        tint: None,
+        tint: (None, 100),
         pacing: Pacing::new(),
         owed: false,
+        advanced: Instant::now(),
         gbm,
     }));
     let handle = event_loop.handle();
@@ -309,6 +312,7 @@ pub fn init(
     handle.insert_source(session_events, move |event, _, state| match event {
         SessionEvent::PauseSession => {
             libinput.suspend();
+            state.services.global_shortcuts.release_all();
             let mut tty = shared.borrow_mut();
             tty.active = false;
             tty.drm.pause();
@@ -447,14 +451,16 @@ fn open_screen(
     }))
 }
 
-/// The colour temperature to show now, when the night light is on.
-fn night_tint() -> Option<usize> {
-    settings::night().then(|| settings::WARMTH.get())
+/// The colour temperature to show now, when the night light is on, and the
+/// brightness.
+fn wanted_tint() -> (Option<usize>, usize) {
+    let night = settings::night().then(|| settings::WARMTH.get());
+    (night, system::picture_brightness())
 }
 
 /// Loads the monitor's calibration, warmed by `tint`. Tells whether the
 /// monitor took it.
-fn apply_profile(drm: &DrmDevice, screen: &Screen, tint: Option<usize>) -> bool {
+fn apply_profile(drm: &DrmDevice, screen: &Screen, (night, light): (Option<usize>, usize)) -> bool {
     let name = screen.output.name();
     let path = settings::text(&format!("profile-{name}"));
     let Ok(info) = drm.get_crtc(screen.crtc) else {
@@ -472,9 +478,10 @@ fn apply_profile(drm: &DrmDevice, screen: &Screen, tint: Option<usize>) -> bool 
             color::identity(size)
         })
     };
-    if let Some(kelvin) = tint {
+    if let Some(kelvin) = night {
         color::warm(&mut tables, kelvin);
     }
+    color::dim(&mut tables, light);
     let [red, green, blue] = tables;
     drm.set_gamma(screen.crtc, &red, &green, &blue)
         .inspect_err(|error| eprintln!("failed to set the colors of {name}: {error}"))
@@ -483,7 +490,7 @@ fn apply_profile(drm: &DrmDevice, screen: &Screen, tint: Option<usize>) -> bool 
 
 impl Tty {
     fn calibrate(&mut self, state: &mut Lume) {
-        self.tint = night_tint();
+        self.tint = wanted_tint();
         let mut taken = true;
         for screen in &self.screens {
             taken &= apply_profile(&self.drm, screen, self.tint);
@@ -622,7 +629,7 @@ fn draw(tty: &Shared, handle: &LoopHandle<'static, Lume>, state: &mut Lume) {
         if std::mem::take(&mut state.outputs.displays_changed) {
             arrange(&mut tty.screens, state);
             tty.calibrate(state);
-        } else if tty.tint != night_tint() {
+        } else if tty.tint != wanted_tint() {
             tty.calibrate(state);
         }
         tty.pacing.frame = frame_time(
@@ -678,7 +685,14 @@ impl Tty {
     fn render(&mut self, state: &mut Lume) {
         render::release_textures(&mut self.renderer);
         state.shell.menu.refresh(&mut state.shell.art);
-        state.advance();
+        // Each monitor's page flip draws a frame, but the shell only has to
+        // move on once per refresh.
+        let now = Instant::now();
+        if self.screens.len() < 2 || now.duration_since(self.advanced) >= self.pacing.frame * 3 / 4
+        {
+            self.advanced = now;
+            state.advance();
+        }
         state.globals.protocols.import_pending(&mut self.renderer);
         if state.blanked {
             self.turn_off();

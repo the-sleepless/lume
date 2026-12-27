@@ -24,7 +24,7 @@ pub enum Command {
     Screenshot,
 }
 
-const CTRL: u32 = 1;
+pub const CTRL: u32 = 1;
 const ALT: u32 = 2;
 pub const SHIFT: u32 = 4;
 pub const SUPER: u32 = 8;
@@ -90,7 +90,7 @@ fn key(index: usize) -> String {
     format!("shortcut-{index}")
 }
 
-fn decode(stored: &str) -> Option<(u32, u32)> {
+pub fn decode(stored: &str) -> Option<(u32, u32)> {
     let (mods, sym) = stored.split_once(':')?;
     Some((mods.parse().ok()?, sym.parse().ok()?))
 }
@@ -192,6 +192,7 @@ pub fn app_key(app: &str) -> String {
 /// The stored value of an application whose shortcut was removed.
 pub const NONE: &str = "none";
 pub const APP_PREFIX: &str = "app-shortcut-";
+pub const GLOBAL_PREFIX: &str = "global-shortcut-";
 
 pub struct AppBinding<'a> {
     pub app: &'a str,
@@ -257,6 +258,33 @@ pub fn propose_app(
         return Err(i18n::fill("Already used by \"{}\"", &[name]));
     }
     Ok((app_key(app), format!("{mods}:{sym}")))
+}
+
+/// Keys for an action an application runs in the background. Lume's own and
+/// the applications' launch shortcuts come first, and so do other actions.
+pub fn propose_global(
+    mods: u32,
+    sym: u32,
+    launchers: &[(&str, &str, u32, u32)],
+    others: &[(String, (u32, u32))],
+    read: &dyn Fn(&str) -> String,
+) -> Result<String, String> {
+    if !usable(mods, sym) {
+        return Err("Use Ctrl, Alt or Super with the key".into());
+    }
+    let command = owner(LIST.len(), (mods, sym), read).map(|other| i18n::tr(LIST[other].1));
+    let launcher = launchers
+        .iter()
+        .find(|entry| (entry.2, entry.3) == (mods, sym))
+        .map(|entry| i18n::tr(entry.1));
+    let action = others
+        .iter()
+        .find(|other| other.1 == (mods, sym))
+        .map(|other| other.0.as_str());
+    if let Some(name) = command.or(launcher).or(action) {
+        return Err(i18n::fill("Already used by \"{}\"", &[name]));
+    }
+    Ok(format!("{mods}:{sym}"))
 }
 
 /// The change that removes an application's shortcut, or brings its default

@@ -388,7 +388,9 @@ impl Lume {
         } else {
             Vec::new()
         };
-        if id != SPACER {
+        // Arranging the panel belongs to edit mode.
+        let editing = self.editing().is_some();
+        if editing && id != SPACER {
             let (back, forward) = if spec.vertical() {
                 ("Move up", "Move down")
             } else {
@@ -413,8 +415,10 @@ impl Lume {
         if id == "tray" {
             items.push((Item::ConfigureTray, "Configure system tray"));
         }
-        items.push((Item::Remove, "Remove from panel"));
-        items.push((Item::EditPanels, "Edit this panel"));
+        if editing {
+            items.push((Item::Remove, "Remove from panel"));
+            items.push((Item::EditPanels, "Edit this panel"));
+        }
         items
     }
 

@@ -59,7 +59,7 @@ Drag an item to reorder or move it between panels (it may appear more than once)
 
 ## System tray
 
-One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once; application icons always show. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
+One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once; application icons always show. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
 
 ## Application menu
 
@@ -79,7 +79,7 @@ Entries are grouped with separators, always in this order: open, window state, m
 
 | Target | Entries |
 | --- | --- |
-| Panel item | Move, remove, edit this panel; the tray also opens its settings; apps also open, pin, favorite and launcher actions (edit, new, reset or delete) |
+| Panel item | In edit mode: move, remove, edit this panel. Always: the tray opens its settings; apps also open, pin, favorite and launcher actions (edit, new, reset or delete). An item with nothing to offer shows no menu |
 | Panel background | Edit this panel, new launcher |
 | Volume | Output and microphone sliders with mute, sound settings, then the panel item entries |
 | Application in the menu | Open, pin, favorite, launcher actions |
@@ -94,7 +94,7 @@ An entry belongs only if it acts on what was right-clicked or on the place itsel
 
 Settings > Shortcuts groups them by windows, desktops, applications and system. Click a combination and press the new one; one in use is refused and names its owner. **Reset** appears on changed rows; settings search finds shortcuts by key.
 
-Applications keep the default their `.desktop` file declares (`X-KDE-Shortcuts`, e.g. Super+Esc for the system monitor); shortcuts of desktop actions are not read. **Application shortcuts** lists those that have one, to change or remove, and adds one to any application. Conflicts: Lume's own wins, then the user's choice, then the declared default. Esc cancels recording only when pressed alone.
+Applications keep the default their `.desktop` file declares (`X-KDE-Shortcuts`, e.g. Super+Esc for the system monitor); shortcuts of desktop actions are not read. Running applications that use the GlobalShortcuts portal (in Vesktop, turn on its portal option) get a section of their own where each action is given keys; they suggest none, and the application is not told of any other key. The focused window keeps the keyboard, so a game is not interrupted by push-to-talk. **Application shortcuts** lists those that have one, to change or remove, and adds one to any application. Conflicts: Lume's own wins, then the user's choice, then the declared default. Esc cancels recording only when pressed alone.
 
 ## Screenshots
 
@@ -103,6 +103,8 @@ The tool is part of Lume, listed as the application **Screenshot** so it can be 
 - Save automatically (on): PNG in a folder of the pictures folder; folder and file names are in the interface language.
 - Copy to clipboard (on): always on while not saving.
 - Delay (none, 1, 3, 5 or 10 s): counts down on screen, leaving the desktop usable to open a menu first. It does not apply when picking a region to share.
+
+With **Edit** on in the toolbar (remembered), a selection opens for marking before it is delivered: pen, arrow, box, text and blur, four colors, Undo (Ctrl+Z), Copy (Ctrl+C) and Save (Ctrl+S). Enter does what the settings above say; Esc ends a text, or discards the picture. Blur uses coarse blocks. Text takes no dead keys or input methods.
 
 ## Launchers
 
@@ -120,8 +122,10 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 
 ## Windows and keys
 
-- Alt+Tab lists the desktop's windows, minimized included, while Alt is held; a quick press goes back to the previous one.
+- Alt+Tab shows the contents of the desktop's windows, minimized included, while Alt is held; a quick press goes back to the previous one. The pictures shrink when there are many.
+- A shortcut of Lume or of an application is not passed to the focused window: its key never arrives and, until Ctrl, Alt or Super are released, the window has no keyboard.
 - New windows open centred on the pointer's monitor (dialogs over their parent) and shrink to fit the free area. Floating windows cast a shadow.
+- Settings > Screen sets the brightness. With no backlight (desktop monitors) the picture itself is dimmed, from 25% to 100%, 75% by default.
 - Brightness keys change brightness; media keys control the Spotify player. Laptops warn at 15% and 5% of battery.
 - Application search also reads generic names and keywords, ranked.
 - The overview (Super+W) shows a card per desktop, all monitors in it, and the current windows: click a card to switch, drag a window onto one to move it, click a window to focus it or close it with the hover button.
@@ -134,9 +138,11 @@ Settings > Effects & Animations: one switch and one speed slider (50% to 200%) f
 
 ## Clipboard, notifications and clock
 
-Each entry of the clipboard history and each notification can be removed alone. A one-line entry can be edited (Enter saves, Esc cancels). The clock widget's context menu hides the time or the date.
+The history keeps texts up to 1 MiB and the five latest images; its tray icon shows only while it has something. Each entry of the clipboard history and each notification can be removed alone. A one-line entry can be edited (Enter saves, Esc cancels). The clock widget's context menu hides the time or the date.
 
 ## Notifications
+
+When one of your programs crashes, a notification names it and the signal, at most once a minute for the same program.
 
 Up to three popups, newest on top; a full stack drops the oldest non-critical one. A popup shows icon or image, several lines and up to three buttons. Critical ones stay until dismissed and show even with "do not disturb". History keeps icon and two lines.
 

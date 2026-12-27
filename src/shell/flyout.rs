@@ -1,3 +1,4 @@
+use crate::core::clipboard::Copied;
 use crate::i18n;
 use crate::services::panels;
 use crate::services::process::Detach;
@@ -421,6 +422,7 @@ fn paint_tray(p: &mut Painter, width: i32) {
         ("Notifications", "bell"),
         ("Volume", "volume"),
         ("Power", "power"),
+        ("Microphone in use", "mic"),
     ];
     for (index, ((label, icon), (_, setting))) in
         names.into_iter().zip(panels::SYSTEM_ICONS).enumerate()
@@ -541,7 +543,7 @@ fn paint_empty(p: &mut Painter, message: &str, width: i32) -> i32 {
 
 fn paint_clipboard(
     p: &mut Painter,
-    history: &[Arc<str>],
+    history: &[Copied],
     editing: Option<&(Arc<str>, Input)>,
     width: i32,
     height: i32,
@@ -562,7 +564,7 @@ fn paint_clipboard(
             break;
         }
         if let Some((old, field)) = editing
-            && old == entry
+            && entry.text() == Some(old)
         {
             let style = Style {
                 focused: true,
@@ -585,13 +587,36 @@ fn paint_clipboard(
             "close",
             Action::RemoveCopy(row),
         );
-        // The field holds one line, so longer texts would lose the rest.
-        if !entry.trim_end_matches('\n').contains('\n') {
-            right -= 30;
-            p.tool((right, area.1 + 4, 28, 28), "pencil", Action::EditCopy(row));
+        match entry {
+            Copied::Text(entry) => {
+                // The field holds one line, so longer texts would lose the rest.
+                if !entry.trim_end_matches('\n').contains('\n') {
+                    right -= 30;
+                    p.tool((right, area.1 + 4, 28, 28), "pencil", Action::EditCopy(row));
+                }
+                let start: String = entry.chars().take(200).collect();
+                let line = start.split_whitespace().collect::<Vec<_>>().join(" ");
+                p.raw(&line, area.0 + 12, area.1 + 23, right - 6, text());
+            }
+            Copied::Image(picture) => {
+                let (width, height) = picture.preview_size;
+                let factor = (56.0 / width.max(1) as f32).min(28.0 / height.max(1) as f32);
+                let shown = (
+                    ((width as f32 * factor) as i32).max(1),
+                    ((height as f32 * factor) as i32).max(1),
+                );
+                let at = (
+                    area.0 + 8 + (56 - shown.0) / 2,
+                    area.1 + 4 + (28 - shown.1) / 2,
+                    shown.0,
+                    shown.1,
+                );
+                p.canvas.image(&picture.preview, picture.preview_size, at);
+                let size = picture.size;
+                let label = i18n::fill("Image {}×{}", &[&size.0.to_string(), &size.1.to_string()]);
+                p.raw(&label, area.0 + 74, area.1 + 23, right - 6, text());
+            }
         }
-        let line = entry.split_whitespace().collect::<Vec<_>>().join(" ");
-        p.raw(&line, area.0 + 12, area.1 + 23, right - 6, text());
         p.hits.push((area, action));
         end = area.1 + area.3 + 14;
     }
@@ -873,7 +898,7 @@ impl Lume {
                 self.close_flyout();
             }
             Action::EditCopy(index) => {
-                if let Some(entry) = self.clipboard.history.get(index)
+                if let Some(entry) = self.clipboard.history.get(index).and_then(Copied::text)
                     && flyout.editing.as_ref().is_none_or(|(old, _)| old != entry)
                 {
                     let field = Input::new(entry.trim_end_matches('\n'));
@@ -927,9 +952,11 @@ impl Lume {
             _ => Vec::new(),
         };
         let live = match flyout.kind {
-            Kind::Clipboard => self.clipboard.history.first().map_or(0, |first| {
-                first.as_ptr() as u64 + self.clipboard.history.len() as u64
-            }),
+            Kind::Clipboard => self
+                .clipboard
+                .history
+                .first()
+                .map_or(0, |first| first.id() + self.clipboard.history.len() as u64),
             Kind::Notifications => {
                 let minutes = list.iter().map(|item| item.at.elapsed().as_secs() / 60);
                 self.services.notifications.revision() + minutes.sum::<u64>()

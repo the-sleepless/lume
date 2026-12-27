@@ -1,5 +1,6 @@
 use crate::core::wake::wake;
-use std::{fs, path::Path, process::Command, sync::OnceLock};
+use crate::services::settings;
+use std::{fs, path::Path, process::Command, sync::LazyLock, sync::OnceLock};
 use std::{sync::mpsc, thread};
 
 use smithay::input::keyboard::xkb;
@@ -255,6 +256,17 @@ pub fn brightness() -> Option<(String, u32, u32)> {
         read("brightness")?,
         read("max_brightness")?.max(1),
     ))
+}
+
+/// How much the picture itself is dimmed to: a backlight does that better
+/// where there is one.
+pub fn picture_brightness() -> usize {
+    static BACKLIGHT: LazyLock<bool> = LazyLock::new(|| brightness().is_some());
+    if *BACKLIGHT {
+        100
+    } else {
+        settings::BRIGHTNESS.get()
+    }
 }
 
 /// One press of a brightness key, in percent.

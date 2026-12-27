@@ -15,6 +15,7 @@ use crate::{
     services::autostart,
     services::color,
     services::face,
+    services::global_shortcuts,
     services::network::{self, Bluetooth, Network},
     services::notify,
     services::picker,
@@ -160,6 +161,9 @@ pub enum Act {
     ResetShortcuts,
     RestoreShortcut(usize),
     RecordApp(String),
+    /// The settings key of an action of a running application.
+    RecordGlobal(String),
+    ClearGlobal(String),
     ClearApp(String),
     ForgetRule(usize),
     PrimaryLayout(usize),
@@ -273,6 +277,7 @@ pub struct Prefs {
     checked: Option<u64>,
     pub recording: Option<usize>,
     pub recording_app: Option<String>,
+    pub recording_global: Option<String>,
     pub confirm: Option<Act>,
     pub trash: (usize, f32),
     pub drag: Option<(Knob, i32, i32)>,
@@ -396,6 +401,7 @@ impl Prefs {
         self.dropdown = None;
         self.recording = None;
         self.recording_app = None;
+        self.recording_global = None;
         self.confirm = None;
         self.cursor = None;
         self.wifi = None;
@@ -453,7 +459,7 @@ impl Prefs {
     }
 
     pub fn recording_shortcut(&self) -> bool {
-        self.recording.is_some() || self.recording_app.is_some()
+        self.recording.is_some() || self.recording_app.is_some() || self.recording_global.is_some()
     }
 
     fn record_app(&mut self, app: &str, mods: u32, sym: u32) {
@@ -461,6 +467,23 @@ impl Prefs {
         let others = apps::shortcuts(&apps, &|key| self.read(key));
         match shortcuts::propose_app(app, mods, sym, &others, &|key| self.read(key)) {
             Ok((key, value)) => self.stage(&key, value),
+            Err(error) => self.notify(error, false),
+        }
+    }
+
+    fn record_global(&mut self, key: String, mods: u32, sym: u32) {
+        let apps = apps::list();
+        let launchers = apps::shortcuts(&apps, &|key| self.read(key));
+        let others: Vec<(String, (u32, u32))> = global_shortcuts::actions()
+            .into_iter()
+            .filter(|action| action.key() != key)
+            .filter_map(|action| {
+                let binding = shortcuts::decode(&self.read(&action.key()))?;
+                Some((action.description, binding))
+            })
+            .collect();
+        match shortcuts::propose_global(mods, sym, &launchers, &others, &|key| self.read(key)) {
+            Ok(value) => self.stage(&key, value),
             Err(error) => self.notify(error, false),
         }
     }
@@ -550,7 +573,7 @@ fn page_settings(page: usize) -> Vec<&'static Setting> {
             &MENU_PLACE,
             &MENU_NEW,
         ],
-        page::SCREEN => vec![&SCALE, &NIGHT, &WARMTH],
+        page::SCREEN => vec![&SCALE, &NIGHT, &WARMTH, &settings::BRIGHTNESS],
         page::KEYBOARD => vec![&REPEAT_RATE, &REPEAT_DELAY, &SWITCH],
         page::MOUSE => vec![&SCROLL, &SPEED, &ACCEL, &LEFT_HANDED, &TAP],
         page::WINDOWS => vec![
@@ -605,7 +628,9 @@ fn on_page(page: usize, key: &str) -> bool {
             }
             page::KEYBOARD => key == settings::LAYOUTS,
             page::SHORTCUTS => {
-                key.starts_with("shortcut-") || key.starts_with(shortcuts::APP_PREFIX)
+                key.starts_with("shortcut-")
+                    || key.starts_with(shortcuts::APP_PREFIX)
+                    || key.starts_with(shortcuts::GLOBAL_PREFIX)
             }
             _ => false,
         }
@@ -862,6 +887,25 @@ impl Lume {
         self.shell.wallpapers.follow();
     }
 
+    /// A brightness key: the backlight where there is one, else the picture.
+    pub fn step_brightness(&mut self, up: bool) {
+        if system::brightness().is_some() {
+            system::step_brightness(up);
+            return;
+        }
+        let setting = &settings::BRIGHTNESS;
+        let step = setting.step * 2;
+        let value = setting.get();
+        setting.set(if up {
+            value + step
+        } else {
+            value.saturating_sub(step)
+        });
+        if let Err(error) = settings::save() {
+            eprintln!("brightness: could not save: {error}");
+        }
+    }
+
     pub fn set_setting(&mut self, index: usize, value: usize) {
         let Some(&setting) = settings::ALL.get(index) else {
             return;
@@ -1062,11 +1106,19 @@ impl Lume {
             Act::Record(index) => {
                 prefs.recording = Some(index);
                 prefs.recording_app = None;
+                prefs.recording_global = None;
             }
             Act::RecordApp(app) => {
                 prefs.recording = None;
                 prefs.recording_app = Some(app);
+                prefs.recording_global = None;
             }
+            Act::RecordGlobal(key) => {
+                prefs.recording = None;
+                prefs.recording_app = None;
+                prefs.recording_global = Some(key);
+            }
+            Act::ClearGlobal(key) => prefs.stage(&key, ""),
             Act::ClearApp(app) => {
                 let declared = apps::list()
                     .iter()
@@ -1090,7 +1142,10 @@ impl Lume {
                     .iter()
                     .map(|app| shortcuts::app_key(&app.id))
                     .collect::<Vec<_>>();
-                for key in shortcuts::all_keys().chain(own) {
+                let global = global_shortcuts::actions()
+                    .into_iter()
+                    .map(|action| action.key());
+                for key in shortcuts::all_keys().chain(own).chain(global) {
                     prefs.stage(&key, "");
                 }
             }
@@ -1613,11 +1668,14 @@ impl Lume {
             }
             let index = prefs.recording.take();
             let app = prefs.recording_app.take();
+            let global = prefs.recording_global.take();
             // Esc alone cancels; with a modifier it is a shortcut like any other.
             if key == Keysym::Escape && mods == 0 {
                 return;
             }
-            if let Some(app) = app {
+            if let Some(key) = global {
+                prefs.record_global(key, mods, sym);
+            } else if let Some(app) = app {
                 prefs.record_app(&app, mods, sym);
             } else if let Some(index) = index {
                 match shortcuts::propose(index, mods, sym, &|key| prefs.read(key)) {

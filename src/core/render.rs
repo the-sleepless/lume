@@ -36,7 +36,12 @@ use smithay::{
 use crate::core::layout::GAP;
 use crate::services::appearance;
 use crate::shell::overview::Piece;
-use crate::{core::corners::Rounded, core::glass::Glass, services::settings, state::Lume};
+use crate::{
+    core::corners::Rounded,
+    core::glass::Glass,
+    services::{settings, system},
+    state::Lume,
+};
 
 pub const BACKGROUND: [f32; 4] = [0.067, 0.071, 0.078, 1.0];
 const SHRINK: i32 = 4;
@@ -284,23 +289,31 @@ impl Lume {
     }
 
     fn overlay_layers(&mut self, size: Size<i32, Physical>) -> Vec<Layer> {
-        let color = if self.blanked {
-            [0, 0, 0, 255]
-        } else if settings::night() && !self.outputs.night_in_gamma {
-            let strength = (6000 - settings::WARMTH.get()) as f32 / 4000.0;
-            [255, 128, 24, (strength * 56.0) as u8]
-        } else {
-            return self.countdown_layer(size);
-        };
-        let key = format!("veil-{}-{}-{color:?}", size.w, size.h);
-        let buffer = self
-            .shell
-            .art
-            .cached(key, (size.w, size.h), |canvas, _, _| {
-                canvas.rounded((0, 0, size.w, size.h), 0, color);
-            });
+        let mut veils = Vec::new();
+        if self.blanked {
+            veils.push([0, 0, 0, 255]);
+        } else if !self.outputs.night_in_gamma {
+            // Without gamma tables, both are drawn over the picture.
+            if settings::night() {
+                let strength = (6000 - settings::WARMTH.get()) as f32 / 4000.0;
+                veils.push([255, 128, 24, (strength * 56.0) as u8]);
+            }
+            let dimmed = 100 - system::picture_brightness();
+            if dimmed > 0 {
+                veils.push([0, 0, 0, (dimmed * 255 / 100) as u8]);
+            }
+        }
         let mut layers = self.countdown_layer(size);
-        layers.push((buffer, Point::from((0, 0)), 1.0));
+        for color in veils {
+            let key = format!("veil-{}-{}-{color:?}", size.w, size.h);
+            let buffer = self
+                .shell
+                .art
+                .cached(key, (size.w, size.h), |canvas, _, _| {
+                    canvas.rounded((0, 0, size.w, size.h), 0, color);
+                });
+            layers.push((buffer, Point::from((0, 0)), 1.0));
+        }
         layers
     }
 
@@ -1110,7 +1123,16 @@ impl Lume {
             let sheet = Sheet::whole(layer, 16.0);
             push(renderer, &mut self.shell.art, &mut elements, sheet, firm)?;
         }
-        if let Some(layer) = self.switcher_layer() {
+        if let Some((layer, windows)) = self.switcher_layer() {
+            for piece in windows {
+                elements.extend(Self::piece_elements(
+                    renderer,
+                    zoom,
+                    piece,
+                    origin,
+                    &programs.corners,
+                )?);
+            }
             let sheet = Sheet::whole(layer, 18.0);
             push(renderer, &mut self.shell.art, &mut elements, sheet, solid)?;
         }

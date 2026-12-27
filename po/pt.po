@@ -1958,3 +1958,48 @@ msgstr "{} × {} a {} Hz"
 
 msgid "{}: {} of {} GB"
 msgstr "{}: {} de {} GB"
+
+msgid "\"{}\" stopped unexpectedly"
+msgstr "\"{}\" parou inesperadamente"
+
+msgid "It was closed by an error ({})."
+msgstr "Um erro fez o programa fechar ({})."
+
+msgid "Image {}×{}"
+msgstr "Imagem {}×{}"
+
+msgid "Microphone in use"
+msgstr "Microfone em uso"
+
+msgid "\"{}\" wants global shortcuts"
+msgstr "\"{}\" quer atalhos globais"
+
+msgid "Choose their keys in Settings > Shortcuts."
+msgstr "Escolha as teclas em Configurações > Atalhos."
+
+msgid "Shortcuts of running applications"
+msgstr "Atalhos de aplicativos abertos"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Pen"
+msgstr "Caneta"
+
+msgid "Arrow"
+msgstr "Seta"
+
+msgid "Box"
+msgstr "Caixa"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "Undo"
+msgstr "Desfazer"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Dims the picture of the monitor"
+msgstr "Escurece a imagem do monitor"

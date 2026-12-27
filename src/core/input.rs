@@ -1,26 +1,27 @@
-use std::time::Instant;
+use std::{collections::HashSet, time::Instant};
 
 use crate::core::wake::wake;
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
-        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+        KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent,
+        PointerMotionEvent,
     },
     backend::session::Session,
     desktop::Window,
     input::{
-        keyboard::{FilterResult, Keysym},
+        keyboard::{FilterResult, KeyboardHandle, Keysym},
         pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent},
     },
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
 
 use crate::{
-    core::xwayland::surface_of,
+    core::xwayland::{Focus, surface_of},
     services::audio::{self, Action, Target as Sound},
+    services::media,
     services::settings,
     services::shortcuts::{self, Command},
-    services::{media, system},
     shell::decor::{Button, Hit},
     shell::flyout::Kind,
     shell::{context::Target, menu::Choice},
@@ -31,6 +32,7 @@ enum Shortcut {
     Trash,
     Run(Command),
     Launch(usize),
+    Global(u32, u32),
     Key(Keysym, Keysym, u32),
     Switch(i32),
     Hardware(Hardware),
@@ -38,6 +40,20 @@ enum Shortcut {
 }
 
 const BTN_RIGHT: u32 = 0x111;
+
+/// What Lume took from the focused application for its own shortcuts.
+#[derive(Default)]
+pub struct Taken {
+    /// Keys whose press it never saw, so it must not see the release.
+    keys: HashSet<Keycode>,
+    /// The focus, away until the modifiers of a shortcut are released.
+    focus: Option<Focus>,
+}
+
+fn holding(keyboard: &KeyboardHandle<Lume>) -> bool {
+    let modifiers = keyboard.modifier_state();
+    modifiers.ctrl || modifiers.alt || modifiers.logo
+}
 
 impl Lume {
     fn shortcut(&self, mods: u32, sym: u32) -> Option<Shortcut> {
@@ -47,10 +63,13 @@ impl Lume {
         if !shortcuts::usable(mods, sym) {
             return None;
         }
-        self.shell
-            .menu
-            .shortcut_index(mods, sym)
-            .map(Shortcut::Launch)
+        if let Some(index) = self.shell.menu.shortcut_index(mods, sym) {
+            return Some(Shortcut::Launch(index));
+        }
+        self.services
+            .global_shortcuts
+            .bound(mods, sym)
+            .then_some(Shortcut::Global(mods, sym))
     }
 }
 
@@ -79,6 +98,32 @@ fn media_key(key: Keysym) -> Option<Hardware> {
 }
 
 impl Lume {
+    /// Runs a shortcut that leaves the focus where it is. While its modifiers
+    /// are held the application loses the keyboard, so it cannot take their
+    /// release for a key of its own (menu bars open on a lone Alt).
+    fn run_shortcut(&mut self, keyboard: &KeyboardHandle<Lume>, run: impl FnOnce(&mut Self)) {
+        self.return_focus(keyboard);
+        let before = keyboard.current_focus();
+        run(self);
+        if before.is_some() && holding(keyboard) && keyboard.current_focus() == before {
+            keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
+            self.taken.focus = before;
+        }
+    }
+
+    fn return_focus(&mut self, keyboard: &KeyboardHandle<Lume>) {
+        let Some(focus) = self.taken.focus.take() else {
+            return;
+        };
+        let shown = focus
+            .surface()
+            .and_then(|surface| self.window_for(&surface))
+            .is_some_and(|window| self.space.elements().any(|other| *other == window));
+        if shown && keyboard.current_focus().is_none() && self.shell.lock.is_none() {
+            keyboard.set_focus(self, Some(focus), SERIAL_COUNTER.next_serial());
+        }
+    }
+
     fn title_action(&mut self, window: &Window) {
         match settings::TITLE_DOUBLE.get() {
             0 => self.toggle_maximize(window),
@@ -139,6 +184,8 @@ impl Lume {
             }
             InputEvent::PointerButton { event } => {
                 self.super_armed = false;
+                // A click chooses the focus by itself.
+                self.taken.focus = None;
                 let Some(pointer) = self.seat.get_pointer() else {
                     return;
                 };
@@ -337,13 +384,9 @@ impl Lume {
         let switching = self.shell.switcher.as_ref().map(|switcher| switcher.hold);
         let mut released = false;
         let trashable = keyboard.current_focus().is_none() && self.shell.desktop.has_selection();
-        let shortcut = keyboard.input(
-            self,
-            event.key_code(),
-            event.state(),
-            SERIAL_COUNTER.next_serial(),
-            event.time_msec(),
-            |state, modifiers, key| {
+        let code = event.key_code();
+        let (filtered, modifiers_changed) =
+            keyboard.input_intercept(self, code, event.state(), |state, modifiers, key| {
                 let sym = key.modified_sym().raw();
                 if pressed && state.session.is_some() {
                     if (Keysym::XF86_Switch_VT_1.raw()..=Keysym::XF86_Switch_VT_12.raw())
@@ -414,28 +457,65 @@ impl Lume {
                     Some(shortcut) => FilterResult::Intercept(shortcut),
                     None => FilterResult::Forward,
                 }
-            },
-        );
+            });
+        let swallowed = if pressed {
+            if matches!(filtered, FilterResult::Intercept(_)) {
+                self.taken.keys.insert(code);
+            }
+            false
+        } else {
+            self.taken.keys.remove(&code) && !modifiers_changed
+        };
+        if !pressed {
+            self.services
+                .global_shortcuts
+                .release(code.raw(), event.time_msec());
+        }
+        let shortcut = match filtered {
+            FilterResult::Intercept(shortcut) => Some(shortcut),
+            FilterResult::Forward => {
+                if !swallowed {
+                    keyboard.input_forward(
+                        self,
+                        code,
+                        event.state(),
+                        SERIAL_COUNTER.next_serial(),
+                        event.time_msec(),
+                        modifiers_changed,
+                    );
+                }
+                None
+            }
+        };
         if std::mem::take(&mut self.super_tapped) && !locked && !confirming && !recording {
             self.run_command(Command::Menu);
         }
         match shortcut {
             Some(Shortcut::Hardware(Hardware::Sound(action))) => audio::set(action),
             Some(Shortcut::Hardware(Hardware::Player(action))) => media::control(action),
-            Some(Shortcut::Hardware(Hardware::Brightness { up })) => system::step_brightness(up),
+            Some(Shortcut::Hardware(Hardware::Brightness { up })) => self.step_brightness(up),
             Some(Shortcut::Trash) => self.trash_selected(),
             Some(Shortcut::Key(key, ..)) if locked => {
                 if pressed {
                     self.key_lock(key);
                 }
             }
-            Some(Shortcut::Key(key, ..)) if self.shell.screenshot.open() => {
+            Some(Shortcut::Key(key, _, mods)) if self.shell.screenshot.open() => {
                 if pressed {
-                    self.screenshot_key(key);
+                    self.screenshot_key(key, mods);
                 }
             }
-            Some(Shortcut::Run(command)) => self.run_command(command),
-            Some(Shortcut::Launch(index)) => self.launch(index),
+            Some(Shortcut::Run(command)) => {
+                self.run_shortcut(&keyboard, |lume| lume.run_command(command));
+            }
+            Some(Shortcut::Global(mods, sym)) => {
+                self.services
+                    .global_shortcuts
+                    .press(code.raw(), (mods, sym), event.time_msec());
+            }
+            Some(Shortcut::Launch(index)) => {
+                self.run_shortcut(&keyboard, |lume| lume.launch(index));
+            }
             Some(Shortcut::Key(key, _, mods)) if switching.is_some() => {
                 if pressed {
                     match key {
@@ -519,6 +599,9 @@ impl Lume {
         }
         if released {
             self.finish_switch();
+        }
+        if !holding(&keyboard) {
+            self.return_focus(&keyboard);
         }
     }
 

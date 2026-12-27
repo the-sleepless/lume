@@ -36,4 +36,6 @@ Nothing here can be tested in a virtual machine. Install the package, log in fro
 | Wi-Fi | List, connect with a password, turn off and on |
 | Bluetooth | Search, pair, connect, forget |
 | Sound | Output and input choice, volume keys, microphone mute, headphones plugged in |
+| Calls | In a browser and a chat application, the microphone icon appears with the call, mutes it and leaves after it |
+| Shortcuts and switching | With an Electron application focused, a shortcut and Alt+Tab do not open its menu; windows that are minimized, from X11 or many at once show in Alt+Tab; an image copied in a browser enters the history and pastes |
 | Games and input | Mouse stays locked in a game (native and XWayland); an input method such as fcitx5 types |

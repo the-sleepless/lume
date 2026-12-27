@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use crate::core::wake::wake;
+use crate::{core::wake::wake, services::apps};
 use serde_json::Value;
 
 const NAME_LIMIT: usize = 60;
@@ -23,6 +23,8 @@ pub enum Target {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Action {
     ToggleMute(Target),
+    /// Every microphone, whichever one an application chose.
+    MuteMicrophones(bool),
     Volume(Target, u32),
     Step(Target, i32),
     Default(Target, String),
@@ -55,6 +57,8 @@ pub struct State {
     pub streams: Vec<Stream>,
     pub output: String,
     pub input: String,
+    /// Whether an application is capturing a microphone.
+    pub recording: bool,
 }
 
 impl State {
@@ -64,6 +68,10 @@ impl State {
             Target::Microphone => self.inputs.iter().find(|d| d.name == self.input),
             Target::App(_) => None,
         }
+    }
+
+    pub fn microphones_muted(&self) -> bool {
+        !self.inputs.is_empty() && self.inputs.iter().all(|device| device.level.muted)
     }
 
     pub fn level(&self, target: Target) -> Option<Level> {
@@ -96,6 +104,11 @@ impl State {
 
     fn predict(&mut self, action: &Action) {
         match action {
+            Action::MuteMicrophones(muted) => {
+                for device in &mut self.inputs {
+                    device.level.muted = *muted;
+                }
+            }
             Action::ToggleMute(target) => {
                 if let Some(level) = self.level_mut(*target) {
                     level.muted = !level.muted;
@@ -217,11 +230,19 @@ fn arguments(action: &Action) -> Vec<String> {
         Action::Default(of, name) => {
             vec![format!("set-default-{}", target(*of).0), name.clone()]
         }
-        Action::Step(..) => Vec::new(),
+        // One command per device, see `run`.
+        Action::Step(..) | Action::MuteMicrophones(_) => Vec::new(),
     }
 }
 
 fn run(action: &Action) {
+    if let Action::MuteMicrophones(muted) = action {
+        let muted = if *muted { "1" } else { "0" };
+        for device in &read().0.inputs {
+            pactl(&["set-source-mute", &device.name, muted]);
+        }
+        return;
+    }
     let args = arguments(action);
     if !args.is_empty() {
         pactl(&args.iter().map(String::as_str).collect::<Vec<_>>());
@@ -330,7 +351,7 @@ fn streams(json: &str) -> Vec<Stream> {
                 .find_map(|key| properties[*key].as_str())?;
             Some(Stream {
                 index: entry["index"].as_u64()?.try_into().ok()?,
-                name: clean(name),
+                name: clean(&apps::name(name)),
                 level: level(entry),
             })
         })
@@ -338,11 +359,35 @@ fn streams(json: &str) -> Vec<Stream> {
         .collect()
 }
 
+/// Whether one of the streams recording is from a microphone, not from what
+/// the speakers play, and is not paused.
+fn captures(outputs: &str, sources: &str) -> bool {
+    let microphones: Vec<u64> = entries(sources)
+        .iter()
+        .filter(|source| {
+            source["name"]
+                .as_str()
+                .is_some_and(|name| !name.ends_with(".monitor"))
+        })
+        .filter_map(|source| source["index"].as_u64())
+        .collect();
+    entries(outputs).iter().any(|stream| {
+        stream["corked"].as_bool() != Some(true)
+            // Volume meters listen without recording anything.
+            && stream["properties"]["application.id"] != "org.PulseAudio.pavucontrol"
+            && stream["source"]
+                .as_u64()
+                .is_some_and(|source| microphones.contains(&source))
+    })
+}
+
 fn refresh() {
     let list = |kind| pactl(&["-f", "json", "list", kind]).unwrap_or_default();
+    let sources = list("sources");
     let state = State {
+        recording: captures(&list("source-outputs"), &sources),
         outputs: devices(&list("sinks")),
-        inputs: devices(&list("sources")),
+        inputs: devices(&sources),
         streams: streams(&list("sink-inputs")),
         output: pactl(&["get-default-sink"]).unwrap_or_default(),
         input: pactl(&["get-default-source"]).unwrap_or_default(),
@@ -371,6 +416,15 @@ mod tests {
             }
         );
         assert!(devices("not json").is_empty());
+    }
+
+    #[test]
+    fn only_microphones_count_as_recording() {
+        let sources = r#"[{"index":1,"name":"alsa.out.monitor"},{"index":2,"name":"alsa.in"}]"#;
+        assert!(captures(r#"[{"source":2,"corked":false}]"#, sources));
+        assert!(!captures(r#"[{"source":1,"corked":false}]"#, sources));
+        assert!(!captures(r#"[{"source":2,"corked":true}]"#, sources));
+        assert!(!captures("[]", sources));
     }
 
     #[test]

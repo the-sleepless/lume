@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.1.0 Beta 5 (2026-12-27)
+
+- Alt+Tab shows the contents of each window, with its icon and title.
+- A shortcut of Lume or of an application no longer reaches the focused window: it loses the keyboard until Ctrl, Alt or Super are released, so releasing Alt does not open its menu bar.
+- A notification tells when one of your programs crashes.
+- Brightness on monitors without a backlight, from 25% to 100%. It starts at 75%.
+- Panel items offer to move, remove and edit only in edit mode.
+- The loading screen leaves as soon as the wallpaper is ready, and several monitors make less work.
+- A screenshot can be marked before it is copied or saved: pen, arrow, box, text and blur.
+- Applications can have global shortcuts, such as push-to-talk, with keys chosen in Settings > Shortcuts.
+- Fixed: screenshots and copied images were missing from the clipboard history.
+- Fixed: text taken from the history or copied in Lume was not offered to X11 applications.
+- The clipboard icon shows only when the history has something.
+- While a microphone is in use, a tray icon mutes and unmutes all microphones.
+
 ## 0.1.0 Beta, up to Beta 4 (2026-12-27)
 
 ### Added

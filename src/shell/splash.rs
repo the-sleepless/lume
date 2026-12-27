@@ -11,7 +11,9 @@ use super::{
 };
 use crate::{core::wake::wake, services::settings, state::Lume};
 
+/// The longest the screen stays before fading, and the shortest.
 const HOLD: Duration = Duration::from_millis(900);
+const SHOWN: Duration = Duration::from_millis(200);
 const FADE: Duration = Duration::from_millis(400);
 const MARK: i32 = 96;
 const GROUND: [u8; 4] = [7, 17, 25, 255];
@@ -20,22 +22,35 @@ const LAMP: [u8; 4] = [240, 179, 91, 255];
 #[derive(Clone, Copy)]
 pub struct Splash {
     since: Instant,
+    /// When the fade began, counted from `since`.
+    fading: Option<Duration>,
 }
 
 impl Splash {
     fn new() -> Self {
         Self {
             since: Instant::now(),
+            fading: None,
         }
     }
 
     fn alpha(&self, elapsed: Duration) -> f32 {
-        let fading = elapsed.saturating_sub(HOLD);
+        let Some(start) = self.fading else {
+            return 1.0;
+        };
+        let fading = elapsed.saturating_sub(start);
         1.0 - (fading.as_secs_f32() / FADE.as_secs_f32()).clamp(0.0, 1.0)
     }
 
+    /// Starts the fade once the desktop behind is `ready`.
+    fn advance(&mut self, elapsed: Duration, ready: bool) {
+        if self.fading.is_none() && (elapsed >= HOLD || ready && elapsed >= SHOWN) {
+            self.fading = Some(elapsed);
+        }
+    }
+
     fn done(&self, elapsed: Duration) -> bool {
-        elapsed >= HOLD + FADE
+        self.fading.is_some_and(|start| elapsed >= start + FADE)
     }
 }
 
@@ -48,10 +63,12 @@ impl Lume {
     }
 
     pub fn advance_splash(&mut self) {
-        let Some(splash) = self.shell.splash else {
+        let ready = self.shell.wallpapers.settled();
+        let Some(splash) = &mut self.shell.splash else {
             return;
         };
         wake();
+        splash.advance(splash.since.elapsed(), ready);
         if splash.done(splash.since.elapsed()) {
             self.shell.splash = None;
         }
@@ -83,11 +100,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_start_holds_then_fades() {
-        let start = Splash::new();
-        assert_eq!(start.alpha(Duration::ZERO), 1.0);
+    fn the_start_fades_when_the_desktop_is_ready() {
+        let mut start = Splash::new();
+        start.advance(Duration::ZERO, true);
         assert_eq!(start.alpha(HOLD), 1.0);
-        assert_eq!(start.alpha(HOLD + FADE), 0.0);
-        assert!(!start.done(HOLD) && start.done(HOLD + FADE));
+        start.advance(SHOWN, true);
+        assert_eq!(start.alpha(SHOWN + FADE), 0.0);
+        assert!(!start.done(SHOWN) && start.done(SHOWN + FADE));
+    }
+
+    #[test]
+    fn the_start_does_not_wait_forever() {
+        let mut start = Splash::new();
+        start.advance(SHOWN, false);
+        assert!(!start.done(HOLD + FADE));
+        start.advance(HOLD, false);
+        assert!(start.done(HOLD + FADE));
     }
 }
