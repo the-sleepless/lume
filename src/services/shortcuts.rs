@@ -22,6 +22,7 @@ pub enum Command {
     Overview,
     Tiling,
     Screenshot,
+    ShowDesktop,
 }
 
 pub const CTRL: u32 = 1;
@@ -29,7 +30,8 @@ const ALT: u32 = 2;
 pub const SHIFT: u32 = 4;
 pub const SUPER: u32 = 8;
 
-pub const LIST: [(Command, &str, u32, u32); 17] = [
+/// The settings keep a changed shortcut by its position here: add new ones at the end.
+pub const LIST: [(Command, &str, u32, u32); 18] = [
     (Command::Terminal, "Open the terminal", CTRL | ALT, 0xff0d),
     (Command::Cycle, "Switch windows", ALT, 0xff09),
     (
@@ -72,6 +74,7 @@ pub const LIST: [(Command, &str, u32, u32); 17] = [
     (Command::Overview, "Overview", SUPER, 0x77),
     (Command::Tiling, "Automatic tiling on or off", SUPER, 0x74),
     (Command::Screenshot, "Take a screenshot", 0, 0xff61),
+    (Command::ShowDesktop, "Show the desktop", SUPER, 0x64),
 ];
 
 pub fn mask(modifiers: &ModifiersState) -> u32 {
@@ -119,6 +122,7 @@ pub const GROUPS: [(&str, &[Command]); 4] = [
             Command::Maximize,
             Command::CloseWindow,
             Command::Tiling,
+            Command::ShowDesktop,
         ],
     ),
     (

@@ -41,16 +41,42 @@ pub const CATEGORIES: [(&str, &[&str]); 8] = [
     ("Utilities", &["Utility"]),
 ];
 
-pub fn data_dirs() -> Vec<PathBuf> {
-    let home = env::var("HOME").unwrap_or_default();
-    let data_home = env::var("XDG_DATA_HOME").unwrap_or_else(|_| format!("{home}/.local/share"));
-    let data_dirs =
-        env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
-    std::iter::once(data_home.as_str())
-        .chain(data_dirs.split(':'))
+fn data_home() -> PathBuf {
+    env::var_os("XDG_DATA_HOME")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(
+            || PathBuf::from(env::var("HOME").unwrap_or_default()).join(".local/share"),
+            PathBuf::from,
+        )
+}
+
+/// Where the applications of the system are, without the user's own folder.
+pub fn system_data_dirs() -> Vec<PathBuf> {
+    let listed = env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    with_flatpak(&data_home(), &listed)
+}
+
+/// Flatpak adds its folders to the variable only at login, too late for the
+/// session in which it is installed.
+fn with_flatpak(data_home: &Path, listed: &str) -> Vec<PathBuf> {
+    let listed: Vec<_> = listed
+        .split(':')
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
-        .collect()
+        .collect();
+    let mut dirs = vec![
+        data_home.join("flatpak/exports/share"),
+        PathBuf::from("/var/lib/flatpak/exports/share"),
+    ];
+    dirs.retain(|dir| !listed.contains(dir));
+    dirs.extend(listed);
+    dirs
+}
+
+pub fn data_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![data_home()];
+    dirs.extend(system_data_dirs());
+    dirs
 }
 
 fn stamp(dirs: &[PathBuf]) -> u64 {
@@ -453,6 +479,19 @@ pub fn save_favorites(favorites: &HashSet<String>) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flatpak_folders_are_searched_even_when_not_listed() {
+        let user = "/home/ana/.local/share/flatpak/exports/share";
+        let system = "/var/lib/flatpak/exports/share";
+        let dirs = |listed| with_flatpak(Path::new("/home/ana/.local/share"), listed);
+        let paths = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
+        assert_eq!(dirs("/usr/share"), paths(&[user, system, "/usr/share"]));
+        assert_eq!(
+            dirs("/usr/share:/var/lib/flatpak/exports/share/"),
+            paths(&[user, "/usr/share", system])
+        );
+    }
 
     #[test]
     fn raw_ids_are_shown_by_name() {

@@ -1844,6 +1844,7 @@ impl Lume {
             Action::SendNext => self.send_focused(1),
             Action::SendPrevious => self.send_focused(-1),
             Action::Overview => self.toggle_overview(),
+            Action::ShowDesktop => self.show_desktop(),
             Action::Tiling if settings::TILING_FEATURE.get() == 0 => {}
             Action::Tiling => {
                 settings::TILING.set(1 - settings::TILING.get());

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.0 Beta 7 (2026-12-27)
+
+- Super+D shows the desktop and, pressed again, brings the windows back.
+- Fixed: applications of a Flatpak installed during the session were missing from the menu until the next login.
+- Fixed: X11 windows that ask for full screen or to be maximized just before they open, such as GPU Screen Recorder, opened small.
+
 ## 0.1.0 Beta 6 (2026-12-27)
 
 - Security: an unusual D-Bus message from another program could cut Lume off from notifications, the tray and the portals (RUSTSEC-2026-0724).

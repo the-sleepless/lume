@@ -17,6 +17,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
 };
 
+use crate::core::grab::WindowGrab;
 use crate::core::xwayland::{Focus, surface_of, unmanaged};
 use crate::{
     core::{
@@ -431,16 +432,60 @@ impl Lume {
         if let Some(window) = self.window_for(surface)
             && let Some(location) = self.space.element_location(&window)
         {
-            window.set_activated(false);
-            if let Some(toplevel) = window.toplevel() {
-                toplevel.send_pending_configure();
-            }
-            self.space.unmap_elem(&window);
-            self.animate(window.clone(), Effect::Minimize(location));
-            self.windows
-                .minimized
-                .push((window, location, self.windows.current));
+            self.put_away(window, location);
             self.focus_top();
+        }
+    }
+
+    fn put_away(&mut self, window: Window, location: Point<i32, Logical>) {
+        window.set_activated(false);
+        if let Some(toplevel) = window.toplevel() {
+            toplevel.send_pending_configure();
+        }
+        self.space.unmap_elem(&window);
+        self.animate(window.clone(), Effect::Minimize(location));
+        self.windows
+            .minimized
+            .push((window, location, self.windows.current));
+    }
+
+    /// Minimizes every window of the current desktop, or brings back the ones that it minimized.
+    pub fn show_desktop(&mut self) {
+        // A window being dragged would come back by itself.
+        let dragging = self
+            .seat
+            .get_pointer()
+            .and_then(|pointer| pointer.with_grab(|_, grab| grab.is::<WindowGrab>()));
+        if dragging == Some(true) {
+            return;
+        }
+        self.shell.menu.open = false;
+        self.shell.context = None;
+        self.close_flyout();
+        let shown = self.windows_on(self.windows.current);
+        if shown.is_empty() {
+            let current = self.windows.current;
+            let here = |window: &Window| {
+                let mut minimized = self.windows.minimized.iter();
+                minimized.any(|(other, _, desktop)| other == window && *desktop == current)
+            };
+            let back: Vec<_> = self
+                .windows
+                .set_aside
+                .iter()
+                .filter(|w| here(w))
+                .cloned()
+                .collect();
+            for window in back {
+                self.activate(window);
+            }
+        } else {
+            for (window, location) in shown {
+                self.windows.set_aside.retain(|other| other != &window);
+                self.windows.set_aside.push(window.clone());
+                self.put_away(window, location);
+            }
+            self.focus(None);
         }
     }
 
@@ -468,6 +513,7 @@ impl Lume {
             .position(|(w, ..)| w == &window)
         {
             let (window, location, _) = self.windows.minimized.remove(index);
+            self.windows.set_aside.retain(|other| other != &window);
             self.space.map_element(window.clone(), location, true);
             self.animate(window.clone(), Effect::Restore);
             self.focus(Some(window));
@@ -516,6 +562,7 @@ impl Lume {
         self.windows.unfitted.retain(|other| other != window);
         self.windows.minimized.retain(|(other, ..)| other != window);
         self.windows.parked.retain(|(other, ..)| other != window);
+        self.windows.set_aside.retain(|other| other != window);
         let mapped = self.space.elements().any(|other| other == window);
         if mapped {
             self.space.unmap_elem(window);
@@ -592,6 +639,8 @@ pub struct Windows {
     /// Focus order, newest first, for Alt+Tab.
     pub recent: Vec<Window>,
     pub minimized: Vec<(Window, Point<i32, Logical>, usize)>,
+    /// The minimized windows that "Show the desktop" brings back, from bottom to top.
+    pub set_aside: Vec<Window>,
     pub parked: Vec<(Window, Point<i32, Logical>, usize)>,
     pub current: usize,
     pub unruled: Vec<Window>,

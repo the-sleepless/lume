@@ -226,13 +226,20 @@ impl XWaylandShellHandler for Lume {
     }
 
     fn surface_associated(&mut self, _xwm: XwmId, _surface: WlSurface, window: X11Surface) {
-        let focused = Focus::X11(window);
-        let Some(keyboard) = self.seat.get_keyboard() else {
-            return;
-        };
-        if keyboard.current_focus().as_ref() == Some(&focused) {
+        let focused = Focus::X11(window.clone());
+        if let Some(keyboard) = self.seat.get_keyboard()
+            && keyboard.current_focus().as_ref() == Some(&focused)
+        {
             keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
             keyboard.set_focus(self, Some(focused), SERIAL_COUNTER.next_serial());
+        }
+        // Both are tracked by the surface, which a window does not have yet when it is mapped.
+        if let Some(element) = self.x11_window(&window) {
+            if window.is_fullscreen() {
+                self.enter_fullscreen(&element);
+            } else if window.is_maximized() {
+                self.maximize(&element);
+            }
         }
     }
 }
@@ -297,12 +304,7 @@ impl XwmHandler for Lume {
         self.windows.open.push(window.clone());
         self.windows.unruled.push(window.clone());
         self.animate(window.clone(), Effect::Open);
-        self.focus(Some(window.clone()));
-        if surface.is_fullscreen() {
-            self.enter_fullscreen(&window);
-        } else if surface.is_maximized() {
-            self.maximize(&window);
-        }
+        self.focus(Some(window));
     }
 
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, surface: X11Surface) {
@@ -361,24 +363,33 @@ impl XwmHandler for Lume {
     fn maximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(window) = self.x11_window(&surface) {
             self.maximize(&window);
+        } else {
+            // Asked before the window opens: remembered until it does.
+            report(surface.set_maximized(true));
         }
     }
 
     fn unmaximize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(window) = self.x11_window(&surface) {
             self.unmaximize(&window);
+        } else {
+            report(surface.set_maximized(false));
         }
     }
 
     fn fullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(window) = self.x11_window(&surface) {
             self.enter_fullscreen(&window);
+        } else {
+            report(surface.set_fullscreen(true));
         }
     }
 
     fn unfullscreen_request(&mut self, _xwm: XwmId, surface: X11Surface) {
         if let Some(window) = self.x11_window(&surface) {
             self.leave_fullscreen(&window);
+        } else {
+            report(surface.set_fullscreen(false));
         }
     }
 

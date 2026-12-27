@@ -65,6 +65,7 @@ Details: [docs/INTERFACE.md](docs/INTERFACE.md).
 | Ctrl+Alt+Enter | Terminal |
 | Ctrl+Alt+← / → / ↑ | Left half, right half, maximize |
 | Ctrl+Super+← / → | Previous, next desktop (with Shift, take the window) |
+| Super+D | Show the desktop; again, bring the windows back |
 | Super+W / Super+T | Overview, tiling |
 | Print | Screenshot |
 | Alt+Tab / Alt+F4 | Switch windows (hold Alt to choose) and close |

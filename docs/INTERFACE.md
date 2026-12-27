@@ -129,6 +129,7 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 - Brightness keys change brightness; media keys control the Spotify player. Laptops warn at 15% and 5% of battery.
 - Application search also reads generic names and keywords, ranked.
 - The overview (Super+W) shows a card per desktop, all monitors in it, and the current windows: click a card to switch, drag a window onto one to move it, click a window to focus it or close it with the hover button.
+- Super+D minimizes the windows of the current desktop and shows it; again, it brings the same windows back.
 - With tiling (Super+T) the first window takes the left side and others stack right. Dialogs, full screen and "Never tile" applications float; rules come from the window menu and are listed in Settings > Windows.
 - Settings > Windows turns off virtual desktops, overview and tiling, with their shortcuts and menu entries. Desktop icons and notification popups (Do not disturb) have their own switches.
 

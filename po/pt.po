@@ -159,6 +159,9 @@ msgstr "Abrir a área de trabalho"
 msgid "Overview"
 msgstr "Visão geral"
 
+msgid "Show the desktop"
+msgstr "Mostrar a área de trabalho"
+
 msgid "Take a screenshot"
 msgstr "Capturar a tela"
 

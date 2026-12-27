@@ -159,6 +159,9 @@ msgstr "Desktop-Ordner öffnen"
 msgid "Overview"
 msgstr "Übersicht"
 
+msgid "Show the desktop"
+msgstr "Desktop anzeigen"
+
 msgid "Take a screenshot"
 msgstr "Bildschirmfoto"
 

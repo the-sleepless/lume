@@ -27,11 +27,12 @@ const PERFORMANCE: [&str; 3] = [
     "Game mode and Windows compatibility are installation options.",
 ];
 
-const SHORTCUTS: [(&str, &str); 9] = [
+const SHORTCUTS: [(&str, &str); 10] = [
     ("Super", "Application menu"),
     ("Ctrl+Alt+Enter", "Open the terminal"),
     ("Super+E", "Open files"),
     ("Super+I", "Open settings"),
+    ("Super+D", "Show the desktop"),
     ("Super+W", "Overview"),
     ("Super+T", "Automatic tiling on or off"),
     ("Alt+Tab", "Switch windows"),

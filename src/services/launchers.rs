@@ -4,6 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use super::apps;
+
 const MARK: &str = "X-Lume=true";
 const REPLACED: [&str; 7] = [
     "Name",
@@ -35,10 +37,9 @@ pub fn user_directory() -> PathBuf {
 }
 
 fn system_copy(id: &str) -> Option<PathBuf> {
-    env::var("XDG_DATA_DIRS")
-        .unwrap_or_else(|_| "/usr/local/share:/usr/share".into())
-        .split(':')
-        .map(|dir| Path::new(dir).join("applications").join(id))
+    apps::system_data_dirs()
+        .into_iter()
+        .map(|dir| dir.join("applications").join(id))
         .find(|path| path.is_file())
 }
 
