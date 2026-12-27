@@ -453,6 +453,10 @@ impl Notifications {
             .unwrap_or_default()
     }
 
+    pub fn count(&self) -> usize {
+        self.shared.lock().map_or(0, |shared| shared.list.len())
+    }
+
     pub fn revision(&self) -> u64 {
         self.shared.lock().map_or(0, |shared| shared.arrived)
     }

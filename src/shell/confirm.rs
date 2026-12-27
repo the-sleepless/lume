@@ -13,6 +13,7 @@ use crate::{
     },
     shell::decor::title_and_app,
     shell::theme::{self, BODY, CAPTION, dim, on_accent, text},
+    shell::welcome,
     state::Lume,
 };
 
@@ -36,6 +37,8 @@ pub struct Confirm {
 enum Change {
     Settings(Vec<(String, String)>),
     Leave,
+    /// Shown in the first session, to read and close.
+    Welcome,
     Share {
         app: String,
         choices: Vec<(String, Source)>,
@@ -48,6 +51,7 @@ impl Confirm {
     fn left(&self) -> u64 {
         let seconds = match self.change {
             Change::Share { .. } => SHARE_SECONDS,
+            Change::Welcome => return u64::MAX,
             _ => SECONDS,
         };
         seconds.saturating_sub(self.since.elapsed().as_secs())
@@ -95,8 +99,34 @@ impl Lume {
         });
     }
 
+    /// Presents the system once, the first time this user starts Lume.
+    pub fn introduce(&mut self) {
+        let seen = settings::directory().join("welcomed");
+        if seen.exists() {
+            return;
+        }
+        if let Err(error) =
+            std::fs::create_dir_all(settings::directory()).and_then(|()| std::fs::write(&seen, ""))
+        {
+            eprintln!("the welcome will be shown again: {error}");
+        }
+        self.shell.confirm_at = self
+            .active_screen()
+            .map_or_else(Point::default, |screen| screen.loc);
+        self.shell.confirm = Some(Confirm {
+            since: Instant::now(),
+            change: Change::Welcome,
+        });
+    }
+
     pub fn ask_to_leave(&mut self) {
-        if self.shell.confirm.is_some() {
+        // The welcome asks nothing, so leaving goes before it.
+        if self
+            .shell
+            .confirm
+            .as_ref()
+            .is_some_and(|confirm| !matches!(confirm.change, Change::Welcome))
+        {
             return;
         }
         self.close_flyout();
@@ -232,7 +262,7 @@ impl Lume {
                     }
                 }
             }
-            None => {}
+            Some(Change::Welcome) | None => {}
         }
     }
 
@@ -266,6 +296,10 @@ impl Lume {
                 change: Change::Share { choices, .. },
                 ..
             }) => (SIZE.0, ROWS_TOP + choices.len() as i32 * ROW + 66),
+            Some(Confirm {
+                change: Change::Welcome,
+                ..
+            }) => welcome::SIZE,
             _ => SIZE,
         }
     }
@@ -294,6 +328,9 @@ impl Lume {
                 .any(|row| inside((24, ROWS_TOP + row as i32 * ROW, SIZE.0 - 48, ROW - 4))),
             _ => false,
         };
+        if matches!(confirm.change, Change::Welcome) {
+            return clickable(inside(welcome::CLOSE) || inside(welcome::BUTTON));
+        }
         let unpicked = matches!(confirm.change, Change::Share { picked: None, .. });
         clickable(row || button(REVERT) || button(KEEP) && !unpicked)
     }
@@ -320,6 +357,18 @@ impl Lume {
             *picked = Some(row);
             return;
         }
+        if matches!(
+            self.shell.confirm,
+            Some(Confirm {
+                change: Change::Welcome,
+                ..
+            })
+        ) {
+            if inside(welcome::CLOSE) || inside(welcome::BUTTON) {
+                self.shell.confirm = None;
+            }
+            return;
+        }
         if inside(button(KEEP)) {
             let unpicked = matches!(
                 self.shell.confirm,
@@ -336,8 +385,25 @@ impl Lume {
         }
     }
 
+    fn welcome_layer(&mut self) -> Option<(Sprite, Point<i32, Logical>, f32)> {
+        let area = self.confirm_area()?;
+        let key = format!("welcome-{}-{}", i18n::code(), settings::light());
+        let buffer = self
+            .shell
+            .art
+            .cached(key, welcome::SIZE, |canvas, font, _| {
+                if let Some(font) = font {
+                    welcome::paint(canvas, font);
+                }
+            });
+        Some((buffer, area.loc, 1.0))
+    }
+
     pub fn confirm_layer(&mut self) -> Option<(Sprite, Point<i32, Logical>, f32)> {
         let confirm = self.shell.confirm.as_ref()?;
+        if matches!(confirm.change, Change::Welcome) {
+            return self.welcome_layer();
+        }
         let left = confirm.left();
         let leaving = matches!(confirm.change, Change::Leave);
         let sharing = match &confirm.change {

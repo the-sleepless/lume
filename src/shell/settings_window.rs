@@ -223,13 +223,15 @@ impl Lume {
             .next()
             .and_then(|output| {
                 let mode = output.current_mode()?;
-                Some(format!(
-                    "{}|{} × {} at {} Hz",
-                    output.name(),
-                    mode.size.w,
-                    mode.size.h,
-                    (mode.refresh + 500) / 1000
-                ))
+                let shown = crate::i18n::fill(
+                    "{} × {} at {} Hz",
+                    &[
+                        &mode.size.w.to_string(),
+                        &mode.size.h.to_string(),
+                        &((mode.refresh + 500) / 1000).to_string(),
+                    ],
+                );
+                Some(format!("{}|{shown}", output.name()))
             })
             .unwrap_or_default();
         let Some(window) = &mut self.shell.settings else {

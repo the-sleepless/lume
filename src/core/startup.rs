@@ -79,7 +79,12 @@ impl Lume {
             .into_iter()
             .filter(|entry| entry.enabled)
         {
-            let mut command = self.client_command("sh");
+            let id = entry
+                .id
+                .trim_start_matches("xdg:")
+                .trim_start_matches("cmd:")
+                .trim_end_matches(".desktop");
+            let mut command = self.app_command(id, "sh");
             command.args(["-c", &entry.command]);
             if let Err(error) = command.detach() {
                 eprintln!("failed to start {}: {error}", entry.name);

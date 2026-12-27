@@ -30,6 +30,7 @@ pub mod splash;
 pub mod switcher;
 pub mod theme;
 pub mod wallpaper;
+pub mod welcome;
 pub mod widgets;
 
 use std::collections::HashMap;

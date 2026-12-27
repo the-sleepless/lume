@@ -355,7 +355,7 @@ msgid "Lock"
 msgstr "Bloquear"
 
 msgid "Leave Lume"
-msgstr "Sair da Lume"
+msgstr "Sair do Lume"
 
 msgid "Suspend"
 msgstr "Suspender"
@@ -727,7 +727,7 @@ msgid "The keyboard accepts up to 4 layouts"
 msgstr "O teclado aceita até 4 layouts"
 
 msgid "Will open the next time Lume starts"
-msgstr "Vai abrir na próxima vez que a Lume iniciar"
+msgstr "Vai abrir na próxima vez que o Lume iniciar"
 
 msgid "Removed"
 msgstr "Removido"
@@ -1486,7 +1486,7 @@ msgid "Opens on desktop {}"
 msgstr "Abre na área {}"
 
 msgid "Open with Lume"
-msgstr "Abrir junto com a Lume"
+msgstr "Abrir junto com o Lume"
 
 msgid "Nothing opens by itself: only what you turn on here."
 msgstr "Nada abre sozinho: só o que você ligar aqui."
@@ -1570,7 +1570,7 @@ msgid "Application language"
 msgstr "Idioma"
 
 msgid "Applies to apps opened from now on"
-msgstr "Vale para a Lume e para apps abertos depois"
+msgstr "Vale para o Lume e para apps abertos depois"
 
 msgid "Region"
 msgstr "Região"
@@ -1588,7 +1588,7 @@ msgid "Time zone"
 msgstr "Fuso horário"
 
 msgid "Applies to Lume and its applications"
-msgstr "Vale para a Lume e seus aplicativos"
+msgstr "Vale para o Lume e seus aplicativos"
 
 msgid "Automatic follows the region"
 msgstr "Automático segue a região"
@@ -1901,3 +1901,60 @@ msgstr "Mostrar aplicativos em lista"
 
 msgid "Configure application menu"
 msgstr "Configurar menu de aplicativos"
+
+msgid "Welcome to Zzzyra"
+msgstr "Boas-vindas ao Zzzyra"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "A Linux system made for games and performance, with nothing you did not ask for."
+msgstr "Um sistema Linux feito para jogos e desempenho, sem nada que você não pediu."
+
+msgid "Zzzyra and Lume, from signed releases."
+msgstr "Zzzyra e Lume, a partir de releases assinadas."
+
+msgid "Every other package of the system."
+msgstr "Todos os outros pacotes do sistema."
+
+msgid "Programs from the AUR."
+msgstr "Programas do AUR."
+
+msgid "Keeping it up to date"
+msgstr "Manter atualizado"
+
+msgid "Made for performance"
+msgstr "Feito para desempenho"
+
+msgid "The installer suggests the Zen kernel and compressed memory (zram)."
+msgstr "O instalador sugere o kernel Zen e memória comprimida (zram)."
+
+msgid "Game mode and Windows compatibility are installation options."
+msgstr "Modo jogo e compatibilidade com Windows são opções da instalação."
+
+msgid "About"
+msgstr "Sobre"
+
+msgid "Created by the-sleepless."
+msgstr "Criado por the-sleepless."
+
+msgid "Free software, GPL-3.0-or-later, without warranty."
+msgstr "Software livre, GPL-3.0-or-later, sem garantia."
+
+msgid "Lume is written in Rust and draws only when something changes."
+msgstr "O Lume é escrito em Rust e só desenha quando algo muda."
+
+msgid "{} stored"
+msgstr "{} guardadas"
+
+msgid "{} texts"
+msgstr "{} textos"
+
+msgid "{}, primary"
+msgstr "{}, principal"
+
+msgid "{} × {} at {} Hz"
+msgstr "{} × {} a {} Hz"
+
+msgid "{}: {} of {} GB"
+msgstr "{}: {} de {} GB"

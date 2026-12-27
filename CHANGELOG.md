@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+## 0.1.0 Beta, up to Beta 4 (2026-12-27)
+
 ### Added
 
+- Fixed: after switching back from a text console, parts of the screen could stay with the console on them.
+- Fixed: the bell stayed lit after the notifications were read or removed.
+- A welcome dialog about the system in the first session.
+- Fixed: System Monitor did not list the applications opened from Lume.
+- A hidden panel leaves when the pointer slides away from it along the edge.
+- Fixed: Settings painted the wallpaper and theme previews again on every pointer movement.
 - The menu button's context menu switches list and grid and opens the menu settings.
 - Fixed: high processor use while moving the pointer over a long settings page.
 - Fixed: applications that draw their own title bar showed only the close button.

@@ -21,7 +21,7 @@ Interface languages: English, Portuguese, Spanish, French and German.
 ## Design
 
 - Classic: free-floating windows.
-- Glass and blur, with smooth animations. Amber accent by default, on petrol.
+- Glass and blur, with smooth animations. Amber accent by default, on neutral graphite.
 - Floating dock, centered at the bottom; panels attach to their edge while a window is maximized.
 - Application menu in a compact panel, with search and favorites.
 - Close and minimize buttons on the right.
@@ -52,7 +52,7 @@ Runtime dependencies are listed in [dist/PKGBUILD](dist/PKGBUILD), the optional 
 - Screenshot application, notifications, clipboard history, sound per device and application, screen sharing through the portal.
 - Lock screen with limited password attempts; X11 applications through XWayland.
 - Several monitors, resolution, rotation and ICC profiles (hardware session only).
-- Files with Dolphin and system monitor from Plasma. Nothing starts with the session unless turned on in Startup.
+- Files with Dolphin and system monitor from Plasma. Your autostart files run unless turned off in Startup; the system's only once turned on.
 
 Details: [docs/INTERFACE.md](docs/INTERFACE.md).
 
@@ -79,7 +79,7 @@ Settings and favorites are stored in `~/.config/lume/`.
 
 ## Installing
 
-Zzzyra's installer offers Lume under "Graphical interface" when the ISO carries its package, with Ly as the login screen.
+Zzzyra's installer offers Lume under "Graphical interface" when the ISO carries its package, with its own login screen on `greetd`.
 
 Lume also installs on plain Arch Linux and on systems that use its repositories (x86_64). From a clone:
 

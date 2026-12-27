@@ -71,6 +71,7 @@ fn run(terminal: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     if !nested {
         state.share_environment();
         state.welcome();
+        state.introduce();
         state.unlock_wallet();
         state.watch_session();
         state.start_polkit_agent();

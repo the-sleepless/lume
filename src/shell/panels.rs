@@ -674,9 +674,11 @@ impl Lume {
                     area.loc.y + area.size.h,
                 ),
             };
-            if distance <= 2.0 && along >= start as f64 && along < end as f64 {
+            let beside =
+                |slack: i32| along < (start - slack) as f64 || along >= (end + slack) as f64;
+            if distance <= 2.0 && !beside(0) {
                 self.shell.panels.revealed.insert(spec.id);
-            } else if distance > (depth(&spec) + 4) as f64 {
+            } else if distance > (depth(&spec) + 4) as f64 || beside(depth(&spec)) {
                 self.shell.panels.revealed.remove(&spec.id);
             }
         }

@@ -437,13 +437,10 @@ pub fn facts() -> Vec<(&'static str, String)> {
             let parts: Vec<&str> = line.split_whitespace().collect();
             if let [target, used, size] = parts[..] {
                 let gigabytes = |v: &str| v.parse::<f64>().unwrap_or(0.0) / 1e9;
+                let whole = |v: &str| format!("{:.0}", gigabytes(v));
                 facts.push((
                     "Storage",
-                    format!(
-                        "{target}: {:.0} of {:.0} GB",
-                        gigabytes(used),
-                        gigabytes(size)
-                    ),
+                    crate::i18n::fill("{}: {} of {} GB", &[target, &whole(used), &whole(size)]),
                 ));
             }
         }

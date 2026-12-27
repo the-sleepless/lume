@@ -832,13 +832,19 @@ impl Lume {
             self.request_screenshot();
             return;
         }
+        let id = self
+            .shell
+            .menu
+            .id(index)
+            .trim_end_matches(".desktop")
+            .to_string();
         let (exec, terminal) = self.shell.menu.app(index);
         let mut command = if terminal {
-            let mut command = self.client_command(&self.terminal());
+            let mut command = self.app_command(&id, &self.terminal());
             command.args(["-e", "sh", "-c", exec]);
             command
         } else {
-            let mut command = self.client_command("sh");
+            let mut command = self.app_command(&id, "sh");
             command.args(["-c", exec]);
             command
         };

@@ -1,6 +1,8 @@
 use crate::i18n;
 use std::{
+    cell::RefCell,
     collections::HashMap,
+    rc::Rc,
     sync::atomic::{AtomicU32, Ordering},
 };
 
@@ -399,6 +401,29 @@ impl<T: Clone> Recent<T> {
     }
 }
 
+/// Pictures that are costly to paint and do not change between repaints.
+const REMEMBERED: usize = 48;
+
+thread_local! {
+    static PICTURES: RefCell<HashMap<String, Rc<Canvas>>> = RefCell::default();
+}
+
+/// The picture painted for `key`, painting it the first time.
+pub fn remembered(key: String, paint: impl FnOnce() -> Canvas) -> Rc<Canvas> {
+    let key = format!("{key}-{}", density());
+    if let Some(picture) = PICTURES.with_borrow(|pictures| pictures.get(&key).cloned()) {
+        return picture;
+    }
+    let picture = Rc::new(paint());
+    PICTURES.with_borrow_mut(|pictures| {
+        if pictures.len() >= REMEMBERED {
+            pictures.clear();
+        }
+        pictures.insert(key, picture.clone());
+    });
+    picture
+}
+
 /// Drawn in logical coordinates; the pixels behind are `scale` times denser.
 #[derive(Clone)]
 pub struct Canvas {
@@ -447,6 +472,18 @@ impl Canvas {
             self.physical(self.clip.0).max(0),
             self.physical(self.clip.1).min(self.height),
         )
+    }
+
+    /// Whether any of this band of the canvas is inside the clip.
+    pub fn shows(&self, y: i32, height: i32) -> bool {
+        let (top, bottom) = self.rows();
+        self.physical(y + height) > top && self.physical(y) < bottom
+    }
+
+    /// The rows of something `height` pixels tall at `y` that the clip lets through.
+    fn within(&self, y: i32, height: i32) -> std::ops::Range<i32> {
+        let (top, bottom) = self.rows();
+        (top - y).max(0)..(bottom - y).min(height)
     }
 
     pub fn pixel_size(&self) -> (i32, i32) {
@@ -881,7 +918,7 @@ impl Canvas {
             self.physical(x + to_width) - left,
             self.physical(y + to_height) - top,
         );
-        for row in 0..to_height {
+        for row in self.within(top, to_height) {
             for column in 0..to_width {
                 let source_x = column as u32 * width / to_width as u32;
                 let source_y = row as u32 * height / to_height as u32;
@@ -912,7 +949,7 @@ impl Canvas {
     pub fn blit(&mut self, source: &Canvas, (x, y): (i32, i32), radius: i32) {
         let (x, y, radius) = (self.physical(x), self.physical(y), self.physical(radius));
         let radius_f = radius as f32;
-        for row in 0..source.height {
+        for row in self.within(y, source.height) {
             for column in 0..source.width {
                 let dx = (radius_f - column as f32 - 0.5)
                     .max(column as f32 + 0.5 - (source.width - radius) as f32)
@@ -920,7 +957,12 @@ impl Canvas {
                 let dy = (radius_f - row as f32 - 0.5)
                     .max(row as f32 + 0.5 - (source.height - radius) as f32)
                     .max(0.0);
-                let coverage = (radius_f - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+                // Only the corners are rounded; the rest needs no distance.
+                let coverage = if dx == 0.0 || dy == 0.0 {
+                    1.0
+                } else {
+                    (radius_f - dx.hypot(dy) + 0.5).clamp(0.0, 1.0)
+                };
                 let start = ((row * source.width + column) * 4) as usize;
                 let pixel: [u8; 4] = std::array::from_fn(|i| source.pixels[start + i]);
                 self.blend(x + column, y + row, pixel, coverage);

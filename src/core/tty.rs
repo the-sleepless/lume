@@ -327,6 +327,8 @@ pub fn init(
                     if let Err(error) = screen.compositor.reset_state() {
                         eprintln!("failed to restore the monitor: {error}");
                     }
+                    // The console drew over the screen: the next frame is whole.
+                    screen.compositor.reset_buffers();
                     screen.waiting = false;
                 }
                 tty.active = true;

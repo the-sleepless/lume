@@ -8,6 +8,7 @@ use crate::{
         notify::{DISMISSED, EXPIRED, Icon, Notification, Popup, play},
         settings,
     },
+    shell::flyout::Kind,
     shell::flyout::ago,
     shell::theme::{self, CAPTION, Sprite},
     state::Lume,
@@ -97,6 +98,19 @@ impl Lume {
             self.services.notifications.seen = arrived;
             self.show_popups(new as usize);
         }
+        // Unread is what is still listed and was not yet seen in the history.
+        let reading = self
+            .shell
+            .flyout
+            .as_ref()
+            .is_some_and(|flyout| flyout.kind == Kind::Notifications);
+        let listed = if reading {
+            0
+        } else {
+            self.services.notifications.count()
+        };
+        let unread = &mut self.services.notifications.unread;
+        *unread = (*unread).min(listed as u32);
         let notifications = &mut self.services.notifications;
         let (expired, kept) = std::mem::take(&mut notifications.popups)
             .into_iter()

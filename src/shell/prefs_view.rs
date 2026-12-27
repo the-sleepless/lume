@@ -284,7 +284,7 @@ fn network_rows(prefs: &Prefs) -> Vec<Row> {
             "wifi" => "Wi-Fi",
             other => other,
         };
-        let title = format!("{kind} ({device})");
+        let title = format!("{} ({device})", i18n::tr(kind));
         let detail = if up {
             i18n::fill("Connected: {}", &[connection])
         } else {
@@ -411,7 +411,7 @@ fn notification_rows(prefs: &Prefs) -> Vec<Row> {
         action("Test the sound", "", "Play", Act::TestSound),
         action(
             "Notification history",
-            format!("{} stored", prefs.cache.notifications),
+            i18n::fill("{} stored", &[&prefs.cache.notifications.to_string()]),
             "Clear",
             Act::ClearNotifications,
         ),
@@ -424,7 +424,7 @@ fn notification_rows(prefs: &Prefs) -> Vec<Row> {
         ),
         action(
             "Stored items",
-            format!("{} texts", prefs.cache.history),
+            i18n::fill("{} texts", &[&prefs.cache.history.to_string()]),
             "Clear",
             Act::ClearHistory,
         ),
@@ -753,7 +753,7 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                 }
                 let mut detail = format!("{layout} {variant}").trim().to_string();
                 if index == 0 {
-                    detail.push_str(", primary");
+                    detail = i18n::fill("{}, primary", &[&detail]);
                 }
                 list.push(row(
                     layout_name(prefs, layout, variant),
@@ -1601,8 +1601,13 @@ impl View<'_> {
                     } else if self.hover.as_ref() == Some(&act) {
                         self.canvas.rounded(frame, 13, dim());
                     }
-                    let preview = wallpaper::draw(each, tall, option as usize);
-                    self.canvas.blit(&preview, (at, y + 52), 10);
+                    if self.canvas.shows(y + 52, tall) {
+                        let preview =
+                            theme::remembered(format!("wallpaper-{option}-{each}x{tall}"), || {
+                                wallpaper::draw(each, tall, option as usize)
+                            });
+                        self.canvas.blit(&preview, (at, y + 52), 10);
+                    }
                     self.hit((at, y + 52, each, tall), act);
                 }
                 height = tall + 70;
@@ -1745,66 +1750,78 @@ impl View<'_> {
     }
 
     fn theme_preview(&mut self, content: &str, (x, y, width, height): Area) {
+        if !self.canvas.shows(y, height) {
+            return;
+        }
         let look = themes::look(content);
-        let mut preview = Canvas::new(width, height);
-        preview.rounded((0, 0, width, height), 0, theme::INK);
         let drawn = wallpaper::drawn(look.wallpaper);
-        let ready = |path: &str| {
-            self.thumbnails
-                .get(path)
-                .filter(|pixels| !pixels.is_empty())
-        };
-        if let Some(pixels) = ready(&look.picture).or_else(|| ready(&drawn)) {
-            preview.image(pixels, wallpaper::THUMBNAIL, (0, 0, width, height));
-        }
-        let accent = theme::accent_of(look.accent, look.hue);
-        let (surface, side, ink) = if look.light {
-            (
-                [238, 242, 243, 244],
-                [220, 229, 232, 255],
-                [20, 34, 46, 150],
-            )
-        } else {
-            ([11, 16, 21, 244], [19, 26, 33, 255], [232, 238, 242, 140])
-        };
+        let thumbnails = self.thumbnails;
+        let ready = |path: &str| thumbnails.get(path).filter(|pixels| !pixels.is_empty());
+        let chosen = ready(&look.picture);
+        let picture = chosen.or_else(|| ready(&drawn));
+        // What the preview is made of: it is painted again only when this changes.
+        let key = format!(
+            "theme-{content}-{width}x{height}-{}-{}-{}",
+            chosen.is_some(),
+            picture.is_some(),
+            settings::light()
+        );
+        let preview = theme::remembered(key, || {
+            let mut preview = Canvas::new(width, height);
+            preview.rounded((0, 0, width, height), 0, theme::INK);
+            if let Some(pixels) = picture {
+                preview.image(pixels, wallpaper::THUMBNAIL, (0, 0, width, height));
+            }
+            let accent = theme::accent_of(look.accent, look.hue);
+            let (surface, side, ink) = if look.light {
+                (
+                    [238, 242, 243, 244],
+                    [220, 229, 232, 255],
+                    [20, 34, 46, 150],
+                )
+            } else {
+                ([11, 16, 21, 244], [19, 26, 33, 255], [232, 238, 242, 140])
+            };
 
-        preview.rounded((0, 0, width, 10), 0, surface);
-        preview.rounded((5, 2, 6, 6), 3, accent);
-        preview.rounded((width / 2 - 12, 4, 24, 3), 1, ink);
-        for dot in 0..3 {
-            preview.rounded((width - 10 - dot * 8, 3, 4, 4), 2, ink);
-        }
+            preview.rounded((0, 0, width, 10), 0, surface);
+            preview.rounded((5, 2, 6, 6), 3, accent);
+            preview.rounded((width / 2 - 12, 4, 24, 3), 1, ink);
+            for dot in 0..3 {
+                preview.rounded((width - 10 - dot * 8, 3, 4, 4), 2, ink);
+            }
 
-        let (left, top) = (width / 5, 20);
-        let (wide, tall) = (width * 3 / 5, height - 48);
-        preview.rounded((left - 2, top + 1, wide + 4, tall + 3), 9, [0, 0, 20, 70]);
-        preview.rounded((left, top, wide, tall), 7, surface);
-        for (dot, color) in [accent, ink, ink].into_iter().enumerate() {
-            preview.rounded((left + wide - 10 - dot as i32 * 8, top + 4, 5, 5), 2, color);
-        }
-        preview.rounded((left + 8, top + 5, 30, 3), 1, ink);
-        let body = top + 13;
-        preview.rounded((left + 4, body, wide / 4, tall - 17), 4, side);
-        preview.rounded((left + 7, body + 4, wide / 4 - 6, 6), 3, accent);
-        for line in 0..2 {
-            preview.rounded((left + 9, body + 15 + line * 8, wide / 4 - 12, 3), 1, ink);
-        }
-        let start = left + wide / 4 + 12;
-        let span = wide - wide / 4 - 20;
-        for (line, share) in [100, 80, 90].into_iter().enumerate() {
-            let at = body + 5 + line as i32 * 9;
-            preview.rounded((start, at, span * share / 100, 3), 1, ink);
-        }
-        preview.rounded((left + wide - 34, top + tall - 14, 28, 9), 4, accent);
+            let (left, top) = (width / 5, 20);
+            let (wide, tall) = (width * 3 / 5, height - 48);
+            preview.rounded((left - 2, top + 1, wide + 4, tall + 3), 9, [0, 0, 20, 70]);
+            preview.rounded((left, top, wide, tall), 7, surface);
+            for (dot, color) in [accent, ink, ink].into_iter().enumerate() {
+                preview.rounded((left + wide - 10 - dot as i32 * 8, top + 4, 5, 5), 2, color);
+            }
+            preview.rounded((left + 8, top + 5, 30, 3), 1, ink);
+            let body = top + 13;
+            preview.rounded((left + 4, body, wide / 4, tall - 17), 4, side);
+            preview.rounded((left + 7, body + 4, wide / 4 - 6, 6), 3, accent);
+            for line in 0..2 {
+                preview.rounded((left + 9, body + 15 + line * 8, wide / 4 - 12, 3), 1, ink);
+            }
+            let start = left + wide / 4 + 12;
+            let span = wide - wide / 4 - 20;
+            for (line, share) in [100, 80, 90].into_iter().enumerate() {
+                let at = body + 5 + line as i32 * 9;
+                preview.rounded((start, at, span * share / 100, 3), 1, ink);
+            }
+            preview.rounded((left + wide - 34, top + tall - 14, 28, 9), 4, accent);
 
-        let dock = width / 2 - 33;
-        preview.rounded((dock, height - 21, 66, 17), 7, surface);
-        for (icon, color) in [accent, theme::accent_of(2, 0), theme::accent_of(3, 0), ink]
-            .into_iter()
-            .enumerate()
-        {
-            preview.rounded((dock + 6 + icon as i32 * 15, height - 18, 11, 11), 3, color);
-        }
+            let dock = width / 2 - 33;
+            preview.rounded((dock, height - 21, 66, 17), 7, surface);
+            for (icon, color) in [accent, theme::accent_of(2, 0), theme::accent_of(3, 0), ink]
+                .into_iter()
+                .enumerate()
+            {
+                preview.rounded((dock + 6 + icon as i32 * 15, height - 18, 11, 11), 3, color);
+            }
+            preview
+        });
         self.canvas.blit(&preview, (x, y), 8);
     }
 

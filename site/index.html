@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lume, the desktop of Zzzyra</title>
+<meta name="description" content="A Wayland compositor and desktop environment written in Rust: panels you edit on screen, a searchable menu and one warm light.">
+<link rel="icon" href="img/lume.svg">
+<style>
+@font-face { font-family: Overpass; font-weight: 300; src: url(fonts/overpass-light.ttf); font-display: swap; }
+@font-face { font-family: Overpass; font-weight: 400; src: url(fonts/overpass-regular.ttf); font-display: swap; }
+@font-face { font-family: Overpass; font-weight: 600; src: url(fonts/overpass-semibold.ttf); font-display: swap; }
+:root { --ground: #111214; --surface: #1a1b1e; --line: #2c2e33; --text: #ecedef; --dim: #a2a6ad; --lamp: #f0b35b; }
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; }
+body { background: var(--ground); color: var(--text); font: 400 1.0625rem/1.6 Overpass, sans-serif; }
+a { color: var(--lamp); text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--lamp); outline-offset: 3px; }
+.wrap { width: min(70rem, 100% - 2.5rem); margin-inline: auto; }
+nav { display: flex; gap: 1.5rem; padding: 1.25rem 0; }
+nav a { color: var(--dim); text-decoration: none; }
+nav a:first-child { color: var(--text); font-weight: 600; margin-right: auto; }
+nav a:hover { color: var(--lamp); }
+header { position: relative; overflow: hidden; }
+/* The lighthouse: one beam that crosses the night behind the name. */
+.beam { position: absolute; left: 76%; top: 11rem; width: 220vmax; height: 220vmax; translate: -50% -50%;
+  background: conic-gradient(from 0deg, transparent 0 255deg, rgb(240 179 91 / .22) 270deg, transparent 285deg 360deg);
+  animation: sweep 14s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes sweep { from { rotate: -8deg; } to { rotate: 16deg; } }
+@media (prefers-reduced-motion: reduce) { .beam { animation: none; } html { scroll-behavior: auto; } }
+.intro { position: relative; padding: 5rem 0 3rem; }
+h1 { font: 300 clamp(4.5rem, 15vw, 10rem)/.9 Overpass, sans-serif; letter-spacing: -.02em; }
+.intro p { max-width: 34rem; margin-top: 1.5rem; font-size: 1.25rem; color: var(--dim); }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
+.button { padding: .75rem 1.25rem; border-radius: 10px; font-weight: 600; text-decoration: none; background: var(--lamp); color: #18191c; }
+.button.quiet { background: var(--surface); color: var(--text); border: 1px solid var(--line); }
+img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+.shot { position: relative; }
+section { padding: 5rem 0 0; }
+h2 { font: 600 2rem/1.2 Overpass, sans-serif; margin-bottom: 1rem; }
+.pair { display: grid; grid-template-columns: 1fr 2fr; gap: 3rem; align-items: center; }
+.pair.flip { grid-template-columns: 2fr 1fr; }
+.pair p { color: var(--dim); }
+dl { display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 3rem; }
+dl div { border-top: 1px solid var(--line); padding: 1.25rem 0; }
+dt { font-weight: 600; }
+dd { color: var(--dim); }
+table { width: 100%; border-collapse: collapse; }
+td { border-top: 1px solid var(--line); padding: .6rem 0; }
+td:first-child { width: 16rem; }
+kbd { font: 600 .9rem Overpass, sans-serif; background: var(--surface); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 6px; padding: .1rem .5rem; }
+pre { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.25rem; margin-top: 1rem; font-size: .95rem; }
+footer { margin-top: 6rem; border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--dim); font-size: .95rem; }
+@media (max-width: 48rem) {
+  .pair, .pair.flip, dl { grid-template-columns: 1fr; gap: 1.5rem; }
+  .pair.flip img { order: 2; }
+  td:first-child { width: 11rem; }
+}
+
+/* Effects. Everything that moves stops for those who ask for less motion. */
+::selection { background: var(--lamp); color: #18191c; }
+html { scroll-padding-top: 5rem; }
+.progress { position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 30; background: var(--lamp); transform-origin: left; transform: scaleX(0); box-shadow: 0 0 14px var(--lamp); }
+.top { border-bottom: 1px solid transparent; transition: background .25s, border-color .25s; }
+.top.stuck { background: rgb(17 18 20 / .86); backdrop-filter: blur(14px) saturate(1.3); border-color: var(--line); }
+header { overflow: clip; }
+nav a:not(:first-child) { position: relative; }
+nav a:not(:first-child)::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; background: var(--lamp); transform: scaleX(0); transform-origin: right; transition: transform .25s; }
+nav a:hover::after, nav a.here::after { transform: scaleX(1) !important; transform-origin: left !important; }
+nav a.here { color: var(--text); }
+/* The lamp follows the pointer. */
+.glow { position: fixed; z-index: 0; width: 34rem; height: 34rem; border-radius: 50%; translate: -50% -50%; left: var(--mx, 50%); top: var(--my, -40rem); pointer-events: none; background: radial-gradient(circle, rgb(240 179 91 / .10), transparent 62%); }
+main, footer, .intro, .shot { position: relative; z-index: 1; }
+h1 { background: linear-gradient(100deg, var(--text) 40%, var(--lamp) 50%, var(--text) 60%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 7s linear infinite; width: fit-content; }
+@keyframes shine { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.button { position: relative; overflow: hidden; transition: translate .2s, box-shadow .2s, border-color .2s; }
+.button::after { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; left: -60%; transform: skewX(-20deg); background: linear-gradient(90deg, transparent, rgb(255 255 255 / .45), transparent); transition: left .5s; }
+.button:hover { translate: 0 -3px; box-shadow: 0 10px 28px rgb(240 179 91 / .3); }
+.button:hover::after { left: 130%; }
+.button:active { translate: 0 0; }
+.tilt { transform-style: preserve-3d; transition: transform .2s ease-out, box-shadow .25s, border-color .25s; cursor: zoom-in; }
+.tilt:hover { border-color: var(--lamp); box-shadow: 0 30px 60px rgb(0 0 0 / .55), 0 0 40px rgb(240 179 91 / .18); }
+.reveal { opacity: 0; translate: 0 2.5rem; transition: opacity .7s, translate .7s cubic-bezier(.2,.7,.2,1); }
+.reveal.seen { opacity: 1; translate: 0 0; }
+h2 { position: relative; width: fit-content; }
+h2::after { content: ""; position: absolute; left: 0; bottom: -.25rem; height: 3px; width: 100%; background: var(--lamp); border-radius: 2px; transform: scaleX(0); transform-origin: left; transition: transform .6s .2s; }
+.seen h2::after, h2.seen::after { transform: scaleX(.35); }
+section:hover h2::after { transform: scaleX(1); }
+dl div { position: relative; padding-left: 0; transition: padding-left .25s, border-color .25s; }
+dl div::before { content: ""; position: absolute; left: 0; top: 1.5rem; width: 3px; height: 0; background: var(--lamp); box-shadow: 0 0 10px var(--lamp); transition: height .25s; }
+dl div:hover { padding-left: 1rem; border-color: var(--lamp); }
+dl div:hover::before { height: 1.25rem; }
+dt { transition: color .25s; } dl div:hover dt { color: var(--lamp); }
+tr td { transition: background .2s; } tr:hover td { background: var(--surface); }
+kbd { display: inline-block; transition: translate .12s, border-color .2s, color .2s; }
+tr:hover kbd { translate: 0 2px; border-bottom-width: 2px; border-color: var(--lamp); color: var(--lamp); }
+.copy { position: relative; }
+.copy button { position: absolute; top: .55rem; right: .55rem; font: 600 .8rem Overpass, sans-serif; color: var(--text); background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: .3rem .7rem; cursor: pointer; transition: border-color .2s, color .2s; }
+.copy button:hover { border-color: var(--lamp); color: var(--lamp); }
+.zoom { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 2rem; background: rgb(8 9 10 / .88); backdrop-filter: blur(8px); cursor: zoom-out; animation: appear .25s; }
+.zoom img { width: auto; max-width: 100%; max-height: 100%; animation: grow .3s cubic-bezier(.2,.8,.2,1); }
+@keyframes appear { from { opacity: 0; } }
+@keyframes grow { from { scale: .92; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal { opacity: 1; translate: 0 0; }
+  .glow { display: none; }
+}
+.top { position: sticky; top: 0; z-index: 20; }
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap">
+    <nav aria-label="Main">
+      <a href="./">Lume</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/the-sleepless/lume">GitHub</a>
+    </nav>
+</div></div>
+<header>
+  <div class="beam" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="intro">
+      <h1>Lume</h1>
+      <p>A Wayland desktop written in Rust. Floating windows, panels you edit on screen, and one warm light on a quiet surface.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/the-sleepless/zzzyra/releases/latest">Get it with Zzzyra</a>
+        <a class="button quiet" href="#install">Install on Arch Linux</a>
+      </div>
+    </div>
+    <img class="shot tilt" src="img/lume-desktop.webp" width="1280" height="800" alt="The Lume desktop: a lighthouse wallpaper, a top bar with the clock and a floating dock.">
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="pair">
+    <div>
+      <h2>Press Super, type, go</h2>
+      <p>A compact menu with search, categories and favorites. Choose a list or a grid, three sizes, and whether it opens at its button or in the middle of the screen.</p>
+    </div>
+    <img class="tilt" src="img/lume-menu.webp" width="1280" height="800" loading="lazy" alt="The application menu open above the dock.">
+  </section>
+
+  <section class="pair flip">
+    <img class="tilt" src="img/lume-settings.webp" width="1280" height="800" loading="lazy" alt="The Settings window on the Desktop page.">
+    <div>
+      <h2>Settings in one window</h2>
+      <p>Searchable, from wallpaper to monitors. A change that could lock you out reverts by itself unless you keep it.</p>
+    </div>
+  </section>
+
+  <section class="pair">
+    <div>
+      <h2>Every desktop at a glance</h2>
+      <p>Virtual desktops and an overview for them, with snapping, tiling and rules per application when you want them.</p>
+    </div>
+    <img class="tilt" src="img/lume-overview.webp" width="1280" height="800" loading="lazy" alt="The overview with four virtual desktops.">
+  </section>
+
+  <section id="features">
+    <h2>What is inside</h2>
+    <dl>
+      <div><dt>Panels and docks</dt><dd>Add, move, resize and fill them on screen. Window previews, system tray and desktop widgets.</dd></div>
+      <div><dt>Screenshots</dt><dd>Area, window or whole screen, with delay, saving and copying.</dd></div>
+      <div><dt>Notifications and clipboard</dt><dd>A history for each, cleared entry by entry or all at once.</dd></div>
+      <div><dt>Sound and media</dt><dd>Volume per device and per application, media keys and a player widget.</dd></div>
+      <div><dt>Looks</dt><dd>Themes, wallpapers, accent colors and icon packs. Dark by default, and applications follow it.</dd></div>
+      <div><dt>X11 and Wayland apps</dt><dd>X11 programs run through XWayland; screen sharing goes through the desktop portal, approved each time.</dd></div>
+      <div><dt>Five languages</dt><dd>English, Portuguese, Spanish, French and German.</dd></div>
+      <div><dt>Quiet by default</dt><dd>Only what you or your applications set to start does; the system's extras stay off until turned on.</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Keys worth learning</h2>
+    <table>
+      <tr><td><kbd>Super</kbd></td><td>Application menu</td></tr>
+      <tr><td><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Enter</kbd></td><td>Terminal</td></tr>
+      <tr><td><kbd>Super</kbd> <kbd>E</kbd> / <kbd>Super</kbd> <kbd>I</kbd></td><td>Files and settings</td></tr>
+      <tr><td><kbd>Super</kbd> <kbd>W</kbd> / <kbd>Super</kbd> <kbd>T</kbd></td><td>Overview and automatic tiling</td></tr>
+      <tr><td><kbd>Alt</kbd> <kbd>Tab</kbd></td><td>Switch windows</td></tr>
+      <tr><td><kbd>Print</kbd></td><td>Screenshot</td></tr>
+    </table>
+    <p>All of them can be changed in Settings.</p>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p><strong>Lume is in beta.</strong> It is tested in virtual machines and has had little use on real hardware.</p>
+    <p>With Zzzyra, choose Lume as the graphical interface in the installer. On Arch Linux, take <code>lume.pkg.tar.zst</code> from the <a href="https://github.com/the-sleepless/lume/releases/latest">latest release</a> and run:</p>
+    <pre><code>sudo pacman -U lume.pkg.tar.zst</code></pre>
+    <p style="margin-top:1rem">Then pick the Lume session on your login screen.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Lume is free software under <a href="https://github.com/the-sleepless/lume/blob/main/LICENSE">GPL-3.0-or-later</a>, without warranty. Made for <a href="https://github.com/the-sleepless/zzzyra">Zzzyra</a>. Typeface: Overpass, <a href="fonts/OFL-Overpass.md">SIL Open Font License</a>.</p>
+  </div>
+</footer>
+<div class="progress" aria-hidden="true"></div>
+<div class="glow" aria-hidden="true"></div>
+<script>
+
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const top_ = document.querySelector(".top") || document.querySelector("nav");
+  const bar = document.querySelector(".progress");
+  const onScroll = () => {
+    const room = document.documentElement.scrollHeight - innerHeight;
+    bar.style.transform = `scaleX(${room > 0 ? scrollY / room : 0})`;
+    top_.classList.toggle("stuck", scrollY > 10);
+  };
+  addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+  // Sections rise into place as they are reached.
+  if ("IntersectionObserver" in window && !still) {
+    const seen = new IntersectionObserver(entries => entries.forEach(entry => {
+      if (entry.isIntersecting) { entry.target.classList.add("seen"); seen.unobserve(entry.target); }
+    }), { threshold: .12 });
+    document.querySelectorAll("section, figure").forEach(part => { part.classList.add("reveal"); seen.observe(part); });
+  }
+  // Screenshots lean towards the pointer and open large on a click.
+  document.querySelectorAll("img.tilt").forEach(image => {
+    image.tabIndex = 0;
+    if (!still) image.addEventListener("pointermove", e => {
+      const box = image.getBoundingClientRect();
+      const x = (e.clientX - box.left) / box.width - .5, y = (e.clientY - box.top) / box.height - .5;
+      image.style.transform = `perspective(900px) rotateY(${x * 6}deg) rotateX(${-y * 6}deg) scale(1.015)`;
+    });
+    image.addEventListener("pointerleave", () => image.style.transform = "");
+    const open = () => {
+      const veil = document.createElement("div");
+      veil.className = "zoom";
+      veil.setAttribute("role", "dialog");
+      veil.setAttribute("aria-label", "Screenshot, press Escape to close");
+      const large = image.cloneNode();
+      large.removeAttribute("class"); large.removeAttribute("style");
+      veil.append(large);
+      const close = () => { veil.remove(); removeEventListener("keydown", escape); image.focus({ preventScroll: true }); };
+      const escape = e => e.key === "Escape" && close();
+      veil.addEventListener("click", close);
+      addEventListener("keydown", escape);
+      document.body.append(veil);
+    };
+    image.addEventListener("click", open);
+    image.addEventListener("keydown", e => e.key === "Enter" && open());
+  });
+  // Every command can be copied.
+  document.querySelectorAll("pre").forEach(block => {
+    const holder = document.createElement("div");
+    holder.className = "copy";
+    block.replaceWith(holder);
+    const button = document.createElement("button");
+    button.type = "button"; button.textContent = "Copy";
+    button.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(block.textContent.trim()); button.textContent = "Copied"; }
+      catch { button.textContent = "Select and copy"; }
+      setTimeout(() => button.textContent = "Copy", 1600);
+    });
+    holder.append(block, button);
+  });
+
+  const glow = document.querySelector(".glow");
+  if (!still) addEventListener("pointermove", e => {
+    glow.style.setProperty("--mx", e.clientX + "px");
+    glow.style.setProperty("--my", e.clientY + "px");
+  }, { passive: true });
+  // The menu marks the part being read.
+  const links = [...document.querySelectorAll('nav a[href^="#"]')];
+  if ("IntersectionObserver" in window) {
+    const at = new IntersectionObserver(entries => entries.forEach(entry => {
+      const link = links.find(a => a.hash === "#" + entry.target.id);
+      if (link) link.classList.toggle("here", entry.isIntersecting);
+    }), { rootMargin: "-30% 0px -60% 0px" });
+    links.forEach(a => at.observe(document.querySelector(a.hash)));
+  }
+</script>
+</body>
+</html>

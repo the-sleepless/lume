@@ -1,7 +1,11 @@
 use crate::services::process::Detach;
 use crate::shell::prefs::installed;
 use std::path::Path;
-use std::{process::Command, time::Instant};
+use std::{
+    process::Command,
+    sync::atomic::{AtomicU32, Ordering},
+    time::Instant,
+};
 
 use smithay::{
     desktop::Window,
@@ -92,6 +96,29 @@ impl Lume {
         command
     }
 
+    /// `client_command` for an application the user opens: in its own scope of
+    /// the user's `app.slice`, which is how task managers tell applications from
+    /// the session's background processes. Its arguments are added after.
+    pub fn app_command(&self, id: &str, program: &str) -> Command {
+        static OPENED: AtomicU32 = AtomicU32::new(0);
+        let managed = std::env::var_os("XDG_RUNTIME_DIR")
+            .is_some_and(|runtime| Path::new(&runtime).join("systemd/private").exists());
+        if !managed {
+            return self.client_command(program);
+        }
+        let number = OPENED.fetch_add(1, Ordering::Relaxed);
+        let mut command = self.client_command("systemd-run");
+        command
+            .args(["--user", "--scope", "--quiet", "--collect"])
+            .arg("--slice=app.slice")
+            .arg(format!(
+                "--unit={}",
+                scope_name(id, std::process::id(), number)
+            ))
+            .args(["--", program]);
+        command
+    }
+
     pub fn terminal(&self) -> String {
         self.terminal.clone().unwrap_or_else(|| {
             let chosen = settings::TERMINAL.options[settings::TERMINAL.get()].to_lowercase();
@@ -109,7 +136,12 @@ impl Lume {
     }
 
     pub fn spawn_terminal(&mut self) -> std::io::Result<()> {
-        self.client_command(&self.terminal()).detach()?;
+        let terminal = self.terminal();
+        let id = match terminal.as_str() {
+            "konsole" => "org.kde.konsole",
+            other => other,
+        };
+        self.app_command(id, &terminal).detach()?;
         self.expect_window();
         Ok(())
     }
@@ -119,7 +151,10 @@ impl Lume {
     }
 
     pub fn open_monitor(&mut self) {
-        match self.client_command("plasma-systemmonitor").detach() {
+        match self
+            .app_command("org.kde.plasma-systemmonitor", "plasma-systemmonitor")
+            .detach()
+        {
             Ok(_) => self.expect_window(),
             Err(error) => eprintln!("failed to open the system monitor: {error}"),
         }
@@ -568,4 +603,30 @@ pub struct Windows {
     pub transitions: Vec<Transition>,
     pub resize: Option<Resize>,
     pub last_click: Option<(WlSurface, Instant, Point<f64, Logical>)>,
+}
+
+/// `app-<id>-<random>.scope`, the name the desktop's applications go by. A dash
+/// in the id is escaped, since dashes separate the parts.
+fn scope_name(id: &str, session: u32, number: u32) -> String {
+    let id: String = id
+        .bytes()
+        .map(|byte| match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' => char::from(byte).to_string(),
+            other => format!("\\x{other:02x}"),
+        })
+        .collect();
+    format!("app-{id}-{session}{number:04}.scope")
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    #[test]
+    fn dashes_in_an_application_id_do_not_split_the_unit_name() {
+        assert_eq!(
+            scope_name("org.kde.plasma-systemmonitor", 7, 2),
+            "app-org.kde.plasma\\x2dsystemmonitor-70002.scope"
+        );
+    }
 }

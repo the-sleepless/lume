@@ -1901,3 +1901,60 @@ msgstr "Anwendungen als Liste anzeigen"
 
 msgid "Configure application menu"
 msgstr "Anwendungsmenü einrichten"
+
+msgid "Welcome to Zzzyra"
+msgstr "Willkommen bei Zzzyra"
+
+msgid "Continue"
+msgstr "Weiter"
+
+msgid "A Linux system made for games and performance, with nothing you did not ask for."
+msgstr "Ein Linux-System für Spiele und Leistung, ohne etwas, das Sie nicht verlangt haben."
+
+msgid "Zzzyra and Lume, from signed releases."
+msgstr "Zzzyra und Lume aus signierten Veröffentlichungen."
+
+msgid "Every other package of the system."
+msgstr "Alle anderen Pakete des Systems."
+
+msgid "Programs from the AUR."
+msgstr "Programme aus dem AUR."
+
+msgid "Keeping it up to date"
+msgstr "Aktuell halten"
+
+msgid "Made for performance"
+msgstr "Auf Leistung ausgelegt"
+
+msgid "The installer suggests the Zen kernel and compressed memory (zram)."
+msgstr "Das Installationsprogramm schlägt den Zen-Kernel und komprimierten Speicher (zram) vor."
+
+msgid "Game mode and Windows compatibility are installation options."
+msgstr "Spielmodus und Windows-Kompatibilität sind Installationsoptionen."
+
+msgid "About"
+msgstr "Über"
+
+msgid "Created by the-sleepless."
+msgstr "Erstellt von the-sleepless."
+
+msgid "Free software, GPL-3.0-or-later, without warranty."
+msgstr "Freie Software, GPL-3.0-or-later, ohne Gewährleistung."
+
+msgid "Lume is written in Rust and draws only when something changes."
+msgstr "Lume ist in Rust geschrieben und zeichnet nur, wenn sich etwas ändert."
+
+msgid "{} stored"
+msgstr "{} gespeichert"
+
+msgid "{} texts"
+msgstr "{} Texte"
+
+msgid "{}, primary"
+msgstr "{}, primär"
+
+msgid "{} × {} at {} Hz"
+msgstr "{} × {} bei {} Hz"
+
+msgid "{}: {} of {} GB"
+msgstr "{}: {} von {} GB"

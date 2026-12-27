@@ -169,7 +169,7 @@ impl Lume {
             return;
         }
         let opened = ["dolphin", "xdg-open"].iter().any(|program| {
-            self.client_command(program)
+            self.app_command("org.kde.dolphin", program)
                 .arg(&directory)
                 .detach()
                 .is_ok()
@@ -436,14 +436,18 @@ impl Lume {
         else {
             return;
         };
+        let id = entry
+            .path
+            .file_stem()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let mut command = match &entry.exec {
             Some(exec) if entry.terminal => {
-                let mut command = self.client_command(&self.terminal());
+                let mut command = self.app_command(&id, &self.terminal());
                 command.args(["-e", "sh", "-c", exec]);
                 command
             }
             Some(exec) => {
-                let mut command = self.client_command("sh");
+                let mut command = self.app_command(&id, "sh");
                 command.args(["-c", exec]);
                 command
             }

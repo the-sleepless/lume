@@ -38,7 +38,7 @@ Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V
 
 ## Panels and dock
 
-A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge and keep their length.
+A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge and keep their length. A hidden panel comes back when the pointer touches the edge where it is, not elsewhere along that edge, and leaves when the pointer moves well past its ends.
 
 A pinned icon collects its application's windows; other windows are grouped by application in the task item. One window: click brings it up. Several: click or hover previews each.
 
@@ -64,6 +64,10 @@ One panel item holding the system icons (network, battery, clipboard, notificati
 ## Application menu
 
 Settings > Desktop chooses its size (small, medium, large), a list or a grid, whether it opens at its button or centered, and whether applications not yet opened from it carry a dot. The known ones are kept in `~/.config/lume/seen-apps`. The context menu of the menu button switches list and grid and opens these settings.
+
+## Welcome
+
+The first session of a user shows a dialog about the system (updating, performance, main shortcuts, author), closed with Continue, the cross, Enter or Esc; it is remembered in `~/.config/lume/welcomed`.
 
 ## Startup
 
