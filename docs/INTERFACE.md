@@ -63,7 +63,7 @@ One panel item holding the system icons (network, battery, clipboard, notificati
 
 ## Application menu
 
-Settings > Desktop chooses its size (small, medium, large), a list or a grid, whether it opens at its button or centered, and whether applications not yet opened from it carry a dot. The known ones are kept in `~/.config/lume/seen-apps`.
+Settings > Desktop chooses its size (small, medium, large), a list or a grid, whether it opens at its button or centered, and whether applications not yet opened from it carry a dot. The known ones are kept in `~/.config/lume/seen-apps`. The context menu of the menu button switches list and grid and opens these settings.
 
 ## Startup
 

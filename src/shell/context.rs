@@ -93,6 +93,8 @@ impl Item {
             | Item::ConfigureTray
             | Item::ClockTime
             | Item::ClockDate
+            | Item::MenuView
+            | Item::MenuSettings
             | Item::LargerIcons
             | Item::SmallerIcons
             | Item::ShowIcons
@@ -117,7 +119,8 @@ impl Item {
         Symbol::Own(match self {
             Item::Terminal => "terminal",
             Item::Screenshot => "capture",
-            Item::SoundSettings | Item::ConfigureTray => "sliders",
+            Item::SoundSettings | Item::ConfigureTray | Item::MenuSettings => "sliders",
+            Item::MenuView => "apps",
             Item::Files => "folder",
             Item::LargerIcons => "zoom-in",
             Item::SmallerIcons => "zoom-out",
@@ -178,6 +181,8 @@ pub enum Item {
     RemoveWidget,
     ClockTime,
     ClockDate,
+    MenuView,
+    MenuSettings,
     Trash,
     Tray(i32),
     SoundSettings,
@@ -395,6 +400,15 @@ impl Lume {
             if index + 1 < spec.items.len() {
                 items.push((Item::MoveRight, forward));
             }
+        }
+        if id == "menu" {
+            let other = if settings::MENU_VIEW.get() == 0 {
+                "Show applications as a grid"
+            } else {
+                "Show applications as a list"
+            };
+            items.push((Item::MenuView, other));
+            items.push((Item::MenuSettings, "Configure application menu"));
         }
         if id == "tray" {
             items.push((Item::ConfigureTray, "Configure system tray"));
@@ -621,6 +635,13 @@ impl Lume {
             }
             Item::Wallpaper => self.open_page(page::DESKTOP),
             Item::Display => self.open_page(page::SCREEN),
+            Item::MenuSettings => self.open_page(page::DESKTOP),
+            Item::MenuView => {
+                settings::MENU_VIEW.set(1 - settings::MENU_VIEW.get());
+                if let Err(error) = settings::save() {
+                    eprintln!("menu: could not save: {error}");
+                }
+            }
             Item::ConfigureTray => {
                 if let Target::Item(panel, _) | Target::Volume(panel, _) = context.target {
                     self.toggle_flyout(Kind::Tray, Some(panel));

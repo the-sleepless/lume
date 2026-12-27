@@ -12,6 +12,15 @@ const BACKUP: &str = "lume-backup";
 const GTK: [&str; 2] = ["gtk-3.0", "gtk-4.0"];
 const DIALOG: &str = "KFileDialog Settings";
 const INTERFACE: &str = "org.gnome.desktop.interface";
+const WINDOWS: &str = "org.gnome.desktop.wm.preferences";
+/// Applications that draw their own title bar show the buttons named here,
+/// which by default is only the one that closes.
+const BUTTONS: &str = ":minimize,maximize,close";
+/// The GNOME preferences Lume sets, and where each previous value is kept.
+const PREFERENCES: [(&str, &str, &str); 2] = [
+    (INTERFACE, "color-scheme", "color-scheme"),
+    (WINDOWS, "button-layout", "button-layout"),
+];
 
 static APPLIED: AtomicU8 = AtomicU8::new(0);
 
@@ -41,10 +50,15 @@ pub fn sync(light: bool) {
         }
     }
     let scheme = if light { "default" } else { "prefer-dark" };
-    let mut command = Command::new("gsettings");
-    command.args(["set", INTERFACE, "color-scheme", scheme]);
-    if let Err(error) = command.detach() {
-        eprintln!("gsettings is unavailable: {error}");
+    for (schema, key, value) in [
+        (INTERFACE, "color-scheme", scheme),
+        (WINDOWS, "button-layout", BUTTONS),
+    ] {
+        let mut command = Command::new("gsettings");
+        command.args(["set", schema, key, value]);
+        if let Err(error) = command.detach() {
+            eprintln!("gsettings is unavailable: {error}");
+        }
     }
 }
 
@@ -58,15 +72,17 @@ pub fn remember() {
         eprintln!("the colors will not be restored: {error}");
         return;
     }
-    let kept = config.join("lume/before/color-scheme");
-    if !kept.exists()
-        && let Ok(output) = Command::new("gsettings")
-            .args(["get", INTERFACE, "color-scheme"])
-            .output()
-        && output.status.success()
-        && let Err(error) = fs::write(kept, output.stdout)
-    {
-        eprintln!("the color preference will not be restored: {error}");
+    for (schema, key, file) in PREFERENCES {
+        let kept = config.join("lume/before").join(file);
+        if !kept.exists()
+            && let Ok(output) = Command::new("gsettings")
+                .args(["get", schema, key])
+                .output()
+            && output.status.success()
+            && let Err(error) = fs::write(kept, output.stdout)
+        {
+            eprintln!("the {key} preference will not be restored: {error}");
+        }
     }
 }
 
@@ -75,7 +91,8 @@ pub fn restore() {
         return;
     };
     let saved = config.join("lume/before");
-    let preference = fs::read_to_string(saved.join("color-scheme")).ok();
+    let preferences = PREFERENCES
+        .map(|(schema, key, file)| (schema, key, fs::read_to_string(saved.join(file)).ok()));
     match load(&config) {
         Ok(false) => return,
         Ok(true) => {}
@@ -84,10 +101,13 @@ pub fn restore() {
             return;
         }
     }
-    if let Some(value) = preference {
+    for (schema, key, value) in preferences {
+        let Some(value) = value else {
+            continue;
+        };
         let value = value.trim().trim_matches('\'');
         if let Err(error) = Command::new("gsettings")
-            .args(["set", INTERFACE, "color-scheme", value])
+            .args(["set", schema, key, value])
             .status()
         {
             eprintln!("gsettings is unavailable: {error}");

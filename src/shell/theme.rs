@@ -607,12 +607,14 @@ impl Canvas {
     }
 
     /// Paints around a rounded box by the distance to its edge in pixels,
-    /// which is negative inside.
+    /// which is negative inside. `depth` says how far inside the coverage
+    /// reaches, so that an outline does not visit the whole box.
     fn around(
         &mut self,
         (x, y, width, height): (i32, i32, i32, i32),
         radius: i32,
         reach: i32,
+        depth: Option<i32>,
         color: [u8; 4],
         coverage: impl Fn(f32) -> f32,
     ) {
@@ -623,12 +625,23 @@ impl Canvas {
         );
         let radius = self.physical(radius).min(width / 2).min(height / 2) as f32;
         let (half_w, half_h) = (width as f32 / 2.0, height as f32 / 2.0);
-        for row in -reach..height + reach {
-            for column in -reach..width + reach {
+        let (first, last) = self.rows();
+        let inner = depth.map(|depth| radius as i32 + depth + 1);
+        for row in (-reach).max(first - top)..(height + reach).min(last - top) {
+            let gap = inner
+                .filter(|&inner| row >= inner && row < height - inner)
+                .map_or(0..0, |inner| inner..width - inner);
+            let mut column = -reach;
+            while column < width + reach {
+                if gap.contains(&column) {
+                    column = gap.end;
+                    continue;
+                }
                 let dx = (column as f32 + 0.5 - half_w).abs() - half_w + radius;
                 let dy = (row as f32 + 0.5 - half_h).abs() - half_h + radius;
                 let distance = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
                 self.blend(left + column, top + row, color, coverage(distance));
+                column += 1;
             }
         }
     }
@@ -636,7 +649,7 @@ impl Canvas {
     /// A line along the inside of the box, `width` hairlines thick.
     pub fn ring(&mut self, area: (i32, i32, i32, i32), radius: i32, width: i32, color: [u8; 4]) {
         let thick = (self.hairline() * width) as f32;
-        self.around(area, radius, 0, color, |distance| {
+        self.around(area, radius, 0, Some(thick as i32 + 1), color, |distance| {
             (0.5 - distance).clamp(0.0, 1.0) - (0.5 - distance - thick).clamp(0.0, 1.0)
         });
     }
@@ -644,7 +657,7 @@ impl Canvas {
     /// Light or shadow that leaves the box and is gone after `reach`.
     pub fn glow(&mut self, area: (i32, i32, i32, i32), radius: i32, reach: i32, color: [u8; 4]) {
         let reach = self.physical(reach).max(1);
-        self.around(area, radius, reach, color, |distance| {
+        self.around(area, radius, reach, None, color, |distance| {
             (1.0 - distance.max(0.0) / reach as f32).max(0.0).powi(2)
         });
     }
@@ -720,7 +733,7 @@ impl Canvas {
     /// A hairline just outside the box.
     pub fn outline(&mut self, area: (i32, i32, i32, i32), radius: i32, color: [u8; 4]) {
         let thick = self.hairline();
-        self.around(area, radius, thick, color, |distance| {
+        self.around(area, radius, thick, Some(1), color, |distance| {
             (0.5 + thick as f32 - distance).clamp(0.0, 1.0) - (0.5 - distance).clamp(0.0, 1.0)
         });
     }
@@ -990,6 +1003,11 @@ impl Canvas {
         let scale = self.scale;
         let at = (self.physical(x), self.physical(baseline));
         let width = self.physical(right) - at.0;
+        // Lines scrolled out of sight are not even shaped.
+        let reach = self.physical((size * 2.0) as i32);
+        if at.1 + reach < self.physical(self.clip.0) || at.1 - reach > self.physical(self.clip.1) {
+            return;
+        }
         font.draw(
             text,
             size * scale,

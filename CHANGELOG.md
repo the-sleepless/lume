@@ -4,6 +4,9 @@
 
 ### Added
 
+- The menu button's context menu switches list and grid and opens the menu settings.
+- Fixed: high processor use while moving the pointer over a long settings page.
+- Fixed: applications that draw their own title bar showed only the close button.
 - Clipboard entries and notifications can be removed one by one, and one-line clipboard entries can be edited.
 - The clock widget can show only the time or only the date.
 - Application menu settings: size, list or grid, at the button or centered, and a mark on new applications.

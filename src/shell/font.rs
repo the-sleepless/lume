@@ -1,5 +1,6 @@
 use std::{
     cell::RefCell,
+    collections::HashMap,
     rc::Rc,
     sync::{Arc, mpsc},
     thread,
@@ -26,8 +27,16 @@ const THIN: [&str; 2] = [
     "/usr/share/fonts/noto/NotoSans-Light.ttf",
 ];
 
+/// Shaped lines kept, several pages of text.
+const SHAPED: usize = 4096;
+
+/// Text, family, weight, size, width and wrapping: all that changes a layout.
+type Layout = (String, Arc<str>, u16, u32, Option<u32>, bool);
+
 struct Engine {
     system: FontSystem,
+    /// Shaping costs far more than drawing, and pages are repainted whole.
+    shaped: HashMap<Layout, Rc<Buffer>>,
     glyphs: SwashCache,
     loading: Option<mpsc::Receiver<Database>>,
 }
@@ -83,6 +92,7 @@ pub fn load() -> Option<Font> {
     });
     let engine = Rc::new(RefCell::new(Engine {
         system: FontSystem::new_with_locale_and_db(locale(), database),
+        shaped: HashMap::new(),
         glyphs: SwashCache::new(),
         loading: Some(receive),
     }));
@@ -120,6 +130,7 @@ impl Font {
         };
         engine.system = FontSystem::new_with_locale_and_db(locale(), database);
         engine.glyphs = SwashCache::new();
+        engine.shaped.clear();
         engine.loading = None;
         true
     }
@@ -127,11 +138,23 @@ impl Font {
     fn shape(
         &self,
         system: &mut FontSystem,
+        shaped: &mut HashMap<Layout, Rc<Buffer>>,
         text: &str,
         size: f32,
         width: Option<f32>,
         wrap: Wrap,
-    ) -> Buffer {
+    ) -> Rc<Buffer> {
+        let key = (
+            text.to_string(),
+            self.face.0.clone(),
+            self.face.1.0,
+            size.to_bits(),
+            width.map(f32::to_bits),
+            wrap == Wrap::None,
+        );
+        if let Some(buffer) = shaped.get(&key) {
+            return buffer.clone();
+        }
         let mut buffer = Buffer::new(system, Metrics::new(size, size * 1.3));
         buffer.set_wrap(wrap);
         if width.is_some() && wrap == Wrap::None {
@@ -143,18 +166,18 @@ impl Font {
             .weight(self.face.1);
         buffer.set_text(text, &attrs, Shaping::Advanced, Some(Align::Left));
         buffer.shape_until_scroll(system, false);
+        if shaped.len() >= SHAPED {
+            shaped.clear();
+        }
+        let buffer = Rc::new(buffer);
+        shaped.insert(key, buffer.clone());
         buffer
     }
 
     pub fn width(&self, text: &str, size: f32) -> f32 {
         let mut engine = self.engine.borrow_mut();
-        let buffer = self.shape(
-            &mut engine.system,
-            &single_line(text),
-            size,
-            None,
-            Wrap::None,
-        );
+        let Engine { system, shaped, .. } = &mut *engine;
+        let buffer = self.shape(system, shaped, &single_line(text), size, None, Wrap::None);
         buffer
             .layout_runs()
             .map(|run| run.line_w)
@@ -165,13 +188,8 @@ impl Font {
     /// right-to-left text, so it is read from the layout of the whole line.
     pub fn caret(&self, text: &str, at: usize, size: f32) -> f32 {
         let mut engine = self.engine.borrow_mut();
-        let buffer = self.shape(
-            &mut engine.system,
-            &single_line(text),
-            size,
-            None,
-            Wrap::None,
-        );
+        let Engine { system, shaped, .. } = &mut *engine;
+        let buffer = self.shape(system, shaped, &single_line(text), size, None, Wrap::None);
         let Some(run) = buffer.layout_runs().next() else {
             return 0.0;
         };
@@ -194,8 +212,10 @@ impl Font {
     /// Breaks text into lines no wider than `width`, at words where possible.
     pub fn wrap(&self, text: &str, size: f32, width: i32) -> Vec<String> {
         let mut engine = self.engine.borrow_mut();
+        let Engine { system, shaped, .. } = &mut *engine;
         let buffer = self.shape(
-            &mut engine.system,
+            system,
+            shaped,
             text,
             size,
             Some(width.max(1) as f32),
@@ -229,9 +249,15 @@ impl Font {
             return;
         }
         let mut engine = self.engine.borrow_mut();
-        let Engine { system, glyphs, .. } = &mut *engine;
+        let Engine {
+            system,
+            glyphs,
+            shaped,
+            ..
+        } = &mut *engine;
         let buffer = self.shape(
             system,
+            shaped,
             &single_line(text),
             size,
             Some(width as f32),

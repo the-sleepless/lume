@@ -1892,3 +1892,12 @@ msgstr "Neue Apps hervorheben"
 
 msgid "Marks what was installed and not opened yet"
 msgstr "Markiert Installiertes, das noch nicht geöffnet wurde"
+
+msgid "Show applications as a grid"
+msgstr "Anwendungen als Raster anzeigen"
+
+msgid "Show applications as a list"
+msgstr "Anwendungen als Liste anzeigen"
+
+msgid "Configure application menu"
+msgstr "Anwendungsmenü einrichten"
