@@ -209,6 +209,7 @@ impl Lume {
                     wake();
                 }
                 Event::Ended { session } => {
+                    self.withdraw_share(&session);
                     self.shell.casts.retain(|cast| cast.session != session);
                 }
             }

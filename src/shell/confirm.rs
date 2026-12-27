@@ -240,6 +240,27 @@ impl Lume {
         });
     }
 
+    /// Closes the question, or the choice of a region, of an application that
+    /// left before the answer.
+    pub fn withdraw_share(&mut self, session: &str) {
+        if let Some(Confirm {
+            change: Change::Share { reply, .. },
+            ..
+        }) = &self.shell.confirm
+            && reply.session() == session
+        {
+            self.shell.confirm = None;
+        }
+        if self
+            .shell
+            .screenshot
+            .share()
+            .is_some_and(|reply| reply.session() == session)
+        {
+            self.shell.screenshot = Default::default();
+        }
+    }
+
     pub fn accept_by_key(&mut self) {
         if !matches!(
             self.shell.confirm,

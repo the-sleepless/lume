@@ -5,7 +5,7 @@ use std::{
 };
 
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, imageops::FilterType};
-use zbus::{blocking::Connection, zvariant::OwnedObjectPath};
+use zbus::{Connection, OwnedObjectPath};
 
 const DIRECTORY: &str = "/var/lib/AccountsService/icons";
 const STORED_LIMIT: u64 = 1024 * 1024;
@@ -53,6 +53,13 @@ fn circle(image: &DynamicImage, side: u32) -> Vec<u8> {
     pixels.into_raw()
 }
 
+/// Whether the account service holds a picture of this user.
+pub fn stored() -> bool {
+    std::env::var("USER").is_ok_and(|user| {
+        !user.is_empty() && !user.contains('/') && Path::new(DIRECTORY).join(user).is_file()
+    })
+}
+
 pub fn load(user: &str, side: u32) -> Option<Vec<u8>> {
     if user.is_empty() || user.starts_with('.') || user.contains('/') {
         return None;
@@ -78,9 +85,9 @@ fn prepare(source: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-fn publish(file: &str) -> zbus::Result<()> {
+async fn publish(file: &str) -> zbus::Result<()> {
     let user = std::env::var("USER").unwrap_or_default();
-    let connection = Connection::system()?;
+    let connection = Connection::system().await?;
     let account: OwnedObjectPath = connection
         .call_method(
             Some(SERVICE),
@@ -88,16 +95,19 @@ fn publish(file: &str) -> zbus::Result<()> {
             Some(SERVICE),
             "FindUserByName",
             &(user.as_str(),),
-        )?
+        )
+        .await?
         .body()
         .deserialize()?;
-    connection.call_method(
-        Some(SERVICE),
-        account.as_str(),
-        Some("org.freedesktop.Accounts.User"),
-        "SetIconFile",
-        &(file,),
-    )?;
+    connection
+        .call_method(
+            Some(SERVICE),
+            account.as_str(),
+            Some("org.freedesktop.Accounts.User"),
+            "SetIconFile",
+            &(file,),
+        )
+        .await?;
     Ok(())
 }
 
@@ -106,7 +116,8 @@ pub fn set(source: &str) -> Result<(), String> {
         "" => String::new(),
         source => prepare(source)?.to_string_lossy().into_owned(),
     };
-    publish(&file).map_err(|error| format!("The account service refused the picture: {error}"))
+    zbus::block_on(publish(&file))
+        .map_err(|error| format!("The account service refused the picture: {error}"))
 }
 
 #[cfg(test)]

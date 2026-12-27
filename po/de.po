@@ -2003,3 +2003,6 @@ msgstr "Kopieren"
 
 msgid "Dims the picture of the monitor"
 msgstr "Dunkelt das Bild des Monitors ab"
+
+msgid "Chosen"
+msgstr "Ausgewählt"

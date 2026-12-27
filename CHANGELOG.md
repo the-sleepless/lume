@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.1.0 Beta 6 (2026-12-27)
+
+- Security: an unusual D-Bus message from another program could cut Lume off from notifications, the tray and the portals (RUSTSEC-2026-0724).
+- Fixed: the question to share the screen stayed after its application left, and accepting it shared with nobody.
+- Fixed: a notification closed by its application stayed on the screen.
+- Fixed: a tray item that refuses the left click now opens its menu.
+- Fixed: Settings did not show that a profile picture is set, so it could not be removed.
+- Fixed: a volume slider jumped back while it was dragged.
+
 ## 0.1.0 Beta 5 (2026-12-27)
 
 - Alt+Tab shows the contents of each window, with its icon and title.

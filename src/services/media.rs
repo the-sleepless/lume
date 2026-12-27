@@ -12,7 +12,7 @@ use std::{
 };
 
 use image::{ImageReader, Limits, imageops::FilterType};
-use zbus::{MatchRule, blocking::Connection, message::Type, zvariant::OwnedValue};
+use zbus::{Connection, MatchRule, OwnedVariant, message::Type};
 
 use crate::{core::wake::wake, services::signals};
 
@@ -83,17 +83,17 @@ impl Media {
 fn follow(bus: &Connection, changes: mpsc::Sender<()>) -> zbus::Result<()> {
     let properties = MatchRule::builder()
         .msg_type(Type::Signal)
-        .interface("org.freedesktop.DBus.Properties")?
-        .path(PATH)?
-        .build();
+        .interface("org.freedesktop.DBus.Properties")
+        .path(PATH)
+        .build()?;
     let sender = changes.clone();
     signals::listen(bus, properties, move |_| sender.send(()).is_ok())?;
     let owners = MatchRule::builder()
         .msg_type(Type::Signal)
-        .interface("org.freedesktop.DBus")?
-        .member("NameOwnerChanged")?
-        .arg0ns("org.mpris.MediaPlayer2")?
-        .build();
+        .interface("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .arg0ns("org.mpris.MediaPlayer2")
+        .build()?;
     signals::listen(bus, owners, move |_| changes.send(()).is_ok())
 }
 
@@ -126,7 +126,7 @@ fn watch(
         }
         // Nothing is connected until something first shows the player.
         if connection.is_none() {
-            connection = Connection::session()
+            connection = zbus::block_on(Connection::session())
                 .and_then(|bus| follow(&bus, changes.clone()).map(|()| bus))
                 .map_err(|error| eprintln!("media players are not followed: {error}"))
                 .ok();
@@ -134,7 +134,7 @@ fn watch(
         let Some(bus) = &connection else {
             continue;
         };
-        let (mut track, url) = query(bus).unwrap_or_default();
+        let (mut track, url) = zbus::block_on(query(bus)).unwrap_or_default();
         if cover.as_ref().is_none_or(|cover| cover.url != url) {
             cover = fetch(&url).map(Arc::new);
         }
@@ -147,7 +147,7 @@ fn watch(
     }
 }
 
-fn player(bus: &Connection) -> Option<String> {
+async fn player(bus: &Connection) -> Option<String> {
     let reply = bus
         .call_method(
             Some("org.freedesktop.DBus"),
@@ -156,12 +156,13 @@ fn player(bus: &Connection) -> Option<String> {
             "ListNames",
             &(),
         )
+        .await
         .ok()?;
     let names: Vec<String> = reply.body().deserialize().ok()?;
     names.into_iter().find(|name| name.starts_with(PREFIX))
 }
 
-fn microseconds(value: Option<OwnedValue>) -> u64 {
+fn microseconds(value: Option<OwnedVariant>) -> u64 {
     let Some(value) = value else {
         return 0;
     };
@@ -179,8 +180,8 @@ fn short(value: String) -> String {
         .collect()
 }
 
-fn query(bus: &Connection) -> Option<(Track, String)> {
-    let name = player(bus)?;
+async fn query(bus: &Connection) -> Option<(Track, String)> {
+    let name = player(bus).await?;
     let reply = bus
         .call_method(
             Some(name.as_str()),
@@ -189,12 +190,13 @@ fn query(bus: &Connection) -> Option<(Track, String)> {
             "GetAll",
             &(PLAYER,),
         )
+        .await
         .ok()?;
-    let mut values: HashMap<String, OwnedValue> = reply.body().deserialize().ok()?;
+    let mut values: HashMap<String, OwnedVariant> = reply.body().deserialize().ok()?;
     let status = String::try_from(values.remove("PlaybackStatus")?).ok()?;
     let mut data = values
         .remove("Metadata")
-        .and_then(|value| HashMap::<String, OwnedValue>::try_from(value).ok())
+        .and_then(|value| HashMap::<String, OwnedVariant>::try_from(value).ok())
         .unwrap_or_default();
     let mut text = |key: &str| {
         data.remove(key)
@@ -271,10 +273,10 @@ fn fetch(url: &str) -> Option<Cover> {
 
 pub fn control(action: Control) {
     thread::spawn(move || {
-        let Ok(bus) = Connection::session() else {
+        let Ok(bus) = zbus::block_on(Connection::session()) else {
             return;
         };
-        let Some(name) = player(&bus) else {
+        let Some(name) = zbus::block_on(player(&bus)) else {
             return;
         };
         let method = match action {
@@ -282,7 +284,9 @@ pub fn control(action: Control) {
             Control::PlayPause => "PlayPause",
             Control::Next => "Next",
         };
-        if let Err(error) = bus.call_method(Some(name.as_str()), PATH, Some(PLAYER), method, &()) {
+        if let Err(error) =
+            zbus::block_on(bus.call_method(Some(name.as_str()), PATH, Some(PLAYER), method, &()))
+        {
             eprintln!("Spotify did not answer: {error}");
         }
     });

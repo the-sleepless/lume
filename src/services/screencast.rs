@@ -8,12 +8,8 @@ use std::{
 
 use smithay::desktop::Window;
 use zbus::{
-    ObjectServer,
-    blocking::{Connection, connection},
-    interface,
-    message::Header,
-    object_server::SignalEmitter,
-    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
+    Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, Variant, connection,
+    interface, message::Header, object_server::SignalEmitter,
 };
 
 use crate::{
@@ -50,11 +46,18 @@ struct Slot {
     waker: Option<Waker>,
 }
 
-pub struct Reply(Arc<Mutex<Slot>>);
+pub struct Reply {
+    slot: Arc<Mutex<Slot>>,
+    session: String,
+}
 
 impl Reply {
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
     pub fn allow(self, monitor: Source) {
-        if let Ok(mut slot) = self.0.lock() {
+        if let Ok(mut slot) = self.slot.lock() {
             slot.value = Some(monitor);
         }
     }
@@ -62,7 +65,7 @@ impl Reply {
 
 impl Drop for Reply {
     fn drop(&mut self) {
-        if let Ok(mut slot) = self.0.lock() {
+        if let Ok(mut slot) = self.slot.lock() {
             slot.done = true;
             if let Some(waker) = slot.waker.take() {
                 waker.wake();
@@ -89,9 +92,13 @@ impl Future for Answer {
     }
 }
 
-fn question() -> (Reply, Answer) {
+fn question(session: String) -> (Reply, Answer) {
     let slot = Arc::new(Mutex::new(Slot::default()));
-    (Reply(slot.clone()), Answer(slot))
+    let reply = Reply {
+        slot: slot.clone(),
+        session,
+    };
+    (reply, Answer(slot))
 }
 
 pub enum Event {
@@ -124,7 +131,7 @@ fn send(events: &mpsc::Sender<Event>, event: Event) {
     wake();
 }
 
-pub async fn from_frontend(connection: &zbus::Connection, header: &Header<'_>) -> bool {
+pub async fn from_frontend(connection: &Connection, header: &Header<'_>) -> bool {
     let Ok(bus) = zbus::fdo::DBusProxy::new(connection).await else {
         return false;
     };
@@ -137,7 +144,7 @@ pub async fn from_frontend(connection: &zbus::Connection, header: &Header<'_>) -
     }
 }
 
-type Results = HashMap<String, OwnedValue>;
+type Results = HashMap<String, OwnedVariant>;
 
 struct Session {
     path: String,
@@ -150,7 +157,7 @@ impl Session {
     async fn close(
         &self,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
         #[zbus(object_server)] server: &ObjectServer,
     ) {
         if !from_frontend(connection, &header).await {
@@ -187,9 +194,9 @@ impl Portal {
         _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         _app_id: String,
-        _options: HashMap<String, OwnedValue>,
+        _options: HashMap<String, OwnedVariant>,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
         #[zbus(object_server)] server: &ObjectServer,
     ) -> (u32, Results) {
         if !from_frontend(connection, &header).await {
@@ -201,7 +208,7 @@ impl Portal {
             events: self.events.clone(),
             sessions: self.sessions.clone(),
         };
-        if !server.at(session_handle, session).await.unwrap_or(false) {
+        if !matches!(server.at(session_handle, session).await, Ok(None)) {
             return (FAILED, Results::new());
         }
         if let Ok(mut sessions) = self.sessions.lock() {
@@ -215,9 +222,9 @@ impl Portal {
         _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         _app_id: String,
-        options: HashMap<String, OwnedValue>,
+        options: HashMap<String, OwnedVariant>,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
     ) -> (u32, Results) {
         if !from_frontend(connection, &header).await {
             return (FAILED, Results::new());
@@ -247,38 +254,41 @@ impl Portal {
         session_handle: OwnedObjectPath,
         app_id: String,
         _parent_window: String,
-        _options: HashMap<String, OwnedValue>,
+        _options: HashMap<String, OwnedVariant>,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
     ) -> (u32, Results) {
         if !from_frontend(connection, &header).await {
             return (FAILED, Results::new());
         }
         let session = session_handle.to_string();
-        let known = self
-            .sessions
-            .lock()
-            .ok()
-            .and_then(|s| s.get(&session).copied());
-        let Some((cursor, types)) = known else {
-            return (FAILED, Results::new());
+        let (reply, answer) = question(session.clone());
+        // Events are sent with the sessions locked, so that none about a
+        // session follows its end.
+        let cursor = {
+            let Ok(sessions) = self.sessions.lock() else {
+                return (FAILED, Results::new());
+            };
+            let Some(&(cursor, types)) = sessions.get(&session) else {
+                return (FAILED, Results::new());
+            };
+            if !self
+                .started
+                .lock()
+                .is_ok_and(|mut started| started.insert(session.clone()))
+            {
+                return (FAILED, Results::new());
+            }
+            send(
+                &self.events,
+                Event::Ask {
+                    app: app_id,
+                    types,
+                    reply,
+                },
+            );
+            cursor
         };
-        if !self
-            .started
-            .lock()
-            .is_ok_and(|mut started| started.insert(session.clone()))
-        {
-            return (FAILED, Results::new());
-        }
-        let (reply, answer) = question();
-        send(
-            &self.events,
-            Event::Ask {
-                app: app_id,
-                types,
-                reply,
-            },
-        );
         let Some(source) = answer.await else {
             return (CANCELLED, Results::new());
         };
@@ -290,16 +300,23 @@ impl Portal {
         } else {
             MONITOR
         };
-        let mut properties: HashMap<&str, Value> = HashMap::from([
-            ("size", Value::from(source.logical)),
-            ("source_type", Value::from(kind)),
+        let mut properties: HashMap<&str, Variant> = HashMap::from([
+            ("size", Variant::from(source.logical)),
+            ("source_type", Variant::from(kind)),
         ]);
         if source.window.is_none() {
-            properties.insert("position", Value::from(source.at));
+            properties.insert("position", Variant::from(source.at));
         }
-        let Ok(streams) = OwnedValue::try_from(Value::from(vec![(node, properties)])) else {
+        let Ok(streams) = OwnedVariant::try_from(Variant::from(vec![(node, properties)])) else {
             return (FAILED, Results::new());
         };
+        let Ok(sessions) = self.sessions.lock() else {
+            return (FAILED, Results::new());
+        };
+        // The application may have left while the user was choosing.
+        if !sessions.contains_key(&session) {
+            return (CANCELLED, Results::new());
+        }
         send(
             &self.events,
             Event::Started {
@@ -344,11 +361,13 @@ impl Screencast {
                 sessions: Sessions::default(),
                 started: Arc::default(),
             };
-            let built = connection::Builder::session()
-                .and_then(|builder| builder.serve_at(PATH, portal))
-                .and_then(|builder| builder.serve_at(PATH, global_shortcuts::Portal::new(notices)))
-                .and_then(|builder| builder.name(NAME))
-                .and_then(|builder| builder.build());
+            let built = zbus::block_on(
+                connection::Builder::session()
+                    .serve_at(PATH, portal)
+                    .serve_at(PATH, global_shortcuts::Portal::new(notices))
+                    .name(NAME)
+                    .build(),
+            );
             match built {
                 Ok(built) => {
                     if let Ok(mut slot) = keep.lock() {
@@ -378,13 +397,15 @@ impl Screencast {
             let Ok(path) = ObjectPath::try_from(session.as_str()) else {
                 return;
             };
-            let server = connection.object_server();
-            if let Ok(object) = server.interface::<_, Session>(path.clone()) {
-                if let Err(error) = zbus::block_on(Session::closed(object.signal_emitter())) {
-                    eprintln!("screen sharing: {error}");
+            zbus::block_on(async {
+                let server = connection.object_server();
+                if let Ok(object) = server.interface::<_, Session>(path.clone()).await {
+                    if let Err(error) = Session::closed(object.signal_emitter()).await {
+                        eprintln!("screen sharing: {error}");
+                    }
+                    let _ = server.remove::<Session, _>(path).await;
                 }
-                let _ = server.remove::<Session, _>(path);
-            }
+            });
         });
     }
 }
@@ -395,10 +416,10 @@ mod tests {
 
     #[test]
     fn a_dropped_reply_refuses() {
-        let (reply, answer) = question();
+        let (reply, answer) = question(String::new());
         drop(reply);
         assert!(zbus::block_on(answer).is_none());
-        let (reply, answer) = question();
+        let (reply, answer) = question(String::new());
         reply.allow(Source {
             window: None,
             at: (0, 0),

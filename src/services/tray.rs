@@ -10,11 +10,8 @@ use std::{
 use crate::{core::wake::wake, services::signals};
 use resvg::tiny_skia::Pixmap;
 use zbus::{
-    MatchRule,
-    blocking::{Connection, Proxy, connection},
-    interface,
+    Connection, MatchRule, OwnedVariant, Proxy, Variant, connection, interface,
     message::{Header, Type},
-    zvariant::{OwnedValue, Value},
 };
 
 const WATCHER: &str = "org.kde.StatusNotifierWatcher";
@@ -132,7 +129,7 @@ impl Watcher {
     }
 }
 
-fn text(properties: &HashMap<String, OwnedValue>, name: &str) -> String {
+fn text(properties: &HashMap<String, OwnedVariant>, name: &str) -> String {
     properties
         .get(name)
         .and_then(|value| value.downcast_ref::<&str>().ok())
@@ -140,7 +137,7 @@ fn text(properties: &HashMap<String, OwnedValue>, name: &str) -> String {
         .to_string()
 }
 
-fn pixels(properties: &HashMap<String, OwnedValue>) -> Option<Arc<Pixels>> {
+fn pixels(properties: &HashMap<String, OwnedVariant>) -> Option<Arc<Pixels>> {
     let value = properties.get("IconPixmap")?.try_clone().ok()?;
     let list: Vec<(i32, i32, Vec<u8>)> = value.try_into().ok()?;
     let (width, height, mut data) = list
@@ -211,26 +208,27 @@ fn find(dir: &Path, wanted: &[String; 2], depth: u8, left: &mut usize) -> Option
     None
 }
 
-fn proxy<'a>(
+async fn proxy<'a>(
     connection: &Connection,
     service: &str,
     path: &str,
     interface: &'static str,
 ) -> zbus::Result<Proxy<'a>> {
-    Proxy::new(connection, service.to_string(), path.to_string(), interface)
+    Proxy::new(connection, service.to_string(), path.to_string(), interface).await
 }
 
-fn read(connection: &Connection, item: &Item) -> zbus::Result<Item> {
+async fn read(connection: &Connection, item: &Item) -> zbus::Result<Item> {
     let properties = proxy(
         connection,
         &item.service,
         &item.path,
         "org.freedesktop.DBus.Properties",
-    )?;
-    let all: HashMap<String, OwnedValue> = properties.call("GetAll", &(ITEM,))?;
+    )
+    .await?;
+    let all: HashMap<String, OwnedVariant> = properties.call("GetAll", &(ITEM,)).await?;
     let menu = all
         .get("Menu")
-        .and_then(|value| value.downcast_ref::<zbus::zvariant::ObjectPath>().ok())
+        .and_then(|value| value.downcast_ref::<zbus::ObjectPath>().ok())
         .map(|path| path.to_string())
         .unwrap_or_default();
     let title = text(&all, "Title");
@@ -255,7 +253,7 @@ fn read(connection: &Connection, item: &Item) -> zbus::Result<Item> {
 fn refresh(connection: &Connection, shared: &Mutex<Shared>) {
     let items = lock(shared).items.clone();
     for item in items {
-        let updated = read(connection, &item);
+        let updated = zbus::block_on(read(connection, &item));
         let mut shared = lock(shared);
         let Some(index) = shared.items.iter().position(|other| other.key == item.key) else {
             continue;
@@ -278,9 +276,9 @@ fn refresh(connection: &Connection, shared: &Mutex<Shared>) {
     }
 }
 
-type Node = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+type Node = (i32, HashMap<String, OwnedVariant>, Vec<OwnedVariant>);
 
-fn menu_picture(properties: &HashMap<String, OwnedValue>) -> Option<Arc<Pixels>> {
+fn menu_picture(properties: &HashMap<String, OwnedVariant>) -> Option<Arc<Pixels>> {
     let value = properties.get("icon-data")?.try_clone().ok()?;
     let data: Vec<u8> = value.try_into().ok()?;
     png(&data)
@@ -328,19 +326,27 @@ fn entries(node: Node, prefix: &str, theme: &str, list: &mut Vec<Entry>) {
     }
 }
 
-fn layout(connection: &Connection, item: &Item) -> zbus::Result<Vec<Entry>> {
-    let menu = proxy(connection, &item.service, &item.menu, MENU)?;
-    let _ = menu.call::<_, _, bool>("AboutToShow", &(0i32,));
-    let (_, root): (u32, Node) = menu.call("GetLayout", &(0i32, 3i32, Vec::<&str>::new()))?;
-    let theme = proxy(connection, &item.service, &item.path, ITEM)?
+async fn layout(connection: &Connection, item: &Item) -> zbus::Result<Vec<Entry>> {
+    let menu = proxy(connection, &item.service, &item.menu, MENU).await?;
+    let _ = menu.call::<_, _, bool>("AboutToShow", &(0i32,)).await;
+    let (_, root): (u32, Node) = menu
+        .call("GetLayout", &(0i32, 3i32, Vec::<&str>::new()))
+        .await?;
+    let theme = proxy(connection, &item.service, &item.path, ITEM)
+        .await?
         .get_property::<String>("IconThemePath")
+        .await
         .unwrap_or_default();
     let mut list = Vec::new();
     entries(root, "", &theme, &mut list);
     Ok(list)
 }
 
-fn run(connection: &Connection, shared: &Mutex<Shared>, command: Command) -> zbus::Result<()> {
+async fn run(
+    connection: &Connection,
+    shared: &Mutex<Shared>,
+    command: Command,
+) -> zbus::Result<()> {
     let find = |key: &str| {
         lock(shared)
             .items
@@ -351,19 +357,25 @@ fn run(connection: &Connection, shared: &Mutex<Shared>, command: Command) -> zbu
     match command {
         Command::Activate(key) => {
             if let Some(item) = find(&key) {
-                let target = proxy(connection, &item.service, &item.path, ITEM)?;
-                if target.call::<_, _, ()>("Activate", &(0i32, 0i32)).is_err() {
-                    run(connection, shared, Command::Menu(key))?;
+                let target = proxy(connection, &item.service, &item.path, ITEM).await?;
+                if target
+                    .call::<_, _, ()>("Activate", &(0i32, 0i32))
+                    .await
+                    .is_err()
+                {
+                    Box::pin(run(connection, shared, Command::Menu(key))).await?;
                 }
             }
         }
         Command::Menu(key) => {
             if let Some(item) = find(&key) {
                 if item.menu.is_empty() {
-                    let target = proxy(connection, &item.service, &item.path, ITEM)?;
-                    target.call::<_, _, ()>("ContextMenu", &(0i32, 0i32))?;
+                    let target = proxy(connection, &item.service, &item.path, ITEM).await?;
+                    target
+                        .call::<_, _, ()>("ContextMenu", &(0i32, 0i32))
+                        .await?;
                 } else {
-                    let list = layout(connection, &item)?;
+                    let list = layout(connection, &item).await?;
                     lock(shared).menu = Some((key, list));
                 }
             }
@@ -371,8 +383,9 @@ fn run(connection: &Connection, shared: &Mutex<Shared>, command: Command) -> zbu
         Command::Refresh => {}
         Command::Click(key, id) => {
             if let Some(item) = find(&key) {
-                let menu = proxy(connection, &item.service, &item.menu, MENU)?;
-                menu.call::<_, _, ()>("Event", &(id, "clicked", Value::from(0i32), 0u32))?;
+                let menu = proxy(connection, &item.service, &item.menu, MENU).await?;
+                menu.call::<_, _, ()>("Event", &(id, "clicked", Variant::from(0i32), 0u32))
+                    .await?;
             }
         }
     }
@@ -387,26 +400,26 @@ fn follow(
 ) -> zbus::Result<()> {
     let changed = MatchRule::builder()
         .msg_type(Type::Signal)
-        .interface(ITEM)?
-        .build();
+        .interface(ITEM)
+        .build()?;
     let sender = commands.clone();
     signals::listen(connection, changed, move |_| {
         sender.send(Command::Refresh).is_ok()
     })?;
     let properties = MatchRule::builder()
         .msg_type(Type::Signal)
-        .interface("org.freedesktop.DBus.Properties")?
-        .arg(0, ITEM)?
-        .build();
+        .interface("org.freedesktop.DBus.Properties")
+        .arg(0, ITEM)
+        .build()?;
     let sender = commands.clone();
     signals::listen(connection, properties, move |_| {
         sender.send(Command::Refresh).is_ok()
     })?;
     let owners = MatchRule::builder()
         .msg_type(Type::Signal)
-        .interface("org.freedesktop.DBus")?
-        .member("NameOwnerChanged")?
-        .build();
+        .interface("org.freedesktop.DBus")
+        .member("NameOwnerChanged")
+        .build()?;
     let (items, sender) = (shared.clone(), commands.clone());
     signals::listen(connection, owners, move |message| {
         let gone = message
@@ -424,14 +437,16 @@ fn serve(
     sender: mpsc::Sender<Command>,
     commands: mpsc::Receiver<Command>,
 ) -> zbus::Result<()> {
-    let connection = connection::Builder::session()?
-        .serve_at(
-            "/StatusNotifierWatcher",
-            Watcher(shared.clone(), sender.clone()),
-        )?
-        .name(WATCHER)?
-        .method_timeout(Duration::from_secs(2))
-        .build()?;
+    let connection = zbus::block_on(
+        connection::Builder::session()
+            .serve_at(
+                "/StatusNotifierWatcher",
+                Watcher(shared.clone(), sender.clone()),
+            )
+            .name(WATCHER)
+            .method_timeout(Duration::from_secs(2))
+            .build(),
+    )?;
     follow(&connection, &shared, &sender)?;
     while let Ok(first) = commands.recv() {
         // A burst of signals costs one refresh.
@@ -441,7 +456,7 @@ fn serve(
                 stale = true;
                 continue;
             }
-            if let Err(error) = run(&connection, &shared, command) {
+            if let Err(error) = zbus::block_on(run(&connection, &shared, command)) {
                 eprintln!("tray: {error}");
             }
             wake();

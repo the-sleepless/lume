@@ -130,12 +130,42 @@ impl State {
 struct Shared {
     state: Arc<State>,
     generation: u64,
+    /// Changes asked for and, of those, already given to the server.
+    asked: u64,
+    applied: u64,
+}
+
+impl Shared {
+    fn publish(&mut self, change: impl FnOnce(&mut State)) {
+        let mut state = (*self.state).clone();
+        change(&mut state);
+        if state != *self.state {
+            self.state = Arc::new(state);
+            self.generation += 1;
+            wake();
+        }
+    }
+
+    fn ask(&mut self, action: &Action) {
+        self.asked += 1;
+        self.publish(|state| state.predict(action));
+    }
+
+    /// Takes what the server said, unless a change asked for before or during
+    /// the reading is still missing from it: a dragged slider would jump back.
+    fn answer(&mut self, state: State, asked_before: u64) {
+        if self.asked == asked_before && self.applied == asked_before {
+            self.publish(|current| *current = state);
+        }
+    }
 }
 
 static SHARED: LazyLock<Mutex<Shared>> = LazyLock::new(|| {
     Mutex::new(Shared {
         state: Arc::default(),
         generation: 0,
+        asked: 0,
+        applied: 0,
     })
 });
 
@@ -151,19 +181,6 @@ static QUEUE: LazyLock<mpsc::Sender<Job>> = LazyLock::new(|| {
     thread::spawn(move || work(&receiver));
     sender
 });
-
-fn publish(change: impl FnOnce(&mut State)) {
-    let Ok(mut shared) = SHARED.lock() else {
-        return;
-    };
-    let mut state = (*shared.state).clone();
-    change(&mut state);
-    if state != *shared.state {
-        shared.state = Arc::new(state);
-        shared.generation += 1;
-        wake();
-    }
-}
 
 pub fn start() {
     let _ = QUEUE.send(Job::Refresh);
@@ -187,7 +204,9 @@ pub fn set(action: Action) {
         },
         other => other,
     };
-    publish(|state| state.predict(&action));
+    if let Ok(mut shared) = SHARED.lock() {
+        shared.ask(&action);
+    }
     let _ = QUEUE.send(Job::Apply(action));
 }
 
@@ -267,6 +286,9 @@ fn work(receiver: &mpsc::Receiver<Job>) {
             if !replaced {
                 run(action);
             }
+        }
+        if let Ok(mut shared) = SHARED.lock() {
+            shared.applied += actions.len() as u64;
         }
         refresh();
     }
@@ -382,6 +404,9 @@ fn captures(outputs: &str, sources: &str) -> bool {
 }
 
 fn refresh() {
+    let Ok(asked) = SHARED.lock().map(|shared| shared.asked) else {
+        return;
+    };
     let list = |kind| pactl(&["-f", "json", "list", kind]).unwrap_or_default();
     let sources = list("sources");
     let state = State {
@@ -392,7 +417,9 @@ fn refresh() {
         output: pactl(&["get-default-sink"]).unwrap_or_default(),
         input: pactl(&["get-default-source"]).unwrap_or_default(),
     };
-    publish(|current| *current = state);
+    if let Ok(mut shared) = SHARED.lock() {
+        shared.answer(state, asked);
+    }
 }
 
 #[cfg(test)]
@@ -425,6 +452,41 @@ mod tests {
         assert!(!captures(r#"[{"source":1,"corked":false}]"#, sources));
         assert!(!captures(r#"[{"source":2,"corked":true}]"#, sources));
         assert!(!captures("[]", sources));
+    }
+
+    #[test]
+    fn an_older_reading_does_not_move_a_slider_back() {
+        let at = |volume| State {
+            outputs: vec![Device {
+                name: "out".to_string(),
+                description: String::new(),
+                level: Level {
+                    volume,
+                    muted: false,
+                },
+            }],
+            output: "out".to_string(),
+            ..State::default()
+        };
+        let volume = |shared: &Shared| shared.state.level(Target::Speaker).unwrap().volume;
+        let mut shared = Shared {
+            state: Arc::new(at(10)),
+            generation: 0,
+            asked: 0,
+            applied: 0,
+        };
+        shared.ask(&Action::Volume(Target::Speaker, 40));
+        // Read before the change was given to the server.
+        shared.answer(at(10), 1);
+        assert_eq!(volume(&shared), 40);
+        shared.applied = 1;
+        // Asked again while the server was being read.
+        shared.ask(&Action::Volume(Target::Speaker, 60));
+        shared.answer(at(40), 1);
+        assert_eq!(volume(&shared), 60);
+        shared.applied = 2;
+        shared.answer(at(55), 2);
+        assert_eq!(volume(&shared), 55);
     }
 
     #[test]

@@ -255,6 +255,8 @@ pub struct Cache {
     pub notifications: usize,
     pub unavailable: bool,
     pub displays: Vec<(String, Vec<String>, String)>,
+    /// The account has a picture.
+    pub face: bool,
 }
 
 #[derive(Default)]
@@ -314,12 +316,22 @@ impl Prefs {
         self.staged
             .get(key)
             .cloned()
-            .unwrap_or_else(|| settings::read(key))
+            .unwrap_or_else(|| self.saved(key))
+    }
+
+    /// The profile picture is kept by the account service, which does not say
+    /// which file it came from.
+    fn saved(&self, key: &str) -> String {
+        match key {
+            FACE if self.cache.face => i18n::tr("Chosen").to_string(),
+            FACE => String::new(),
+            _ => settings::read(key),
+        }
     }
 
     pub fn stage(&mut self, key: &str, value: impl Into<String>) {
         let value = value.into();
-        if settings::read(key) == value {
+        if self.saved(key) == value {
             self.staged.remove(key);
         } else {
             self.staged.insert(key.to_string(), value);
@@ -388,6 +400,7 @@ impl Prefs {
     pub fn new(page: usize) -> Self {
         let mut prefs = Prefs::default();
         prefs.cache.layouts = system::layouts();
+        prefs.cache.face = face::stored();
         prefs.open(page);
         prefs
     }
@@ -858,6 +871,7 @@ impl Lume {
             return;
         };
         prefs.face = None;
+        prefs.cache.face = face::stored();
         prefs.revision += 1;
         match result {
             Ok(()) => prefs.notify("Profile picture updated", true),

@@ -59,7 +59,7 @@ Drag an item to reorder or move it between panels (it may appear more than once)
 
 ## System tray
 
-One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once; application icons always show. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
+One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. An application's icon that refuses the left click opens its menu. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once; application icons always show. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
 
 ## Application menu
 
@@ -136,15 +136,15 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 
 Settings > Effects & Animations: one switch and one speed slider (50% to 200%) for every animation. Clicks follow the final state, not the frame on screen. With motion on, a dark screen with the lamp covers the session start. Switches and segmented selectors slide to their new value.
 
-## Clipboard, notifications and clock
+## Clipboard and clock
 
-The history keeps texts up to 1 MiB and the five latest images; its tray icon shows only while it has something. Each entry of the clipboard history and each notification can be removed alone. A one-line entry can be edited (Enter saves, Esc cancels). The clock widget's context menu hides the time or the date.
+The history keeps texts up to 1 MiB and the five latest images; its tray icon shows only while it has something. Each entry can be removed alone. A one-line entry can be edited (Enter saves, Esc cancels). The clock widget's context menu hides the time or the date.
 
 ## Notifications
 
 When one of your programs crashes, a notification names it and the signal, at most once a minute for the same program.
 
-Up to three popups, newest on top; a full stack drops the oldest non-critical one. A popup shows icon or image, several lines and up to three buttons. Critical ones stay until dismissed and show even with "do not disturb". History keeps icon and two lines.
+Up to three popups, newest on top; a full stack drops the oldest non-critical one. A popup shows icon or image, several lines and up to three buttons, and leaves when its application closes it. Critical ones stay until dismissed and show even with "do not disturb". History keeps icon and two lines, and each entry can be removed alone.
 
 ## Lock screen and session
 

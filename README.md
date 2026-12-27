@@ -14,7 +14,7 @@ The graphical interface of [Zzzyra](https://github.com/the-sleepless/zzzyra): a 
 
 ## Status
 
-Beta. Tested in virtual machines; on real hardware it has only been started briefly. Changes are in [CHANGELOG.md](CHANGELOG.md).
+Beta. Tested in virtual machines, with little use on real hardware. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 Interface languages: English, Portuguese, Spanish, French and German.
 

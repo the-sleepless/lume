@@ -13,12 +13,8 @@ use std::{
 };
 
 use zbus::{
-    ObjectServer,
-    blocking::Connection,
-    interface,
-    message::Header,
-    object_server::SignalEmitter,
-    zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value},
+    Connection, ObjectPath, ObjectServer, OwnedObjectPath, OwnedVariant, Variant, interface,
+    message::Header, object_server::SignalEmitter,
 };
 
 use crate::{
@@ -84,7 +80,7 @@ fn changed(change: impl FnOnce(&mut Vec<Action>)) {
     wake();
 }
 
-type Listed = Vec<(String, HashMap<&'static str, Value<'static>>)>;
+type Listed = Vec<(String, HashMap<&'static str, Variant<'static>>)>;
 
 /// The actions of a session that have keys, as the portal reports them.
 fn assigned(session: &str) -> Listed {
@@ -94,10 +90,10 @@ fn assigned(session: &str) -> Listed {
         .filter_map(|action| {
             let (mods, sym) = action.binding()?;
             let properties = HashMap::from([
-                ("description", Value::from(action.description)),
+                ("description", Variant::from(action.description)),
                 (
                     "trigger_description",
-                    Value::from(shortcuts::names(mods, sym).join("+")),
+                    Variant::from(shortcuts::names(mods, sym).join("+")),
                 ),
             ]);
             Some((action.id, properties))
@@ -116,7 +112,7 @@ enum Signal {
 }
 
 fn emit(connection: &Connection, signal: Signal) -> zbus::Result<()> {
-    let none = HashMap::<&str, Value>::new();
+    let none = HashMap::<&str, Variant>::new();
     match signal {
         Signal::Key {
             session,
@@ -131,11 +127,17 @@ fn emit(connection: &Connection, signal: Signal) -> zbus::Result<()> {
                 u64::from(time),
                 none,
             );
-            connection.emit_signal(None::<&str>, PATH, INTERFACE, name, &body)
+            zbus::block_on(connection.emit_signal(None::<&str>, PATH, INTERFACE, name, &body))
         }
         Signal::Changed(session) => {
             let body = (ObjectPath::try_from(session.as_str())?, assigned(&session));
-            connection.emit_signal(None::<&str>, PATH, INTERFACE, "ShortcutsChanged", &body)
+            zbus::block_on(connection.emit_signal(
+                None::<&str>,
+                PATH,
+                INTERFACE,
+                "ShortcutsChanged",
+                &body,
+            ))
         }
     }
 }
@@ -254,7 +256,7 @@ impl Session {
     async fn close(
         &self,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
         #[zbus(object_server)] server: &ObjectServer,
     ) {
         if !from_frontend(connection, &header).await {
@@ -275,10 +277,10 @@ impl Session {
     }
 }
 
-type Results = HashMap<String, OwnedValue>;
+type Results = HashMap<String, OwnedVariant>;
 
 fn results(session: &str) -> (u32, Results) {
-    match OwnedValue::try_from(Value::from(assigned(session))) {
+    match OwnedVariant::try_from(Variant::from(assigned(session))) {
         Ok(list) => (DONE, Results::from([("shortcuts".to_string(), list)])),
         Err(_) => (FAILED, Results::new()),
     }
@@ -317,9 +319,9 @@ impl Portal {
         _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         app_id: String,
-        _options: HashMap<String, OwnedValue>,
+        _options: HashMap<String, OwnedVariant>,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
         #[zbus(object_server)] server: &ObjectServer,
     ) -> (u32, Results) {
         if !from_frontend(connection, &header).await {
@@ -327,7 +329,7 @@ impl Portal {
         }
         let path = session_handle.to_string();
         let session = Session { path: path.clone() };
-        if !server.at(session_handle, session).await.unwrap_or(false) {
+        if !matches!(server.at(session_handle, session).await, Ok(None)) {
             return (FAILED, Results::new());
         }
         if let Ok(mut sessions) = self.sessions.lock() {
@@ -341,11 +343,11 @@ impl Portal {
         &self,
         _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
-        shortcuts: Vec<(String, HashMap<String, OwnedValue>)>,
+        shortcuts: Vec<(String, HashMap<String, OwnedVariant>)>,
         _parent_window: String,
-        _options: HashMap<String, OwnedValue>,
+        _options: HashMap<String, OwnedVariant>,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
     ) -> (u32, Results) {
         if !from_frontend(connection, &header).await {
             return (FAILED, Results::new());
@@ -400,7 +402,7 @@ impl Portal {
         _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
     ) -> (u32, Results) {
         if !from_frontend(connection, &header).await {
             return (FAILED, Results::new());
@@ -413,9 +415,9 @@ impl Portal {
         &self,
         _session_handle: OwnedObjectPath,
         _parent_window: String,
-        _options: HashMap<String, OwnedValue>,
+        _options: HashMap<String, OwnedVariant>,
         #[zbus(header)] header: Header<'_>,
-        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(connection)] connection: &Connection,
     ) {
         if from_frontend(connection, &header).await {
             CONFIGURE.store(true, Ordering::Relaxed);

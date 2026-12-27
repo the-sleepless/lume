@@ -19,7 +19,11 @@ The package is built with the `dist` profile (LTO, one codegen unit, without deb
 
 ## Screen sharing
 
-In a virtual machine, install `dist/lume.portal` and `dist/lume-portals.conf` under `/usr/share/xdg-desktop-portal` (the portal file goes in `portals/`) and request a stream with any portal client. Check: Enter does not approve; Esc and the 30 s timeout refuse; frames follow changes and none arrive while the screen is idle or locked; Stop, and changing the scale, end the session. Then share a covered window: only it is sent, it updates while minimized, the pointer is placed right after maximizing, and closing it ends the session. Share a part of the screen: only that part arrives, with the pointer in place. Send four notifications: three cards stay, and closing one leaves the others.
+In a virtual machine, install `dist/lume.portal` and `dist/lume-portals.conf` under `/usr/share/xdg-desktop-portal` (the portal file goes in `portals/`) and request a stream with any portal client. Check: Enter does not approve; Esc and the 30 s timeout refuse; frames follow changes and none arrive while the screen is idle or locked; Stop, and changing the scale, end the session. Then share a covered window: only it is sent, it updates while minimized, the pointer is placed right after maximizing, and closing it ends the session. Share a part of the screen: only that part arrives, with the pointer in place. Quit the client while asked: the question closes.
+
+## Notifications
+
+Send four: three cards stay, and closing one, by hand or by its application, leaves the others.
 
 ## On a real computer
 

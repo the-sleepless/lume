@@ -770,7 +770,7 @@ impl Lume {
         })
     }
 
-    fn activate_cell(&mut self, panel: u32, cell: Cell) {
+    fn activate_cell(&mut self, panel: u32, cell: Cell, position: Point<f64, Logical>) {
         if let Some(desktop) = cell.desktop {
             self.close_flyout();
             self.switch_desktop(desktop);
@@ -791,6 +791,8 @@ impl Lume {
         }
         if let Some(item) = cell.tray {
             self.close_flyout();
+            // An item that refuses activation answers with its menu.
+            self.shell.panels.tray_menu = Some((item.key.clone(), panel, position.to_i32_round()));
             self.services.tray.send(TrayCommand::Activate(item.key));
             return;
         }
@@ -852,7 +854,7 @@ impl Lume {
                 moved: false,
             });
         } else {
-            self.activate_cell(spot.panel, cell);
+            self.activate_cell(spot.panel, cell, position);
         }
     }
 
@@ -895,7 +897,7 @@ impl Lume {
         if drag.moved {
             self.shell.panels.save();
         } else if let Some((spot, cell)) = self.spot_at(position) {
-            self.activate_cell(spot.panel, cell);
+            self.activate_cell(spot.panel, cell, position);
         }
     }
 

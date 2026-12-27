@@ -2003,3 +2003,6 @@ msgstr "Copiar"
 
 msgid "Dims the picture of the monitor"
 msgstr "Escurece a imagem do monitor"
+
+msgid "Chosen"
+msgstr "Escolhida"

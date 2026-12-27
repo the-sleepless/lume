@@ -10,11 +10,7 @@ use std::{
     time::Instant,
 };
 
-use zbus::{
-    blocking::{Connection, connection},
-    interface,
-    zvariant::{OwnedValue, Value},
-};
+use zbus::{Connection, OwnedVariant, Variant, connection, interface};
 
 use crate::services::settings;
 
@@ -248,12 +244,12 @@ impl Notification {
     }
 }
 
-fn icon(app_icon: &str, hints: &mut HashMap<String, OwnedValue>) -> Option<Icon> {
+fn icon(app_icon: &str, hints: &mut HashMap<String, OwnedVariant>) -> Option<Icon> {
     let data = ["image-data", "image_data", "icon_data"]
         .into_iter()
         .find_map(|key| hints.remove(key));
     if let Some(data) = data
-        && let Value::Structure(fields) = Value::from(data)
+        && let Variant::Structure(fields) = Variant::from(data)
         && let Some(picture) = Raw::try_from(fields).ok().and_then(raw_picture)
     {
         return Some(Icon::Picture(picture));
@@ -302,7 +298,7 @@ impl Server {
         summary: String,
         body: String,
         action_list: Vec<String>,
-        mut hints: HashMap<String, OwnedValue>,
+        mut hints: HashMap<String, OwnedVariant>,
         expire_timeout: i32,
     ) -> u32 {
         let critical = hints.get("urgency").and_then(|v| u8::try_from(v).ok()) == Some(2);
@@ -357,20 +353,26 @@ impl Server {
 fn emit(connection: &Connection, signal: Signal) -> zbus::Result<()> {
     let to = None::<zbus::names::BusName>;
     match signal {
-        Signal::Closed(id, reason) => {
-            connection.emit_signal(to, PATH, NAME, "NotificationClosed", &(id, reason))
-        }
+        Signal::Closed(id, reason) => zbus::block_on(connection.emit_signal(
+            to,
+            PATH,
+            NAME,
+            "NotificationClosed",
+            &(id, reason),
+        )),
         Signal::Invoked(id, key) => {
-            connection.emit_signal(to, PATH, NAME, "ActionInvoked", &(id, key))
+            zbus::block_on(connection.emit_signal(to, PATH, NAME, "ActionInvoked", &(id, key)))
         }
     }
 }
 
 fn serve(server: Server, signals: mpsc::Receiver<Signal>) -> zbus::Result<()> {
-    let connection = connection::Builder::session()?
-        .serve_at(PATH, server)?
-        .name(NAME)?
-        .build()?;
+    let connection = zbus::block_on(
+        connection::Builder::session()
+            .serve_at(PATH, server)
+            .name(NAME)
+            .build(),
+    )?;
     for signal in signals {
         if let Err(error) = emit(&connection, signal) {
             eprintln!("notifications: {error}");
@@ -484,6 +486,17 @@ impl Notifications {
         let _ = self.signals.send(Signal::Invoked(id, key.to_string()));
     }
 
+    /// Takes what its sender closed off the screen.
+    pub fn drop_closed(&mut self) {
+        if self.popups.is_empty() {
+            return;
+        }
+        if let Ok(shared) = self.shared.lock() {
+            self.popups
+                .retain(|popup| shared.list.iter().any(|item| item.id == popup.item.id));
+        }
+    }
+
     /// Removes one notification from the history and from the screen.
     pub fn dismiss(&mut self, id: u32) {
         if let Ok(mut shared) = self.shared.lock()
@@ -525,6 +538,37 @@ mod tests {
         assert_eq!(lifetime(-1, true), None);
         assert_eq!(lifetime(-1, false), Some(5));
         assert_eq!(lifetime(i32::MAX, false), Some(60));
+    }
+
+    #[test]
+    fn closing_by_the_sender_clears_the_screen() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let (signals, _receive) = mpsc::channel();
+        let server = Server {
+            shared: shared.clone(),
+            signals: signals.clone(),
+        };
+        let mut notifications = Notifications {
+            shared,
+            signals,
+            seen: 0,
+            unread: 0,
+            popups: Vec::new(),
+        };
+        notifications.poster().post("warning", "first", "");
+        notifications.poster().post("warning", "second", "");
+        notifications.popups = notifications
+            .list()
+            .into_iter()
+            .map(|item| Popup {
+                item,
+                lines: Vec::new(),
+            })
+            .collect();
+        server.close_notification(1);
+        notifications.drop_closed();
+        let left: Vec<u32> = notifications.popups.iter().map(|p| p.item.id).collect();
+        assert_eq!(left, [2]);
     }
 
     #[test]

@@ -13,7 +13,7 @@ Applications ask `xdg-desktop-portal` (`org.freedesktop.portal.ScreenCast`), as 
 ## Guarantees
 
 - The backend answers only the owner of `org.freedesktop.portal.Desktop`.
-- Every session is approved with a click. Enter does not approve, Esc refuses, and the request expires after 30 seconds. Nothing is remembered.
+- Every session is approved with a click. Enter does not approve, Esc refuses, and the request expires after 30 seconds. Nothing is remembered. The question, or the area selection, closes if the application leaves.
 - While a session runs, a "Sharing this screen" indicator with a Stop button is drawn on the monitor. It is not part of the frames.
 - Nothing is sent while the screen is locked.
 - A session covers one monitor, a region of one or a window. When the application accepts windows, the dialog also lists up to six windows of the current desktop. With several monitors each one is listed. Nothing is preselected.

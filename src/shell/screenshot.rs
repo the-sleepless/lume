@@ -202,6 +202,15 @@ impl Screenshot {
     pub fn open(&self) -> bool {
         matches!(self, Screenshot::Open(_))
     }
+
+    /// The question a region is being picked for.
+    pub fn share(&self) -> Option<&Reply> {
+        match self {
+            Screenshot::Idle => None,
+            Screenshot::Requested(_, share, _) => share.as_ref(),
+            Screenshot::Open(shot) => shot.share.as_ref(),
+        }
+    }
 }
 
 fn buttons(sharing: bool) -> &'static [(Mode, &'static str)] {

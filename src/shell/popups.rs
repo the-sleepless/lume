@@ -98,6 +98,7 @@ impl Lume {
             self.services.notifications.seen = arrived;
             self.show_popups(new as usize);
         }
+        self.services.notifications.drop_closed();
         // Unread is what is still listed and was not yet seen in the history.
         let reading = self
             .shell

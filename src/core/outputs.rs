@@ -6,7 +6,7 @@ pub struct DisplayInfo {
 
 #[derive(Default)]
 pub struct Outputs {
-    pub sleep_inhibitor: Option<zbus::zvariant::OwnedFd>,
+    pub sleep_inhibitor: Option<zbus::OwnedFd>,
     pub displays: Vec<DisplayInfo>,
     pub displays_changed: bool,
     pub night_in_gamma: bool,
