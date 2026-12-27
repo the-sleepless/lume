@@ -1,0 +1,476 @@
+use std::{
+    collections::HashMap,
+    fs,
+    path::PathBuf,
+    sync::{
+        Mutex, MutexGuard,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+pub struct Setting {
+    pub key: &'static str,
+    value: AtomicUsize,
+    default: usize,
+    pub min: usize,
+    pub max: usize,
+    pub step: usize,
+    pub options: &'static [&'static str],
+}
+
+impl Setting {
+    const fn choice(key: &'static str, default: usize, options: &'static [&'static str]) -> Self {
+        Self {
+            key,
+            value: AtomicUsize::new(default),
+            default,
+            min: 0,
+            max: options.len() - 1,
+            step: 1,
+            options,
+        }
+    }
+
+    const fn range(key: &'static str, default: usize, min: usize, max: usize, step: usize) -> Self {
+        Self {
+            key,
+            value: AtomicUsize::new(default),
+            default,
+            min,
+            max,
+            step,
+            options: &[],
+        }
+    }
+
+    pub fn get(&self) -> usize {
+        self.value.load(Ordering::Relaxed)
+    }
+
+    pub fn set(&self, value: usize) {
+        self.value
+            .store(value.clamp(self.min, self.max), Ordering::Relaxed);
+    }
+
+    pub fn default_value(&self) -> usize {
+        self.default
+    }
+}
+
+const THEMES: &[&str] = &["Dark", "Light", "Automatic"];
+const ACCENT_NAMES: &[&str] = &["Blue-purple", "Purple", "Blue", "Green", "Pink", "Custom"];
+const WALLPAPERS: &[&str] = &["Night", "Dawn", "Gradient"];
+const CLOCKS: &[&str] = &["24-hour", "12-hour", "Automatic"];
+const DATES: &[&str] = &[
+    "Words",
+    "Day/month/year",
+    "Year-month-day",
+    "Month/day/year",
+    "Automatic",
+    "Custom",
+];
+
+pub static THEME: Setting = Setting::choice("theme", 0, THEMES);
+pub static ACCENT: Setting = Setting::choice("accent", 0, ACCENT_NAMES);
+pub static HUE: Setting = Setting::range("hue", 250, 0, 359, 1);
+pub static WALLPAPER: Setting = Setting::choice("wallpaper", 0, WALLPAPERS);
+pub static CLOCK: Setting = Setting::choice("clock", 2, CLOCKS);
+pub static DATE: Setting = Setting::choice("date", 4, DATES);
+pub static MOTION: Setting = Setting::choice("animations", 1, &["Off", "On"]);
+pub static MOTION_SPEED: Setting = Setting::range("animation-speed", 100, 50, 200, 10);
+pub static GLASS: Setting = Setting::range("opacity", 80, 40, 98, 2);
+pub static SCALE: Setting = Setting::range("scale", 100, 100, 200, 5);
+pub static TEXT_SCALE: Setting = Setting::range("text-scale", 100, 80, 200, 5);
+pub static NIGHT: Setting = Setting::choice("night-light", 0, &["Off", "On", "From 19:00 to 7:00"]);
+pub static WARMTH: Setting = Setting::range("temperature", 4000, 2000, 6000, 100);
+pub static BLUR: Setting = Setting::range("blur", 50, 0, 100, 10);
+pub static ANIMATION: Setting = Setting::choice("animation", 0, &["Zoom", "Slide", "Fade"]);
+pub static DESKTOP_ICONS: Setting = Setting::choice("desktop-icons", 0, &["No", "Yes"]);
+pub static ICON_SIZE: Setting =
+    Setting::choice("desktop-icon-size", 1, &["Small", "Medium", "Large"]);
+pub static DESKTOPS: Setting = Setting::range("desktops", 4, 1, 6, 1);
+pub static TILING: Setting = Setting::choice("tiling", 0, &["Off", "On"]);
+pub static TILING_FEATURE: Setting = Setting::choice("tiling-feature", 1, &["Off", "On"]);
+pub static OVERVIEW: Setting = Setting::choice("overview", 1, &["Off", "On"]);
+pub static REPEAT_RATE: Setting = Setting::range("repeat-rate", 25, 5, 60, 1);
+pub static REPEAT_DELAY: Setting = Setting::range("repeat-delay", 300, 150, 1000, 50);
+pub static SWITCH: Setting = Setting::choice(
+    "switch-layout",
+    0,
+    &["Alt+Shift", "Super+Space", "Caps Lock"],
+);
+pub static SCROLL: Setting = Setting::choice("scrolling", 0, &["Normal", "Inverted"]);
+pub static SPEED: Setting = Setting::range("speed", 50, 0, 100, 5);
+pub static ACCEL: Setting = Setting::choice("acceleration", 0, &["Adaptive", "Flat"]);
+pub static LEFT_HANDED: Setting = Setting::choice("left-handed", 0, &["No", "Yes"]);
+pub static TAP: Setting = Setting::choice("tap", 1, &["No", "Yes"]);
+pub static CURSOR_SIZE: Setting = Setting::range("cursor-size", 24, 16, 64, 8);
+pub static FOCUS: Setting = Setting::choice("focus", 0, &["On click", "Follows the mouse"]);
+pub static TITLE_DOUBLE: Setting =
+    Setting::choice("double-click", 0, &["Maximize", "Minimize", "Nothing"]);
+pub static BLANK: Setting = Setting::choice(
+    "screen-off",
+    0,
+    &["Never", "1 minute", "5 minutes", "10 minutes", "30 minutes"],
+);
+pub static SUSPEND: Setting = Setting::choice(
+    "suspend-after",
+    0,
+    &["Never", "15 minutes", "30 minutes", "1 hour", "2 hours"],
+);
+
+pub static LOCK: Setting = Setting::choice(
+    "lock-after",
+    0,
+    &["Never", "1 minute", "5 minutes", "10 minutes", "30 minutes"],
+);
+pub static LOCK_SLEEP: Setting = Setting::choice("lock-on-suspend", 1, &["No", "Yes"]);
+pub static HISTORY: Setting = Setting::choice("clipboard-history", 1, &["No", "Yes"]);
+pub static SOUNDS: Setting = Setting::choice("sounds", 1, &["No", "Yes"]);
+pub static DISTURB: Setting = Setting::choice("do-not-disturb", 0, &["No", "Yes"]);
+pub static CONTRAST: Setting = Setting::choice("contrast", 0, &["Normal", "High"]);
+pub static SHOT_SAVE: Setting = Setting::choice("screenshot-save", 1, &["No", "Yes"]);
+pub static SHOT_COPY: Setting = Setting::choice("screenshot-copy", 1, &["No", "Yes"]);
+pub static SHOT_DELAY: Setting = Setting::choice(
+    "screenshot-delay",
+    0,
+    &["No delay", "1 s", "3 s", "5 s", "10 s"],
+);
+pub const SHOT_DELAY_SECONDS: [u64; 5] = [0, 1, 3, 5, 10];
+
+pub static TRAY_NETWORK: Setting = Setting::choice("tray-network", 1, &["No", "Yes"]);
+pub static TRAY_BATTERY: Setting = Setting::choice("tray-battery", 1, &["No", "Yes"]);
+pub static TRAY_CLIPBOARD: Setting = Setting::choice("tray-clipboard", 1, &["No", "Yes"]);
+pub static TRAY_NOTIFICATIONS: Setting = Setting::choice("tray-notifications", 1, &["No", "Yes"]);
+pub static TRAY_VOLUME: Setting = Setting::choice("tray-volume", 1, &["No", "Yes"]);
+pub static TRAY_POWER: Setting = Setting::choice("tray-power", 1, &["No", "Yes"]);
+
+pub const BLANK_MINUTES: [u64; 5] = [0, 1, 5, 10, 30];
+pub const SUSPEND_MINUTES: [u64; 5] = [0, 15, 30, 60, 120];
+
+pub const ALL: [&Setting; 50] = [
+    &TILING_FEATURE,
+    &OVERVIEW,
+    &TILING,
+    &DESKTOPS,
+    &BLUR,
+    &ANIMATION,
+    &DESKTOP_ICONS,
+    &ICON_SIZE,
+    &LOCK,
+    &LOCK_SLEEP,
+    &HISTORY,
+    &SOUNDS,
+    &DISTURB,
+    &CONTRAST,
+    &THEME,
+    &ACCENT,
+    &HUE,
+    &WALLPAPER,
+    &CLOCK,
+    &DATE,
+    &MOTION,
+    &MOTION_SPEED,
+    &GLASS,
+    &SCALE,
+    &TEXT_SCALE,
+    &NIGHT,
+    &WARMTH,
+    &REPEAT_RATE,
+    &REPEAT_DELAY,
+    &SWITCH,
+    &SCROLL,
+    &SPEED,
+    &ACCEL,
+    &LEFT_HANDED,
+    &TAP,
+    &CURSOR_SIZE,
+    &FOCUS,
+    &TITLE_DOUBLE,
+    &BLANK,
+    &SUSPEND,
+    &TERMINAL,
+    &SHOT_SAVE,
+    &SHOT_COPY,
+    &SHOT_DELAY,
+    &TRAY_NETWORK,
+    &TRAY_BATTERY,
+    &TRAY_CLIPBOARD,
+    &TRAY_NOTIFICATIONS,
+    &TRAY_VOLUME,
+    &TRAY_POWER,
+];
+
+pub static TERMINAL: Setting =
+    Setting::choice("terminal", 0, &["Konsole", "Foot", "Alacritty", "Kitty"]);
+
+pub const LAYOUTS: &str = "layouts";
+pub const PICTURE: &str = "wallpaper-image";
+pub const ICON_THEME: &str = "icon-theme";
+pub const CURSOR_THEME: &str = "cursor-theme";
+pub const GTK_THEME: &str = "gtk-theme";
+pub const LANGUAGE: &str = "language";
+pub const TIMEZONE: &str = "timezone";
+pub const REGION: &str = "region";
+pub const CUSTOM_DATE: &str = "custom-date";
+
+fn setting_for(key: &str) -> Option<&'static Setting> {
+    ALL.iter().copied().find(|setting| setting.key == key)
+}
+
+pub fn read(key: &str) -> String {
+    setting_for(key).map_or_else(|| text(key), |setting| setting.get().to_string())
+}
+
+pub fn write(key: &str, value: &str) {
+    if key == WALLPAPER.key {
+        set_text(WALLPAPER_PICKED, "yes");
+    }
+    match setting_for(key) {
+        Some(setting) => {
+            if let Ok(value) = value.parse() {
+                setting.set(value);
+            }
+        }
+        None => set_text(key, value),
+    }
+}
+
+static TEXTS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+fn texts() -> MutexGuard<'static, Option<HashMap<String, String>>> {
+    TEXTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+pub fn text(key: &str) -> String {
+    texts()
+        .as_ref()
+        .and_then(|map| map.get(key).cloned())
+        .unwrap_or_default()
+}
+
+pub fn set_text(key: &str, value: &str) {
+    let map = texts();
+    let mut map = map;
+    let map = map.get_or_insert_with(HashMap::new);
+    if value.is_empty() {
+        map.remove(key);
+    } else {
+        map.insert(key.to_string(), value.replace('\n', " "));
+    }
+}
+
+pub fn hour() -> u32 {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs() as i64);
+    ((seconds + OFFSET.load(Ordering::Relaxed) as i64 - 86_400).rem_euclid(86_400) / 3600) as u32
+}
+
+pub static OFFSET: AtomicUsize = AtomicUsize::new(86_400);
+
+fn night_hours() -> bool {
+    !(7..19).contains(&hour())
+}
+
+/// Set once a wallpaper is picked, so that the light theme stops choosing.
+const WALLPAPER_PICKED: &str = "wallpaper-picked";
+
+/// The drawn wallpaper to show: the light theme brings the dawn to whoever has
+/// not picked one.
+pub fn wallpaper_style() -> usize {
+    let chosen = WALLPAPER.get();
+    if chosen == 0 && light() && text(WALLPAPER_PICKED).is_empty() {
+        1
+    } else {
+        chosen
+    }
+}
+
+pub fn light() -> bool {
+    match THEME.get() {
+        1 => true,
+        2 => !night_hours(),
+        _ => false,
+    }
+}
+
+pub fn night() -> bool {
+    match NIGHT.get() {
+        1 => true,
+        2 => night_hours(),
+        _ => false,
+    }
+}
+
+pub fn motion() -> Option<f32> {
+    (MOTION.get() == 1).then(|| 100.0 / MOTION_SPEED.get() as f32)
+}
+
+pub fn directory() -> PathBuf {
+    std::env::var("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")
+        })
+        .join("lume")
+}
+
+pub fn parse_layouts(value: &str) -> Vec<(String, String)> {
+    value
+        .split(',')
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let (layout, variant) = part.split_once(':').unwrap_or((part, ""));
+            (layout.to_string(), variant.to_string())
+        })
+        .collect()
+}
+
+pub fn layouts() -> Vec<(String, String)> {
+    parse_layouts(&text(LAYOUTS))
+}
+
+pub fn join_layouts(layouts: &[(String, String)]) -> String {
+    layouts
+        .iter()
+        .map(|(layout, variant)| format!("{layout}:{variant}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+pub fn xkb() -> (String, String, String) {
+    let layouts = layouts();
+    let join = |pick: fn(&(String, String)) -> &str| {
+        layouts.iter().map(pick).collect::<Vec<_>>().join(",")
+    };
+    let toggle = [
+        "grp:alt_shift_toggle",
+        "grp:win_space_toggle",
+        "grp:caps_toggle",
+    ][SWITCH.get()];
+    (
+        join(|entry| &entry.0),
+        join(|entry| &entry.1),
+        toggle.to_string(),
+    )
+}
+
+pub fn load() {
+    let content = fs::read_to_string(directory().join("settings")).unwrap_or_default();
+    let mut legacy_keyboard = None;
+    for line in content.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if let Some(setting) = ALL.iter().find(|setting| setting.key == key) {
+            if let Ok(value) = value.parse() {
+                setting.set(value);
+            }
+        } else if key == "keyboard" {
+            legacy_keyboard = value.parse::<usize>().ok();
+        } else {
+            set_text(key, value);
+        }
+    }
+    if layouts().is_empty() {
+        let fallback = match legacy_keyboard {
+            Some(1) => "us:".to_string(),
+            Some(2) => "us:intl".to_string(),
+            Some(_) => "br:".to_string(),
+            None => system_layouts(),
+        };
+        set_text(LAYOUTS, &fallback);
+    }
+}
+
+fn system_layouts() -> String {
+    let variable = |name: &str| std::env::var(name).unwrap_or_default();
+    let read = |path: &str| fs::read_to_string(path).unwrap_or_default();
+    default_layouts(
+        &variable("XKB_DEFAULT_LAYOUT"),
+        &variable("XKB_DEFAULT_VARIANT"),
+        &read("/etc/vconsole.conf"),
+        &read("/usr/share/systemd/kbd-model-map"),
+    )
+}
+
+fn default_layouts(layout: &str, variant: &str, console: &str, models: &str) -> String {
+    let value = |name: &str| {
+        console
+            .lines()
+            .filter_map(|line| line.trim().split_once('='))
+            .find(|(key, _)| *key == name)
+            .map_or("", |(_, value)| value.trim().trim_matches(['"', '\'']))
+    };
+    let mapped = |keymap: &str| {
+        models.lines().find_map(|line| {
+            let mut columns = line.split_whitespace();
+            (columns.next()? == keymap).then(|| {
+                let layout = columns.next().unwrap_or_default();
+                let variant = columns.nth(1).unwrap_or_default();
+                (layout, variant)
+            })
+        })
+    };
+    let (layout, variant) = if !layout.is_empty() {
+        (layout, variant)
+    } else if !value("XKBLAYOUT").is_empty() {
+        (value("XKBLAYOUT"), value("XKBVARIANT"))
+    } else {
+        mapped(value("KEYMAP")).unwrap_or(("us", ""))
+    };
+    let mut variants = variant.split(',');
+    let pairs: Vec<(String, String)> = layout
+        .split(',')
+        .map(|layout| {
+            let variant = variants.next().filter(|v| *v != "-").unwrap_or_default();
+            (layout.to_string(), variant.to_string())
+        })
+        .collect();
+    join_layouts(&pairs)
+}
+
+pub fn save() -> std::io::Result<()> {
+    let directory = directory();
+    fs::create_dir_all(&directory)?;
+    let mut content: String = ALL
+        .iter()
+        .map(|setting| format!("{}={}\n", setting.key, setting.get()))
+        .collect();
+    let mut texts: Vec<(String, String)> = texts()
+        .iter()
+        .flatten()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    texts.sort();
+    for (key, value) in texts {
+        content.push_str(&format!("{key}={value}\n"));
+    }
+    let temporary = directory.join("settings.new");
+    fs::write(&temporary, content)?;
+    fs::rename(temporary, directory.join("settings"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_keyboard_follows_the_system() {
+        let models = "# console x model variant\nbr-abnt2 br abnt2 - terminate\nus us pc105 - terminate\nus-acentos us pc105 intl terminate\n";
+        let from = |layout, console| default_layouts(layout, "", console, models);
+        assert_eq!(from("", "KEYMAP=br-abnt2\nFONT=x"), "br:");
+        assert_eq!(from("", "KEYMAP=us"), "us:");
+        assert_eq!(from("", "KEYMAP=\"us-acentos\""), "us:intl");
+        assert_eq!(from("", ""), "us:");
+        assert_eq!(from("", "KEYMAP=unknown"), "us:");
+        assert_eq!(
+            from("", "KEYMAP=us\nXKBLAYOUT=br,us\nXKBVARIANT=,intl"),
+            "br:,us:intl"
+        );
+        assert_eq!(from("de", "XKBLAYOUT=br"), "de:");
+    }
+}

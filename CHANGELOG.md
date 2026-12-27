@@ -1,0 +1,66 @@
+# Changelog
+
+## Unreleased
+
+### Added
+
+- Faster drawing: the blur is made only when something is shown over it, only where something changed, panels cost less with many windows, idle messages from programs no longer redraw the screen continuously, and frames follow the monitor's refresh rate instead of 60 Hz.
+- Fixed: the glass at the edge of the screen picked up colors from the opposite edge.
+- Icons are black and white, and the panel's Files, System monitor and terminal items use the application's own icon, as the menu does.
+- One System tray panel item, with a popup to turn each system icon on or off.
+- Fixed: a window opening maximized with its own title bar left a gap at the top.
+- Add widgets is grouped by category.
+- Switches and selectors are animated.
+- Screenshot toolbar with icons and dividers.
+- Startup shows application icons and keeps the system's entries and services under Advanced.
+- Applications' default shortcuts work, and each application's shortcut can be changed in Settings > Shortcuts.
+- Screenshot is listed as an application, with settings for saving, copying and a delay with countdown.
+- The Super key opens the menu of the bottom panel.
+- The pointer becomes a hand over what can be clicked, a text cursor over text fields and a loading pointer while an application opens. Animated cursors play.
+- Screen sharing of a monitor, a region or a single window through the desktop portal, approved by the user each time.
+- Up to three notification cards on screen.
+- Interface in Portuguese, Spanish, French and German, following the chosen language.
+- Alt+Tab switcher with the desktop's windows, minimized ones included.
+- Brightness, play, pause, next and previous keys; low battery warning.
+- Shadows under floating windows; new windows centred on the pointer's monitor and dialogs over their parent.
+- Lock on suspend, lock on logind request, administrator password dialogs, confirmation before leaving the session.
+- Text shaping for any script and emoji; sharp drawing at fractional scales.
+- Notification actions, icons and urgency.
+- Pointer lock and relative motion, idle inhibit and notification, text input and input method, security context, presentation time, explicit sync.
+- `--help`, `--version`, crash log, CI.
+- With motion on, a dark screen with the lamp covers the start of the session while the colors are applied.
+
+### Removed
+
+- Lume's own greetd login screen and its settings page: the system's login screen is used.
+
+### Changed
+
+- Screenshots go to a folder, with a file name, in the interface language.
+- The menu button shows a waning moon.
+- Super+L leaves to the login screen, after a confirmation, instead of locking.
+- New look: petrol surfaces, own system icons, rounded windows, and a redrawn overview, settings window, lock screen and wallpapers, with a dawn for the light theme.
+- KDE applications use Lume's colors instead of Breeze's; Lume color schemes are offered to Konsole.
+- Slow work runs outside the compositor thread.
+- Frames are drawn on demand; the idle desktop wakes about 3 times a second instead of 67.
+- Every monitor is usable by panels, windows and the lock screen.
+- The overview, screenshot tool, notification popups and confirmation dialogs open on the pointer's monitor.
+- Settings shows every page in a low window.
+- The night light uses the monitor's gamma tables where it has them.
+- App search looks at generic names and keywords and ranks the results.
+- Startup entries honour `OnlyShowIn`, `NotShowIn`, `Hidden` and `TryExec`.
+
+### Fixed
+
+- Closing menus no longer appear in a screenshot.
+- The count of attempts left on the lock screen is translated.
+- After a system update that breaks Lume's libraries, pacman says so.
+- The overview's desktop cards show the windows of every monitor.
+- Long translations in confirmation dialogs wrap instead of being cut.
+- The caret and selection in text fields follow right-to-left text.
+- Leaving the session stops its portals and removes the variables it exported, so the next desktop can open applications. This also happens if Lume crashes or is killed.
+- Leaving Lume gives the other desktops their KDE colors and GTK preference back.
+- Memory no longer grows with each window closed or resized.
+- Programs use the KDE wallet, as in Plasma, so logins saved there are no longer lost in Lume; the wallet is unlocked with the login password where the login screen supports it.
+- Cursor themes in the home directory load.
+- Settings offers installed terminals only and says when `nmcli` or `bluetoothctl` is missing.

@@ -1,0 +1,394 @@
+use std::{
+    io::{BufRead, BufReader},
+    process::{Command, Stdio},
+    sync::{Arc, LazyLock, Mutex, mpsc},
+    thread,
+    time::Duration,
+};
+
+use crate::core::wake::wake;
+use serde_json::Value;
+
+const NAME_LIMIT: usize = 60;
+const STREAM_LIMIT: usize = 12;
+pub const LOUDEST: u32 = 100;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Target {
+    Speaker,
+    Microphone,
+    App(u32),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Action {
+    ToggleMute(Target),
+    Volume(Target, u32),
+    Step(Target, i32),
+    Default(Target, String),
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Level {
+    pub volume: u32,
+    pub muted: bool,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Device {
+    pub name: String,
+    pub description: String,
+    pub level: Level,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Stream {
+    pub index: u32,
+    pub name: String,
+    pub level: Level,
+}
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct State {
+    pub outputs: Vec<Device>,
+    pub inputs: Vec<Device>,
+    pub streams: Vec<Stream>,
+    pub output: String,
+    pub input: String,
+}
+
+impl State {
+    pub fn device(&self, target: Target) -> Option<&Device> {
+        match target {
+            Target::Speaker => self.outputs.iter().find(|d| d.name == self.output),
+            Target::Microphone => self.inputs.iter().find(|d| d.name == self.input),
+            Target::App(_) => None,
+        }
+    }
+
+    pub fn level(&self, target: Target) -> Option<Level> {
+        match target {
+            Target::App(index) => self
+                .streams
+                .iter()
+                .find(|s| s.index == index)
+                .map(|s| s.level),
+            device => self.device(device).map(|d| d.level),
+        }
+    }
+
+    fn level_mut(&mut self, target: Target) -> Option<&mut Level> {
+        let (list, name) = match target {
+            Target::App(index) => {
+                return self
+                    .streams
+                    .iter_mut()
+                    .find(|s| s.index == index)
+                    .map(|s| &mut s.level);
+            }
+            Target::Speaker => (&mut self.outputs, &self.output),
+            Target::Microphone => (&mut self.inputs, &self.input),
+        };
+        list.iter_mut()
+            .find(|d| &d.name == name)
+            .map(|d| &mut d.level)
+    }
+
+    fn predict(&mut self, action: &Action) {
+        match action {
+            Action::ToggleMute(target) => {
+                if let Some(level) = self.level_mut(*target) {
+                    level.muted = !level.muted;
+                }
+            }
+            Action::Volume(target, volume) => {
+                if let Some(level) = self.level_mut(*target) {
+                    level.volume = (*volume).min(LOUDEST);
+                }
+            }
+            Action::Step(..) => {}
+            Action::Default(Target::Speaker, name) => self.output.clone_from(name),
+            Action::Default(Target::Microphone, name) => self.input.clone_from(name),
+            Action::Default(Target::App(_), _) => {}
+        }
+    }
+}
+
+struct Shared {
+    state: Arc<State>,
+    generation: u64,
+}
+
+static SHARED: LazyLock<Mutex<Shared>> = LazyLock::new(|| {
+    Mutex::new(Shared {
+        state: Arc::default(),
+        generation: 0,
+    })
+});
+
+enum Job {
+    Apply(Action),
+    Refresh,
+}
+
+static QUEUE: LazyLock<mpsc::Sender<Job>> = LazyLock::new(|| {
+    let (sender, receiver) = mpsc::channel();
+    let events = sender.clone();
+    thread::spawn(move || watch(&events));
+    thread::spawn(move || work(&receiver));
+    sender
+});
+
+fn publish(change: impl FnOnce(&mut State)) {
+    let Ok(mut shared) = SHARED.lock() else {
+        return;
+    };
+    let mut state = (*shared.state).clone();
+    change(&mut state);
+    if state != *shared.state {
+        shared.state = Arc::new(state);
+        shared.generation += 1;
+        wake();
+    }
+}
+
+pub fn start() {
+    let _ = QUEUE.send(Job::Refresh);
+}
+
+pub fn read() -> (Arc<State>, u64) {
+    SHARED.lock().map_or_else(
+        |_| Default::default(),
+        |shared| (shared.state.clone(), shared.generation),
+    )
+}
+
+pub fn set(action: Action) {
+    let action = match action {
+        Action::Step(target, step) => match read().0.level(target) {
+            Some(level) => {
+                let volume = level.volume.saturating_add_signed(step).min(LOUDEST);
+                Action::Volume(target, volume)
+            }
+            None => return,
+        },
+        other => other,
+    };
+    publish(|state| state.predict(&action));
+    let _ = QUEUE.send(Job::Apply(action));
+}
+
+fn pactl(args: &[&str]) -> Option<String> {
+    let output = Command::new("pactl")
+        .env("LC_ALL", "C.UTF-8")
+        .args(args)
+        .output()
+        .map_err(|error| eprintln!("pactl is unavailable: {error}"))
+        .ok()?;
+    if !output.status.success() {
+        eprintln!(
+            "pactl {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        return None;
+    }
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn arguments(action: &Action) -> Vec<String> {
+    let target = |target: Target| match target {
+        Target::Speaker => ("sink", "@DEFAULT_SINK@".to_string()),
+        Target::Microphone => ("source", "@DEFAULT_SOURCE@".to_string()),
+        Target::App(index) => ("sink-input", index.to_string()),
+    };
+    match action {
+        Action::ToggleMute(of) => {
+            let (kind, name) = target(*of);
+            vec![format!("set-{kind}-mute"), name, "toggle".into()]
+        }
+        Action::Volume(of, volume) => {
+            let (kind, name) = target(*of);
+            vec![
+                format!("set-{kind}-volume"),
+                name,
+                format!("{}%", (*volume).min(LOUDEST)),
+            ]
+        }
+        Action::Default(of, name) => {
+            vec![format!("set-default-{}", target(*of).0), name.clone()]
+        }
+        Action::Step(..) => Vec::new(),
+    }
+}
+
+fn run(action: &Action) {
+    let args = arguments(action);
+    if !args.is_empty() {
+        pactl(&args.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+}
+
+fn work(receiver: &mpsc::Receiver<Job>) {
+    while let Ok(job) = receiver.recv() {
+        let mut jobs = vec![job];
+        thread::sleep(Duration::from_millis(15));
+        jobs.extend(receiver.try_iter());
+        let actions: Vec<&Action> = jobs
+            .iter()
+            .filter_map(|job| match job {
+                Job::Apply(action) => Some(action),
+                Job::Refresh => None,
+            })
+            .collect();
+        for (at, action) in actions.iter().enumerate() {
+            let replaced = matches!(action, Action::Volume(target, _)
+                if actions[at + 1..].iter().any(|later| matches!(later, Action::Volume(t, _) if t == target)));
+            if !replaced {
+                run(action);
+            }
+        }
+        refresh();
+    }
+}
+
+fn watch(events: &mpsc::Sender<Job>) {
+    loop {
+        let child = Command::new("pactl")
+            .env("LC_ALL", "C")
+            .arg("subscribe")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Ok(mut child) = child {
+            if let Some(output) = child.stdout.take() {
+                for line in BufReader::new(output).lines().map_while(Result::ok) {
+                    let ours = ["on sink", "on source", "on server", "on card"]
+                        .iter()
+                        .any(|kind| line.contains(kind));
+                    if ours && events.send(Job::Refresh).is_err() {
+                        return;
+                    }
+                }
+            }
+            let _ = child.wait();
+        }
+        thread::sleep(Duration::from_secs(3));
+        if events.send(Job::Refresh).is_err() {
+            return;
+        }
+    }
+}
+
+fn clean(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_control())
+        .take(NAME_LIMIT)
+        .collect()
+}
+
+fn level(entry: &Value) -> Level {
+    let volume = entry["volume"]
+        .as_object()
+        .and_then(|channels| channels.values().next())
+        .and_then(|channel| channel["value_percent"].as_str())
+        .and_then(|percent| percent.trim().trim_end_matches('%').parse().ok())
+        .unwrap_or(0);
+    Level {
+        volume,
+        muted: entry["mute"].as_bool().unwrap_or(false),
+    }
+}
+
+fn entries(json: &str) -> Vec<Value> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+fn devices(json: &str) -> Vec<Device> {
+    entries(json)
+        .iter()
+        .filter_map(|entry| {
+            let name = entry["name"].as_str()?;
+            if name.ends_with(".monitor") {
+                return None;
+            }
+            Some(Device {
+                name: name.to_string(),
+                description: clean(entry["description"].as_str().unwrap_or(name)),
+                level: level(entry),
+            })
+        })
+        .collect()
+}
+
+fn streams(json: &str) -> Vec<Stream> {
+    entries(json)
+        .iter()
+        .filter_map(|entry| {
+            let properties = &entry["properties"];
+            let name = ["application.name", "media.name"]
+                .iter()
+                .find_map(|key| properties[*key].as_str())?;
+            Some(Stream {
+                index: entry["index"].as_u64()?.try_into().ok()?,
+                name: clean(name),
+                level: level(entry),
+            })
+        })
+        .take(STREAM_LIMIT)
+        .collect()
+}
+
+fn refresh() {
+    let list = |kind| pactl(&["-f", "json", "list", kind]).unwrap_or_default();
+    let state = State {
+        outputs: devices(&list("sinks")),
+        inputs: devices(&list("sources")),
+        streams: streams(&list("sink-inputs")),
+        output: pactl(&["get-default-sink"]).unwrap_or_default(),
+        input: pactl(&["get-default-source"]).unwrap_or_default(),
+    };
+    publish(|current| *current = state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SINKS: &str = r#"[{"name":"alsa.out","description":"Speakers\n","mute":false,
+        "volume":{"front-left":{"value":26214,"value_percent":"40%"}}},
+        {"name":"alsa.out.monitor","description":"Monitor","mute":false,"volume":{}}]"#;
+
+    #[test]
+    fn monitors_are_hidden_and_names_cleaned() {
+        let list = devices(SINKS);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].description, "Speakers");
+        assert_eq!(
+            list[0].level,
+            Level {
+                volume: 40,
+                muted: false
+            }
+        );
+        assert!(devices("not json").is_empty());
+    }
+
+    #[test]
+    fn a_change_shows_before_the_server_answers() {
+        let mut state = State {
+            outputs: devices(SINKS),
+            output: "alsa.out".into(),
+            ..State::default()
+        };
+        state.predict(&Action::ToggleMute(Target::Speaker));
+        state.predict(&Action::Volume(Target::Speaker, 250));
+        assert_eq!(
+            state.level(Target::Speaker),
+            Some(Level {
+                volume: 100,
+                muted: true
+            })
+        );
+        assert_eq!(state.level(Target::Microphone), None);
+    }
+}

@@ -1,0 +1,15 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = libdrm
+Target = libinput
+Target = libpipewire
+Target = libxkbcommon
+Target = mesa
+Target = seatd
+Target = systemd-libs
+
+[Action]
+Description = Checking that Lume works with the new libraries...
+When = PostTransaction
+Exec = /usr/bin/sh -c 'if ldd /usr/bin/lume | grep -q "not found"; then echo "Lume needs a newer build: update it (on Zzzyra: sudo zzzyra-update)."; fi'

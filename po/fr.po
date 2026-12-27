@@ -1,0 +1,1855 @@
+msgid ""
+msgstr ""
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Entire screen"
+msgstr "Tout l'écran"
+
+msgid "Screen {} (this one)"
+msgstr "Écran {} (celui-ci)"
+
+msgid "Screen {}"
+msgstr "Écran {}"
+
+msgid "Part of this screen…"
+msgstr "Une partie de cet écran…"
+
+msgid "An application"
+msgstr "Une application"
+
+msgid "Share what you see?"
+msgstr "Partager ce que vous voyez ?"
+
+msgid "{} wants to see your screen."
+msgstr "{} veut voir votre écran."
+
+msgid "Pick one and click Share. Esc refuses."
+msgstr "Choisissez puis Partager. Échap refuse."
+
+msgid "Refuse"
+msgstr "Refuser"
+
+msgid "Share"
+msgstr "Partager"
+
+msgid "Leave the session?"
+msgstr "Quitter la session ?"
+
+msgid "Open applications will close. Cancels in {} {}."
+msgstr "Les applications vont se fermer. Annulation dans {} {}."
+
+msgid "second"
+msgstr "seconde"
+
+msgid "seconds"
+msgstr "secondes"
+
+msgid "Enter leaves, Esc cancels."
+msgstr "Entrée quitte, Échap annule."
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Leave"
+msgstr "Quitter"
+
+msgid "Keep these changes?"
+msgstr "Garder ces réglages ?"
+
+msgid "The previous settings return in {} {}."
+msgstr "Les réglages précédents reviennent dans {} {}."
+
+msgid "Enter keeps, Esc reverts."
+msgstr "Entrée garde, Échap rétablit."
+
+msgid "Revert now"
+msgstr "Rétablir"
+
+msgid "Keep changes"
+msgstr "Garder"
+
+msgid "Output"
+msgstr "Sortie"
+
+msgid "Microphone"
+msgstr "Microphone"
+
+msgid "Edit launcher"
+msgstr "Modifier le lanceur"
+
+msgid "New launcher"
+msgstr "Nouveau lanceur"
+
+msgid "Reset to original"
+msgstr "Réinitialiser"
+
+msgid "Delete launcher"
+msgstr "Supprimer le lanceur"
+
+msgid "New window"
+msgstr "Nouvelle fenêtre"
+
+msgid "Restore"
+msgstr "Restaurer"
+
+msgid "Minimize"
+msgstr "Réduire"
+
+msgid "Restore size"
+msgstr "Restaurer la taille"
+
+msgid "Maximize"
+msgstr "Agrandir"
+
+msgid "To next desktop"
+msgstr "Vers le bureau suivant"
+
+msgid "To previous desktop"
+msgstr "Vers le bureau précédent"
+
+msgid "Remove from favorites"
+msgstr "Retirer des favoris"
+
+msgid "Add to favorites"
+msgstr "Ajouter aux favoris"
+
+msgid "Forget this app's desktop"
+msgstr "Oublier le bureau de cette appli"
+
+msgid "Always open on this desktop"
+msgstr "Toujours ouvrir sur ce bureau"
+
+msgid "Stop opening maximized"
+msgstr "Ne plus ouvrir agrandie"
+
+msgid "Always open maximized"
+msgstr "Toujours ouvrir agrandie"
+
+msgid "Allow tiling this app"
+msgstr "Autoriser la mosaïque"
+
+msgid "Never tile this app"
+msgstr "Jamais en mosaïque"
+
+msgid "Close"
+msgstr "Fermer"
+
+msgid "Unpin from panel"
+msgstr "Détacher du panneau"
+
+msgid "Pin to panel"
+msgstr "Épingler au panneau"
+
+msgid "Open"
+msgstr "Ouvrir"
+
+msgid "Show in files"
+msgstr "Voir dans les fichiers"
+
+msgid "Move to trash"
+msgstr "Mettre à la corbeille"
+
+msgid "Terminal"
+msgstr "Terminal"
+
+msgid "Open desktop folder"
+msgstr "Ouvrir le bureau"
+
+msgid "Overview"
+msgstr "Vue d'ensemble"
+
+msgid "Take a screenshot"
+msgstr "Capturer l'écran"
+
+msgid "Larger icons"
+msgstr "Icônes plus grandes"
+
+msgid "Smaller icons"
+msgstr "Icônes plus petites"
+
+msgid "Hide desktop icons"
+msgstr "Masquer les icônes"
+
+msgid "Show desktop icons"
+msgstr "Afficher les icônes"
+
+msgid "Change wallpaper"
+msgstr "Changer le fond d'écran"
+
+msgid "Display settings"
+msgstr "Réglages d'affichage"
+
+msgid "Move up"
+msgstr "Monter"
+
+msgid "Move down"
+msgstr "Descendre"
+
+msgid "Move left"
+msgstr "Vers la gauche"
+
+msgid "Move right"
+msgstr "Vers la droite"
+
+msgid "Remove from panel"
+msgstr "Retirer du panneau"
+
+msgid "Edit this panel"
+msgstr "Modifier ce panneau"
+
+msgid "Sound settings"
+msgstr "Réglages du son"
+
+msgid "Remove widget"
+msgstr "Retirer le widget"
+
+msgid "Not found"
+msgstr "Introuvable"
+
+msgid "Muted"
+msgstr "Muet"
+
+msgid "Spacer"
+msgstr "Espaceur"
+
+msgid "Add widgets"
+msgstr "Ajouter des éléments"
+
+msgid "Add spacer"
+msgstr "Ajouter un espace"
+
+msgid "Panel options"
+msgstr "Options du panneau"
+
+msgid "Done"
+msgstr "Terminé"
+
+msgid "Add panel"
+msgstr "Ajouter un panneau"
+
+msgid "Reset all"
+msgstr "Tout réinitialiser"
+
+msgid "There are no panels. Add one with Add panel."
+msgstr "Aucun panneau. Créez-en un avec Ajouter un panneau."
+
+msgid "Delete"
+msgstr "Supprimer"
+
+msgid "Clone"
+msgstr "Dupliquer"
+
+msgid "Edge"
+msgstr "Bord"
+
+msgid "Length"
+msgstr "Longueur"
+
+msgid "Alignment"
+msgstr "Alignement"
+
+msgid "Visibility"
+msgstr "Visibilité"
+
+msgid "Surface"
+msgstr "Surface"
+
+msgid "Floating"
+msgstr "Flottant"
+
+msgid "Thickness"
+msgstr "Épaisseur"
+
+msgid "Icon spacing"
+msgstr "Espacement des icônes"
+
+msgid "Fixed width"
+msgstr "Largeur fixe"
+
+msgid "Monitor"
+msgstr "Écran"
+
+msgid "Primary"
+msgstr "Principal"
+
+msgid "Type to search"
+msgstr "Tapez pour chercher"
+
+msgid "Nothing matches."
+msgstr "Aucun résultat."
+
+msgid "Configure"
+msgstr "Configurer"
+
+msgid "Remove"
+msgstr "Retirer"
+
+msgid "Top"
+msgstr "Haut"
+
+msgid "Bottom"
+msgstr "Bas"
+
+msgid "Fit"
+msgstr "Ajuster"
+
+msgid "Fill"
+msgstr "Remplir"
+
+msgid "Fixed"
+msgstr "Fixe"
+
+msgid "Start"
+msgstr "Début"
+
+msgid "Center"
+msgstr "Centre"
+
+msgid "End"
+msgstr "Fin"
+
+msgid "Always"
+msgstr "Toujours"
+
+msgid "Auto hide"
+msgstr "Masquage auto"
+
+msgid "Dodge windows"
+msgstr "Éviter les fenêtres"
+
+msgid "Glass"
+msgstr "Verre"
+
+msgid "Solid"
+msgstr "Opaque"
+
+msgid "New terminal"
+msgstr "Nouveau terminal"
+
+msgid "Files"
+msgstr "Fichiers"
+
+msgid "System monitor"
+msgstr "Moniteur système"
+
+msgid "Settings"
+msgstr "Réglages"
+
+msgid "Open windows"
+msgstr "Fenêtres ouvertes"
+
+msgid "System tray"
+msgstr "Zone de notification"
+
+msgid "Clock and calendar"
+msgstr "Horloge et calendrier"
+
+msgid "Power"
+msgstr "Énergie"
+
+msgid "Note"
+msgstr "Note"
+
+msgid "Lock"
+msgstr "Verrouiller"
+
+msgid "Leave Lume"
+msgstr "Quitter Lume"
+
+msgid "Suspend"
+msgstr "Mettre en veille"
+
+msgid "Restart"
+msgstr "Redémarrer"
+
+msgid "Shut down"
+msgstr "Éteindre"
+
+msgid "January"
+msgstr "Janvier"
+
+msgid "February"
+msgstr "Février"
+
+msgid "March"
+msgstr "Mars"
+
+msgid "April"
+msgstr "Avril"
+
+msgid "May"
+msgstr "Mai"
+
+msgid "June"
+msgstr "Juin"
+
+msgid "July"
+msgstr "Juillet"
+
+msgid "August"
+msgstr "Août"
+
+msgid "September"
+msgstr "Septembre"
+
+msgid "October"
+msgstr "Octobre"
+
+msgid "November"
+msgstr "Novembre"
+
+msgid "December"
+msgstr "Décembre"
+
+msgid "Click to confirm"
+msgstr "Cliquez pour confirmer"
+
+msgid "Clipboard history"
+msgstr "Presse-papiers"
+
+msgid "Turned off in settings."
+msgstr "Désactivé dans les réglages."
+
+msgid "Nothing copied yet."
+msgstr "Rien de copié pour l'instant."
+
+msgid "Clear"
+msgstr "Effacer"
+
+msgid "Notifications"
+msgstr "Notifications"
+
+msgid "Another program already receives notifications."
+msgstr "Un autre programme reçoit déjà les notifications."
+
+msgid "No notifications."
+msgstr "Aucune notification."
+
+msgid "Paste"
+msgstr "Coller"
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "Description"
+msgstr "Description"
+
+msgid "Command"
+msgstr "Commande"
+
+msgid "Arguments"
+msgstr "Arguments"
+
+msgid "Icon"
+msgstr "Icône"
+
+msgid "Picker"
+msgstr "Choisir"
+
+msgid "Run in a terminal"
+msgstr "Lancer dans un terminal"
+
+msgid "Yes"
+msgstr "Oui"
+
+msgid "No"
+msgstr "Non"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "The lighthouse keeps watch while you rest."
+msgstr "Le phare veille pendant que vous vous reposez."
+
+msgid "Small steps still move you forward."
+msgstr "Les petits pas font aussi avancer."
+
+msgid "Have you had some water today?"
+msgstr "Avez-vous bu de l'eau aujourd'hui ?"
+
+msgid "Good things take a quiet moment."
+msgstr "Les bonnes choses demandent du calme."
+
+msgid "Your work is safe. Take your time."
+msgstr "Votre travail est en sécurité. Prenez votre temps."
+
+msgid "Every night has a morning."
+msgstr "Chaque nuit a son matin."
+
+msgid "Breathe in. Breathe out. Begin."
+msgstr "Inspirez. Expirez. Commencez."
+
+msgid "Make something you are proud of."
+msgstr "Créez quelque chose dont vous serez fier."
+
+msgid "The sea is calm. You can be too."
+msgstr "La mer est calme. Vous aussi, vous pouvez."
+
+msgid "One thing at a time."
+msgstr "Une chose à la fois."
+
+msgid "Welcome back. The light is still on."
+msgstr "Bon retour. La lumière est toujours allumée."
+
+msgid "Rest is part of the job."
+msgstr "Le repos fait partie du travail."
+
+msgid "The password cannot be checked: {}"
+msgstr "Impossible de vérifier le mot de passe : {}"
+
+msgid "Checking"
+msgstr "Vérification"
+
+msgid "Too many attempts. Try again in {}"
+msgstr "Trop d'essais. Réessayez dans {}"
+
+msgid "Wrong password. "
+msgstr "Mot de passe incorrect. "
+
+msgid "Type your password"
+msgstr "Saisissez votre mot de passe"
+
+msgid "Password"
+msgstr "Mot de passe"
+
+msgid "Press Enter, Space or click to sign in"
+msgstr "Entrée, Espace ou clic pour se connecter"
+
+msgid "Favorites"
+msgstr "Favoris"
+
+msgid "All"
+msgstr "Toutes"
+
+msgid "Games"
+msgstr "Jeux"
+
+msgid "Internet"
+msgstr "Internet"
+
+msgid "Multimedia"
+msgstr "Multimédia"
+
+msgid "Graphics"
+msgstr "Graphisme"
+
+msgid "Office"
+msgstr "Bureautique"
+
+msgid "Development"
+msgstr "Développement"
+
+msgid "System"
+msgstr "Système"
+
+msgid "Utilities"
+msgstr "Utilitaires"
+
+msgid "Search applications"
+msgstr "Rechercher une application"
+
+msgid "Right-click an app to favorite"
+msgstr "Clic droit sur une appli pour la marquer"
+
+msgid "Nothing found"
+msgstr "Rien trouvé"
+
+msgid "Click again: {}"
+msgstr "Cliquez encore : {}"
+
+msgid "Lume appearance, devices and system"
+msgstr "Apparence, périphériques et système"
+
+msgid "Camera Settings"
+msgstr "Réglages de la caméra"
+
+msgid "Camera Viewer"
+msgstr "Visionneuse caméra"
+
+msgid "Network Services"
+msgstr "Services réseau"
+
+msgid "Remote Shell Finder"
+msgstr "Recherche SSH"
+
+msgid "Remote Desktop Finder"
+msgstr "Recherche de bureau distant"
+
+msgid "Not playing"
+msgstr "Aucune lecture"
+
+msgid "Not installed"
+msgstr "Non installé"
+
+msgid "Open Spotify"
+msgstr "Ouvrir Spotify"
+
+msgid "No windows on this desktop"
+msgstr "Aucune fenêtre sur ce bureau"
+
+msgid "Desktop {}"
+msgstr "Bureau {}"
+
+msgid "Sharing a window"
+msgstr "Partage d'une fenêtre"
+
+msgid "Sharing part of screen"
+msgstr "Partage d'une zone"
+
+msgid "Sharing this screen"
+msgstr "Partage de l'écran"
+
+msgid "Stop"
+msgstr "Arrêter"
+
+msgid "Area"
+msgstr "Zone"
+
+msgid "Window"
+msgstr "Fenêtre"
+
+msgid "Screen"
+msgstr "Écran"
+
+msgid "Screenshot not saved"
+msgstr "Capture non enregistrée"
+
+msgid "Screenshot saved"
+msgstr "Capture enregistrée"
+
+msgid "{}, also copied"
+msgstr "{}, aussi copiée"
+
+msgid "Processor"
+msgstr "Processeur"
+
+msgid "Memory"
+msgstr "Mémoire"
+
+msgid "Disk"
+msgstr "Disque"
+
+msgid "Click to write"
+msgstr "Cliquez pour écrire"
+
+msgid "Battery low"
+msgstr "Batterie faible"
+
+msgid "{}% left. Connect the charger."
+msgstr "Il reste {}%. Branchez le chargeur."
+
+msgid "Appearance"
+msgstr "Apparence"
+
+msgid "Desktop"
+msgstr "Bureau"
+
+msgid "Display"
+msgstr "Affichage"
+
+msgid "Keyboard"
+msgstr "Clavier"
+
+msgid "Mouse and touchpad"
+msgstr "Souris et pavé tactile"
+
+msgid "Shortcuts"
+msgstr "Raccourcis"
+
+msgid "Windows"
+msgstr "Fenêtres"
+
+msgid "Network"
+msgstr "Réseau"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Sound"
+msgstr "Son"
+
+msgid "Power and session"
+msgstr "Énergie et session"
+
+msgid "Startup"
+msgstr "Démarrage"
+
+msgid "Language and region"
+msgstr "Langue et région"
+
+msgid "Accessibility"
+msgstr "Accessibilité"
+
+msgid "About and updates"
+msgstr "À propos et mises à jour"
+
+msgid "Effects & Animations"
+msgstr "Effets et animations"
+
+msgid "Personalization"
+msgstr "Personnalisation"
+
+msgid "Devices"
+msgstr "Périphériques"
+
+msgid "Connections"
+msgstr "Connexions"
+
+msgid "System default"
+msgstr "Valeur du système"
+
+msgid "None"
+msgstr "Aucun"
+
+msgid "Could not save: {}"
+msgstr "Enregistrement impossible : {}"
+
+msgid "Could not read the theme: {}"
+msgstr "Lecture du thème impossible : {}"
+
+msgid "Applied"
+msgstr "Appliqué"
+
+msgid "Choose a picture"
+msgstr "Choisir une image"
+
+msgid "Profile picture updated"
+msgstr "Photo de profil mise à jour"
+
+msgid "{} is not installed"
+msgstr "{} n'est pas installé"
+
+msgid "That layout is already in the list"
+msgstr "Cette disposition est déjà dans la liste"
+
+msgid "The keyboard accepts up to 4 layouts"
+msgstr "Le clavier accepte jusqu'à 4 dispositions"
+
+msgid "Will open the next time Lume starts"
+msgstr "S'ouvrira au prochain démarrage de Lume"
+
+msgid "Removed"
+msgstr "Supprimé"
+
+msgid "Could not remove: {}"
+msgstr "Suppression impossible : {}"
+
+msgid "Defaults selected. Press Apply to use them"
+msgstr "Valeurs par défaut. Cliquez sur Appliquer"
+
+msgid "Saved as {}"
+msgstr "Enregistré sous {}"
+
+msgid "Searching for 10 seconds"
+msgstr "Recherche pendant 10 secondes"
+
+msgid "Press Enter to close "
+msgstr "Appuyez sur Entrée pour fermer "
+
+msgid "Failed to open the terminal: {}"
+msgstr "Impossible d'ouvrir le terminal : {}"
+
+msgid "Connecting to {}"
+msgstr "Connexion à {}"
+
+msgid "No setting found."
+msgstr "Aucun réglage trouvé."
+
+msgid "Apply"
+msgstr "Appliquer"
+
+msgid "Discard"
+msgstr "Abandonner"
+
+msgid "Restore defaults"
+msgstr "Valeurs par défaut"
+
+msgid "Unapplied changes"
+msgstr "Modifications non appliquées"
+
+msgid "Results"
+msgstr "Résultats"
+
+msgid "Confirm"
+msgstr "Confirmer"
+
+msgid "Choose…"
+msgstr "Choisir…"
+
+msgid "Choose"
+msgstr "Choisir"
+
+msgid "Unavailable"
+msgstr "Indisponible"
+
+msgid "Press the keys"
+msgstr "Appuyez sur les touches"
+
+msgid "Reset"
+msgstr "Réinitialiser"
+
+msgid "Open {}"
+msgstr "Ouvrir {}"
+
+msgid "Icon packs"
+msgstr "Jeux d'icônes"
+
+msgid "In use"
+msgstr "Utilisé"
+
+msgid "Use"
+msgstr "Utiliser"
+
+msgid "Install"
+msgstr "Installer"
+
+msgid "Install opens pacman in the terminal. If it fails, update the system first."
+msgstr "Installer ouvre pacman dans le terminal. En cas d'échec, mettez le système à jour."
+
+msgid "Flat and colorful, thousands of apps"
+msgstr "Plat et coloré, des milliers d'applis"
+
+msgid "The GNOME and GTK style"
+msgstr "Le style GNOME et GTK"
+
+msgid "The KDE Plasma style"
+msgstr "Le style KDE Plasma"
+
+msgid "The classic glossy KDE style"
+msgstr "Le style brillant classique de KDE"
+
+msgid "The elementary OS style"
+msgstr "Le style elementary OS"
+
+msgid "Classic desktop style"
+msgstr "Style de bureau classique"
+
+msgid "Themes"
+msgstr "Thèmes"
+
+msgid "Current look"
+msgstr "Apparence actuelle"
+
+msgid "Colors, wallpaper, effects and icon themes"
+msgstr "Couleurs, fond, effets et icônes"
+
+msgid "Save as theme"
+msgstr "Enregistrer comme thème"
+
+msgid "Theme"
+msgstr "Thème"
+
+msgid "Accent color"
+msgstr "Couleur d'accent"
+
+msgid "Wallpaper"
+msgstr "Fond d'écran"
+
+msgid "Picture"
+msgstr "Image"
+
+msgid "Replaces the drawn wallpaper"
+msgstr "Remplace le fond dessiné"
+
+msgid "Icons"
+msgstr "Icônes"
+
+msgid "Desktop icons"
+msgstr "Icônes du bureau"
+
+msgid "Files and shortcuts from the Desktop folder"
+msgstr "Fichiers et raccourcis du dossier Bureau"
+
+msgid "Icon size"
+msgstr "Taille des icônes"
+
+msgid "Panels"
+msgstr "Panneaux"
+
+msgid "Right-click a panel to edit panels."
+msgstr "Clic droit sur un panneau pour le modifier."
+
+msgid "Panels and docks"
+msgstr "Panneaux et docks"
+
+msgid "Add, move, resize and choose items"
+msgstr "Ajouter, déplacer, redimensionner, choisir"
+
+msgid "Edit panels"
+msgstr "Modifier les panneaux"
+
+msgid "Motion"
+msgstr "Mouvement"
+
+msgid "Animations"
+msgstr "Animations"
+
+msgid "Turning off avoids movement on screen"
+msgstr "Les couper évite les mouvements"
+
+msgid "Animation speed"
+msgstr "Vitesse des animations"
+
+msgid "Window animation"
+msgstr "Animation des fenêtres"
+
+msgid "How windows appear and close"
+msgstr "Apparition et fermeture des fenêtres"
+
+msgid "Effects"
+msgstr "Effets"
+
+msgid "Blur"
+msgstr "Flou"
+
+msgid "Strength behind panels and menus"
+msgstr "Intensité derrière panneaux et menus"
+
+msgid "Off: this computer draws without graphics acceleration"
+msgstr "Désactivé : pas d'accélération graphique"
+
+msgid "Panel opacity"
+msgstr "Opacité des panneaux"
+
+msgid "Lower shows more of the wallpaper"
+msgstr "Moins laisse voir le fond"
+
+msgid "Your account"
+msgstr "Votre compte"
+
+msgid "Profile picture"
+msgstr "Photo de profil"
+
+msgid "Shown when you sign in"
+msgstr "Affichée à la connexion"
+
+msgid "Colors"
+msgstr "Couleurs"
+
+msgid "Automatic uses light from 7:00 to 19:00"
+msgstr "Automatique : clair de 7h à 19h"
+
+msgid "Selections and active buttons"
+msgstr "Sélections et boutons actifs"
+
+msgid "Custom color hue"
+msgstr "Teinte de la couleur personnalisée"
+
+msgid "Themes and fonts"
+msgstr "Thèmes et polices"
+
+msgid "Used in the bar, dock and menu"
+msgstr "Dans la barre, le dock et le menu"
+
+msgid "Cursor"
+msgstr "Curseur"
+
+msgid "Applications and hardware session"
+msgstr "Applications et session"
+
+msgid "GTK application theme"
+msgstr "Thème des applis GTK"
+
+msgid "KDE apps follow the KDE theme"
+msgstr "Les applis KDE suivent le thème KDE"
+
+msgid "Dark"
+msgstr "Sombre"
+
+msgid "Light"
+msgstr "Clair"
+
+msgid "Automatic"
+msgstr "Automatique"
+
+msgid "Blue-purple"
+msgstr "Bleu violet"
+
+msgid "Purple"
+msgstr "Violet"
+
+msgid "Blue"
+msgstr "Bleu"
+
+msgid "Green"
+msgstr "Vert"
+
+msgid "Pink"
+msgstr "Rose"
+
+msgid "Custom"
+msgstr "Personnalisée"
+
+msgid "Night"
+msgstr "Nuit"
+
+msgid "Dawn"
+msgstr "Aube"
+
+msgid "Gradient"
+msgstr "Dégradé"
+
+msgid "On"
+msgstr "Activé"
+
+msgid "Off"
+msgstr "Désactivé"
+
+msgid "From 19:00 to 7:00"
+msgstr "De 19h à 7h"
+
+msgid "Zoom"
+msgstr "Zoom"
+
+msgid "Slide"
+msgstr "Glisser"
+
+msgid "Fade"
+msgstr "Fondu"
+
+msgid "Small"
+msgstr "Petites"
+
+msgid "Medium"
+msgstr "Moyennes"
+
+msgid "Large"
+msgstr "Grandes"
+
+msgid "Daybreak"
+msgstr "Point du jour"
+
+msgid "Deep"
+msgstr "Profond"
+
+msgid "My theme {}"
+msgstr "Mon thème {}"
+
+msgid "too many saved themes"
+msgstr "trop de thèmes enregistrés"
+
+msgid "Clock"
+msgstr "Horloge"
+
+msgid "Searching for networks..."
+msgstr "Recherche de réseaux..."
+
+msgid "Could not reach NetworkManager."
+msgstr "NetworkManager injoignable."
+
+msgid "Try again"
+msgstr "Réessayer"
+
+msgid "Refresh"
+msgstr "Actualiser"
+
+msgid "Wired"
+msgstr "Câble"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Connected: {}"
+msgstr "Connecté : {}"
+
+msgid "Disconnected"
+msgstr "Déconnecté"
+
+msgid "Managed outside NetworkManager"
+msgstr "Géré hors de NetworkManager"
+
+msgid "Disconnect"
+msgstr "Déconnecter"
+
+msgid "Connect"
+msgstr "Connecter"
+
+msgid "Wi-Fi on"
+msgstr "Wi-Fi activé"
+
+msgid "Signal {}%, {}"
+msgstr "Signal {}%, {}"
+
+msgid "Connected"
+msgstr "Connecté"
+
+msgid "Empty uses the saved password"
+msgstr "Vide = mot de passe enregistré"
+
+msgid "Network password"
+msgstr "Mot de passe du réseau"
+
+msgid "Join"
+msgstr "Rejoindre"
+
+msgid "Refresh the list"
+msgstr "Actualiser la liste"
+
+msgid "Searching..."
+msgstr "Recherche..."
+
+msgid "Bluetooth unavailable. Needs the bluez-utils package and the bluetooth service."
+msgstr "Bluetooth indisponible. Nécessite bluez-utils et le service bluetooth."
+
+msgid "Bluetooth on"
+msgstr "Bluetooth activé"
+
+msgid "Paired devices"
+msgstr "Appareils associés"
+
+msgid "Forget"
+msgstr "Oublier"
+
+msgid "Nearby devices"
+msgstr "Appareils à proximité"
+
+msgid "Put the device in pairing mode"
+msgstr "Mettez l'appareil en mode association"
+
+msgid "Devices that ask for a PIN need bluetoothctl"
+msgstr "Ceux qui demandent un PIN requièrent bluetoothctl"
+
+msgid "Search"
+msgstr "Chercher"
+
+msgid "Pair"
+msgstr "Associer"
+
+msgid "Paired"
+msgstr "Associé"
+
+msgid "{} is not installed: {} was not found"
+msgstr "{} n'est pas installé : {} introuvable"
+
+msgid "Could not connect to {}"
+msgstr "Connexion à {} impossible"
+
+msgid "Alerts"
+msgstr "Alertes"
+
+msgid "Another program already receives notifications in this session (normal when windowed in KDE)."
+msgstr "Un autre programme reçoit déjà les notifications de cette session (normal en fenêtre sous KDE)."
+
+msgid "Do not disturb"
+msgstr "Ne pas déranger"
+
+msgid "Keeps notifications without showing them"
+msgstr "Les garde sans les afficher"
+
+msgid "System sounds"
+msgstr "Sons du système"
+
+msgid "Test the sound"
+msgstr "Tester le son"
+
+msgid "Play"
+msgstr "Lire"
+
+msgid "Notification history"
+msgstr "Historique des notifications"
+
+msgid "Clipboard"
+msgstr "Presse-papiers"
+
+msgid "Text only, erased on exit"
+msgstr "Texte seul, effacé à la sortie"
+
+msgid "Stored items"
+msgstr "Éléments conservés"
+
+msgid "Updates"
+msgstr "Mises à jour"
+
+msgid "Zzzyra system"
+msgstr "Système Zzzyra"
+
+msgid "Opens zzzyra-update in the terminal"
+msgstr "Ouvre zzzyra-update dans le terminal"
+
+msgid "Check"
+msgstr "Vérifier"
+
+msgid "zzzyra-update only exists on systems installed by Zzzyra."
+msgstr "zzzyra-update n'existe que sur les systèmes installés par Zzzyra."
+
+msgid "Programs and kernel"
+msgstr "Programmes et noyau"
+
+msgid "Opens pacman -Syu in the terminal"
+msgstr "Ouvre pacman -Syu dans le terminal"
+
+msgid "This screen supports up to {}%"
+msgstr "Cet écran accepte jusqu'à {}%"
+
+msgid "Interface scale"
+msgstr "Échelle de l'interface"
+
+msgid "This screen is too small for a larger interface"
+msgstr "Écran trop petit pour agrandir"
+
+msgid "Vision"
+msgstr "Vision"
+
+msgid "Contrast"
+msgstr "Contraste"
+
+msgid "High makes panels solid and text strong"
+msgstr "Élevé rend les panneaux opaques et le texte fort"
+
+msgid "Application font size"
+msgstr "Taille du texte des applis"
+
+msgid "Cursor size"
+msgstr "Taille du curseur"
+
+msgid "In settings: Tab and Shift+Tab move focus, Enter or Space activate."
+msgstr "Dans les réglages : Tab et Maj+Tab déplacent le focus, Entrée ou Espace activent."
+
+msgid "Left and right arrows adjust sliders."
+msgstr "Les flèches gauche et droite règlent les curseurs."
+
+msgid "High"
+msgstr "Élevé"
+
+msgid "Connected monitors"
+msgstr "Écrans connectés"
+
+msgid "{}, up to {}"
+msgstr "{}, jusqu'à {}"
+
+msgid "Screen in use"
+msgstr "Écran utilisé"
+
+msgid "Resolution, rotation and primary monitor apply to the direct hardware session."
+msgstr "Résolution, rotation et écran principal valent en session directe."
+
+msgid "Resolution and refresh rate"
+msgstr "Résolution et fréquence"
+
+msgid "Only modes reported by this monitor"
+msgstr "Seuls les modes annoncés par l'écran"
+
+msgid "Color profile"
+msgstr "Profil colorimétrique"
+
+msgid "Calibration curves of an ICC file in ~/.local/share/icc"
+msgstr "Courbes d'étalonnage d'un ICC dans ~/.local/share/icc"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Rotate"
+msgstr "Pivoter"
+
+msgid "Now: {}"
+msgstr "Actuel : {}"
+
+msgid "Primary monitor"
+msgstr "Écran principal"
+
+msgid "Gets the bar and the dock"
+msgstr "Reçoit la barre et le dock"
+
+msgid "This one"
+msgstr "Celui-ci"
+
+msgid "Use this one"
+msgstr "Utiliser celui-ci"
+
+msgid "Night light"
+msgstr "Éclairage nocturne"
+
+msgid "Warm filter over the screen"
+msgstr "Filtre chaud sur l'écran"
+
+msgid "Night light temperature"
+msgstr "Température nocturne"
+
+msgid "Lower is warmer"
+msgstr "Plus bas est plus chaud"
+
+msgid "Brightness"
+msgstr "Luminosité"
+
+msgid "This computer offers no system brightness control."
+msgstr "Cet ordinateur ne permet pas de régler la luminosité."
+
+msgid "Layouts"
+msgstr "Dispositions"
+
+msgid "Make primary"
+msgstr "Définir principale"
+
+msgid "Add layout"
+msgstr "Ajouter une disposition"
+
+msgid "Search by language, country or variant"
+msgstr "Chercher par langue, pays ou variante"
+
+msgid "Primary layout"
+msgstr "Disposition principale"
+
+msgid "Switch between layouts"
+msgstr "Changer de disposition"
+
+msgid "With two or more in the list"
+msgstr "Avec deux ou plus dans la liste"
+
+msgid "Key repeat"
+msgstr "Répétition des touches"
+
+msgid "Delay"
+msgstr "Délai"
+
+msgid "Hold time before repeating starts"
+msgstr "Temps d'appui avant répétition"
+
+msgid "Speed"
+msgstr "Vitesse"
+
+msgid "Repeats per second"
+msgstr "Répétitions par seconde"
+
+msgid "The host session controls the pointer while Lume runs in a window"
+msgstr "En fenêtre, la session hôte contrôle le pointeur"
+
+msgid "Scrolling"
+msgstr "Défilement"
+
+msgid "Scroll direction"
+msgstr "Sens du défilement"
+
+msgid "Wheel and touchpad"
+msgstr "Molette et pavé tactile"
+
+msgid "Pointer"
+msgstr "Pointeur"
+
+msgid "Cursor speed"
+msgstr "Vitesse du curseur"
+
+msgid "Not supported: this pointer reports absolute positions (tablet or virtual machine)"
+msgstr "Non pris en charge : pointeur à position absolue (tablette ou machine virtuelle)"
+
+msgid "Acceleration"
+msgstr "Accélération"
+
+msgid "Adaptive accelerates on fast movements"
+msgstr "L'adaptative accélère les gestes rapides"
+
+msgid "Not supported by the connected pointer"
+msgstr "Non pris en charge par ce pointeur"
+
+msgid "Left-handed"
+msgstr "Gaucher"
+
+msgid "Swaps the left and right buttons"
+msgstr "Inverse les boutons gauche et droit"
+
+msgid "Tap to click"
+msgstr "Toucher pour cliquer"
+
+msgid "Touchpad"
+msgstr "Pavé tactile"
+
+msgid "This computer has no touchpad"
+msgstr "Cet ordinateur n'a pas de pavé tactile"
+
+msgid "Inverted"
+msgstr "Inversé"
+
+msgid "Adaptive"
+msgstr "Adaptative"
+
+msgid "Flat"
+msgstr "Constante"
+
+msgid "Click a combination and press the new keys. Esc cancels."
+msgstr "Cliquez une combinaison et tapez les touches. Échap annule."
+
+msgid "Defaults"
+msgstr "Par défaut"
+
+msgid "Restore all original shortcuts"
+msgstr "Rétablir tous les raccourcis"
+
+msgid "Open the terminal"
+msgstr "Ouvrir le terminal"
+
+msgid "Switch windows"
+msgstr "Changer de fenêtre"
+
+msgid "Window to the left half"
+msgstr "Fenêtre sur la moitié gauche"
+
+msgid "Window to the right half"
+msgstr "Fenêtre sur la moitié droite"
+
+msgid "Maximize the window"
+msgstr "Agrandir la fenêtre"
+
+msgid "Close the window"
+msgstr "Fermer la fenêtre"
+
+msgid "Application menu"
+msgstr "Menu des applications"
+
+msgid "Open files"
+msgstr "Ouvrir les fichiers"
+
+msgid "Open settings"
+msgstr "Ouvrir les réglages"
+
+msgid "Leave to the login screen"
+msgstr "Revenir à l’écran de connexion"
+
+msgid "Next desktop"
+msgstr "Bureau suivant"
+
+msgid "Previous desktop"
+msgstr "Bureau précédent"
+
+msgid "Window to the next desktop"
+msgstr "Fenêtre vers le bureau suivant"
+
+msgid "Window to the previous desktop"
+msgstr "Fenêtre vers le bureau précédent"
+
+msgid "Automatic tiling on or off"
+msgstr "Activer ou couper la mosaïque"
+
+msgid "Desktops"
+msgstr "Bureaux"
+
+msgid "Use Ctrl, Alt or Super with the key"
+msgstr "Utilisez Ctrl, Alt ou Super avec la touche"
+
+msgid "Already used by \"{}\""
+msgstr "Déjà utilisé par \"{}\""
+
+msgid "The original is now used by \"{}\""
+msgstr "L'original revient à \"{}\""
+
+msgid "Focus"
+msgstr "Focus"
+
+msgid "Which window receives the keyboard"
+msgstr "Quelle fenêtre reçoit le clavier"
+
+msgid "On click"
+msgstr "Au clic"
+
+msgid "Follows the mouse"
+msgstr "Suit la souris"
+
+msgid "Title bar double-click"
+msgstr "Double clic sur la barre de titre"
+
+msgid "Nothing"
+msgstr "Rien"
+
+msgid "Virtual desktops"
+msgstr "Bureaux virtuels"
+
+msgid "Off keeps a single desktop"
+msgstr "Désactivé garde un seul bureau"
+
+msgid "Super+W shows desktops and windows"
+msgstr "Super+W montre bureaux et fenêtres"
+
+msgid "Default terminal"
+msgstr "Terminal par défaut"
+
+msgid "Used by the terminal launcher and the shortcut"
+msgstr "Utilisé par le lanceur et le raccourci"
+
+msgid "Tiling"
+msgstr "Mosaïque"
+
+msgid "Lets windows share the screen"
+msgstr "Les fenêtres se partagent l'écran"
+
+msgid "Automatic tiling"
+msgstr "Mosaïque automatique"
+
+msgid "Super+T turns it on and off"
+msgstr "Super+T l'active ou la coupe"
+
+msgid "Rules by application"
+msgstr "Règles par application"
+
+msgid "Right-click a window's title bar to add one."
+msgstr "Clic droit sur la barre de titre pour en créer."
+
+msgid "Opens on desktop {}"
+msgstr "S'ouvre sur le bureau {}"
+
+msgid "Open with Lume"
+msgstr "Ouvrir avec Lume"
+
+msgid "Nothing opens by itself: only what you turn on here."
+msgstr "Rien ne s'ouvre seul : seulement ce que vous activez ici."
+
+msgid "Add application"
+msgstr "Ajouter une application"
+
+msgid "Add command or script"
+msgstr "Ajouter une commande ou un script"
+
+msgid "Add"
+msgstr "Ajouter"
+
+msgid "Running user services"
+msgstr "Services utilisateur en cours"
+
+msgid "Could not list services: {}"
+msgstr "Impossible de lister les services : {}"
+
+msgid "Essential"
+msgstr "Essentiel"
+
+msgid "Volume"
+msgstr "Volume"
+
+msgid "Input"
+msgstr "Entrée"
+
+msgid "No {} device found."
+msgstr "Aucun périphérique de {} trouvé."
+
+msgid "Device"
+msgstr "Périphérique"
+
+msgid "Applications"
+msgstr "Applications"
+
+msgid "Nothing is playing."
+msgstr "Rien n'est lu."
+
+msgid "When idle"
+msgstr "En cas d'inactivité"
+
+msgid "Turn off the screen"
+msgstr "Éteindre l'écran"
+
+msgid "Moving the mouse turns it back on"
+msgstr "Bouger la souris le rallume"
+
+msgid "Locking"
+msgstr "Verrouillage"
+
+msgid "Lock automatically"
+msgstr "Verrouiller automatiquement"
+
+msgid "Asks for your password to return"
+msgstr "Demande le mot de passe au retour"
+
+msgid "Lock on suspend"
+msgstr "Verrouiller à la mise en veille"
+
+msgid "Battery"
+msgstr "Batterie"
+
+msgid "Charging"
+msgstr "En charge"
+
+msgid "On battery"
+msgstr "Sur batterie"
+
+msgid "Session"
+msgstr "Session"
+
+msgid "Never"
+msgstr "Jamais"
+
+msgid "Language and formats"
+msgstr "Langue et formats"
+
+msgid "Application language"
+msgstr "Langue"
+
+msgid "Applies to apps opened from now on"
+msgstr "Pour Lume et les applis ouvertes ensuite"
+
+msgid "Region"
+msgstr "Région"
+
+msgid "Country formats for dates, numbers and currency"
+msgstr "Formats du pays : dates, nombres, monnaie"
+
+msgid "Only languages already generated on the system appear (locale-gen)."
+msgstr "Seules les langues générées apparaissent (locale-gen)."
+
+msgid "Date and time"
+msgstr "Date et heure"
+
+msgid "Time zone"
+msgstr "Fuseau horaire"
+
+msgid "Applies to Lume and its applications"
+msgstr "Pour Lume et ses applications"
+
+msgid "Automatic follows the region"
+msgstr "Automatique suit la région"
+
+msgid "Date in the bar"
+msgstr "Date dans la barre"
+
+msgid "Custom date format"
+msgstr "Format de date"
+
+msgid "strftime codes, e.g. %d %B %Y"
+msgstr "Codes strftime, ex. %d %B %Y"
+
+msgid "Words"
+msgstr "En toutes lettres"
+
+msgid "Day/month/year"
+msgstr "Jour/mois/année"
+
+msgid "Year-month-day"
+msgstr "Année-mois-jour"
+
+msgid "Month/day/year"
+msgstr "Mois/jour/année"
+
+msgid "This computer"
+msgstr "Cet ordinateur"
+
+msgid "USB devices"
+msgstr "Périphériques USB"
+
+msgid "Legal"
+msgstr "Mentions légales"
+
+msgid "License, terms and privacy"
+msgstr "Licence, conditions et confidentialité"
+
+msgid "Free software under GPL-3.0-or-later, without warranty"
+msgstr "Logiciel libre sous GPL-3.0-or-later, sans garantie"
+
+msgid "License"
+msgstr "Licence"
+
+msgid "Terms"
+msgstr "Conditions"
+
+msgid "Privacy"
+msgstr "Confidentialité"
+
+msgid "Distribution"
+msgstr "Distribution"
+
+msgid "Kernel"
+msgstr "Noyau"
+
+msgid "Computer"
+msgstr "Ordinateur"
+
+msgid "Graphical session"
+msgstr "Session graphique"
+
+msgid "Graphics card"
+msgstr "Carte graphique"
+
+msgid "Video driver"
+msgstr "Pilote vidéo"
+
+msgid "Storage"
+msgstr "Stockage"
+
+msgid "Uptime"
+msgstr "Allumé depuis"
+
+msgid "The picture cannot be read or is larger than 20 MB"
+msgstr "Image illisible ou de plus de 20 Mo"
+
+msgid "No home folder"
+msgstr "Aucun dossier personnel"
+
+msgid "The account service refused the picture: {}"
+msgstr "Le service des comptes a refusé l'image : {}"
+
+msgid "The file chooser (kdialog) could not start: {}"
+msgstr "Le sélecteur de fichiers (kdialog) n'a pas démarré : {}"
+
+msgid "That file is not a supported image"
+msgstr "Ce fichier n'est pas une image prise en charge"
+
+msgid "Images ({})"
+msgstr "Images ({})"
+
+msgid "Give the launcher a name"
+msgstr "Donnez un nom au lanceur"
+
+msgid "Give the launcher a command"
+msgstr "Donnez une commande au lanceur"
+
+msgid "unreadable file name"
+msgstr "nom de fichier illisible"
+
+msgid "only launchers and programs can be added"
+msgstr "seuls les lanceurs et programmes peuvent être ajoutés"
+
+msgid "not an application launcher"
+msgstr "ce n'est pas un lanceur d'application"
+
+msgid "no brightness control"
+msgstr "pas de réglage de luminosité"
+
+msgid "the system refused to change the brightness"
+msgstr "le système a refusé de changer la luminosité"
+
+msgid "profile file is too large"
+msgstr "fichier de profil trop volumineux"
+
+msgid "no calibration curves in this profile"
+msgstr "aucune courbe d'étalonnage dans ce profil"
+
+msgid "secured"
+msgstr "protégé"
+
+msgid "open"
+msgstr "ouvert"
+
+msgid "24-hour"
+msgstr "24 h"
+
+msgid "12-hour"
+msgstr "12 h"
+
+msgid "1 minute"
+msgstr "1 minute"
+
+msgid "5 minutes"
+msgstr "5 minutes"
+
+msgid "10 minutes"
+msgstr "10 minutes"
+
+msgid "15 minutes"
+msgstr "15 minutes"
+
+msgid "30 minutes"
+msgstr "30 minutes"
+
+msgid "1 hour"
+msgstr "1 heure"
+
+msgid "2 hours"
+msgstr "2 heures"
+
+msgid "{} resolutions"
+msgstr "{} résolutions"
+
+msgid "S M T W T F S"
+msgstr "L M M J V S D"
+
+msgid "now"
+msgstr "à l’instant"
+
+msgid "{} min"
+msgstr "{} min"
+
+msgid "{} h"
+msgstr "{} h"
+
+msgid "{} d"
+msgstr "{} j"
+
+msgid "Left"
+msgstr "Gauche"
+
+msgid "Right"
+msgstr "Droite"
+
+msgid "{} attempt left"
+msgstr "{} essai restant"
+
+msgid "{} attempts left"
+msgstr "{} essais restants"
+
+msgid "Application shortcuts"
+msgstr "Raccourcis des applications"
+
+msgid "Add a shortcut for an application"
+msgstr "Ajouter un raccourci pour une application"
+
+msgid "Screenshot"
+msgstr "Capture d’écran"
+
+msgid "Capture an area, a window or the screen"
+msgstr "Capturer une zone, une fenêtre ou l’écran"
+
+msgid "Options"
+msgstr "Options"
+
+msgid "Screenshots"
+msgstr "Captures d’écran"
+
+msgid "After capturing"
+msgstr "Après la capture"
+
+msgid "Before capturing"
+msgstr "Avant la capture"
+
+msgid "Save automatically"
+msgstr "Enregistrer automatiquement"
+
+msgid "In the pictures folder"
+msgstr "Dans le dossier des images"
+
+msgid "Copy to clipboard"
+msgstr "Copier dans le presse-papiers"
+
+msgid "Always on while not saving"
+msgstr "Toujours actif sans enregistrement"
+
+msgid "Time to open a menu first"
+msgstr "Le temps d’ouvrir un menu"
+
+msgid "No delay"
+msgstr "Sans délai"
+
+msgid "1 s"
+msgstr "1 s"
+
+msgid "3 s"
+msgstr "3 s"
+
+msgid "5 s"
+msgstr "5 s"
+
+msgid "10 s"
+msgstr "10 s"
+
+msgid "Screenshot copied"
+msgstr "Capture copiée"
+
+msgid "Configure system tray"
+msgstr "Configurer la zone système"
+
+msgid "Panel"
+msgstr "Panneau"
+
+msgid "Desktop widgets"
+msgstr "Widgets du bureau"
+
+msgid "Advanced"
+msgstr "Avancé"
+
+msgid "Show system items"
+msgstr "Afficher les éléments du système"
+
+msgid "Optional services installed with the system"
+msgstr "Services facultatifs installés avec le système"
+
+msgid "Launchers"
+msgstr "Lanceurs"
+
+msgid "e.g. ~/scripts/startup.sh"
+msgstr "ex. : ~/scripts/demarrage.sh"
+
+msgid "Running apps always show."
+msgstr "Les applis ouvertes restent là."

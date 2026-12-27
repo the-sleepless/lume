@@ -1,0 +1,135 @@
+# Interface
+
+How the desktop is used and customized. KDE Plasma is the reference for what a user can do; layout, look and code are Lume's own.
+
+## Principles
+
+- Right-click is the entry point: what is under the pointer offers its actions and leads to its editor.
+- One edit mode for all panels, on the panels themselves; changes apply and save immediately.
+- Settings holds system preferences. Panel layout is edited on the desktop.
+
+## Visual design
+
+A night watch by lamplight: petrol surfaces and one warm light. New screens follow these rules; colors live in `shell::theme`.
+
+| Role (`theme` name) | Dark | Light |
+| --- | --- | --- |
+| Settings page (`ground`) | `#0A1B25` | `#FFFFFF` |
+| Bars, title bars, sidebar (`surface`) | `#102835` | `#F0F5F7` |
+| Cards (`raised`) | `#173543` | `#F3F7F8` |
+| Text (`text`) | `#E8F0F3` | `#11303E` |
+| Secondary text (`dim`) | `#9DB5C1` | `#4B6675` |
+| Default accent (`accent`) | `#F0B35B` | `#CC8218` |
+| Errors, irreversible (`alarm`) | `#F28472` | `#B93A27` |
+
+- The accent only marks what is on and where the user is (`accent`, `fill`, `accent_text`, `on_accent`). A choice among options is neutral (`Canvas::track`, `Canvas::chosen`).
+- A selected row uses `Canvas::selected` (wash and lamp mark), not a filled block.
+- The interface draws its own icons (`shell::glyphs`); the icon theme is only for applications. Every icon the desktop draws, the tray's included, is shown in black and white (the moon keeps the accent color), and an application has the same icon in every place. The menu button is a waning moon in the accent color on every panel.
+- Windows have 12 px corners, square when maximized, snapped or full screen.
+- Text sizes: caption 12.5, body 14, page title 23. Overpass; semibold for titles and what is chosen, light for the lock clock.
+- Related rows share a card with dividers. Controls align right; drop-downs and sliders are 224 wide.
+- Gradients are only for the wallpaper and the wash behind the lock screen.
+
+## Pointer and text fields
+
+A hand over what can be clicked, a text cursor over fields, resize arrows on edges, and the loading pointer after a launch until a window shows (8 s at most). Over a window the pointer is the application's.
+
+Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V and Shift+Insert work, right-click offers Paste, search fields show a magnifier. Password fields mask and paste but never copy or cut; this includes the lock screen, so the clipboard can be pasted there.
+
+## Panels and dock
+
+A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge.
+
+A pinned icon collects its application's windows; other windows are grouped by application in the task item. One window: click brings it up. Several: click or hover previews each.
+
+The Super key and Super+A open the menu from the bottom panel that has the menu button, else the first that has one.
+
+### Panel edit mode
+
+From a panel's context menu or Settings > Desktop. Up to eight panels (choosing a panel's monitor is untested). A toolbar sits beside the edited panel; clicking another panel edits it.
+
+| Toolbar | Does |
+| --- | --- |
+| Add widgets | Searchable list grouped into panel items, launchers, desktop widgets and application categories; drag to a position or click to append. This is the only way to add desktop widgets |
+| Add spacer | Appends a flexible spacer |
+| Panel options | Edge, length, alignment, visibility, surface, floating, thickness, spacing, monitor; add, clone, delete, reset |
+| Done | Leaves, as do Escape and a click elsewhere |
+
+Drag an item to reorder or move it between panels (it may appear more than once), an empty part of a panel to change its edge, and its inner side to change thickness. Clicking an item offers **Remove** and **Configure**. Empty items get a placeholder so they can be moved.
+
+## System tray
+
+One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once; application icons always show. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
+
+## Startup
+
+Settings > Startup lists what was added by the user, the user's autostart files and anything already turned on, with application icons. **Show system items** adds the system's autostart entries and the running user services.
+
+## Context menus
+
+Entries are grouped with separators, always in this order: open, window state, move, pin and favorite, application rules, add, customize, close and remove (the last two coral).
+
+| Target | Entries |
+| --- | --- |
+| Panel item | Move, remove, edit this panel; the tray also opens its settings; apps also open, pin, favorite and launcher actions (edit, new, reset or delete) |
+| Panel background | Edit this panel, new launcher |
+| Volume | Output and microphone sliders with mute, sound settings, then the panel item entries |
+| Application in the menu | Open, pin, favorite, launcher actions |
+| Open window | Window actions, send to desktop, favorite, pin, application rules, close |
+| Widget | Remove |
+| Desktop icon | Open, show in files, trash; launchers also edit, and reset or delete those Lume changed or created |
+| Desktop | Terminal, desktop folder, overview, new launcher, icon size, show icons, wallpaper, display settings |
+
+An entry belongs only if it acts on what was right-clicked or on the place itself. Panels are added, cloned and deleted only in edit mode.
+
+## Shortcuts
+
+Settings > Shortcuts groups them by windows, desktops, applications and system. Click a combination and press the new one; one in use is refused and names its owner. **Reset** appears on changed rows; settings search finds shortcuts by key.
+
+Applications keep the default their `.desktop` file declares (`X-KDE-Shortcuts`, e.g. Super+Esc for the system monitor); shortcuts of desktop actions are not read. **Application shortcuts** lists those that have one, to change or remove, and adds one to any application. Conflicts: Lume's own wins, then the user's choice, then the declared default. Esc cancels recording only when pressed alone.
+
+## Screenshots
+
+The tool is part of Lume, listed as the application **Screenshot** so it can be searched and pinned. It opens from there, with Print (rebindable) or from the desktop menu, and freezes the screen under the pointer, pointer excluded. Drag an area, click a window or take the whole screen; Enter takes the selection or screen, Esc or right click cancels. **Options** opens Settings > Screenshot:
+
+- Save automatically (on): PNG in a folder of the pictures folder; folder and file names are in the interface language.
+- Copy to clipboard (on): always on while not saving.
+- Delay (none, 1, 3, 5 or 10 s): counts down on screen, leaving the desktop usable to open a menu first. It does not apply when picking a region to share.
+
+## Launchers
+
+A launcher is a `.desktop` file: created on a panel or in the menu it goes to `~/.local/share/applications` (pinned to that panel); on the desktop, to the Desktop folder, turning desktop icons on. The editor sets name, description (shown on hover), command, arguments, icon (theme name or PNG, SVG, JPEG, WebP) and terminal.
+
+- Editing an installed application writes a same-named file that takes precedence; **Reset to original** removes it. A hand-written file is first copied to `<name>.desktop.bak` (hidden `.<name>.desktop.bak` on the desktop).
+- Files by Lume carry `X-Lume=true`; only those can be reset or deleted.
+- Drag an application from the menu onto a panel to pin it. From another application (`text/uri-list`), a `.desktop` file is copied or pinned, an executable gets a launcher, the rest is ignored; a dropped file is never run. Drag from X11 applications is untested.
+- A panel entry whose application is missing is hidden until it returns.
+- Built-in panel items cannot be edited; replace them with launchers.
+
+## Icons
+
+Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/share/pixmaps`, in the variant matching the theme. Folders are checked every two seconds, so new installs show without restart. Settings > Appearance > Icon packs lists packs from the official repositories; **Install** runs `sudo pacman -S --needed` in a terminal. Desktop icons have three sizes; dragging snaps to free cells and places are remembered.
+
+## Windows and keys
+
+- Alt+Tab lists the desktop's windows, minimized included, while Alt is held; a quick press goes back to the previous one.
+- New windows open centred on the pointer's monitor (dialogs over their parent) and shrink to fit the free area. Floating windows cast a shadow.
+- Brightness keys change brightness; media keys control the Spotify player. Laptops warn at 15% and 5% of battery.
+- Application search also reads generic names and keywords, ranked.
+- The overview (Super+W) shows a card per desktop, all monitors in it, and the current windows: click a card to switch, drag a window onto one to move it, click a window to focus it or close it with the hover button.
+- With tiling (Super+T) the first window takes the left side and others stack right. Dialogs, full screen and "Never tile" applications float; rules come from the window menu and are listed in Settings > Windows.
+- Settings > Windows turns off virtual desktops, overview and tiling, with their shortcuts and menu entries. Desktop icons and notification popups (Do not disturb) have their own switches.
+
+## Motion
+
+Settings > Effects & Animations: one switch and one speed slider (50% to 200%) for every animation. Clicks follow the final state, not the frame on screen. With motion on, a dark screen with the lamp covers the session start. Switches and segmented selectors slide to their new value.
+
+## Notifications
+
+Up to three popups, newest on top; a full stack drops the oldest non-critical one. A popup shows icon or image, several lines and up to three buttons. Critical ones stay until dismissed and show even with "do not disturb". History keeps icon and two lines.
+
+## Lock screen and session
+
+One column at the bottom left over a wash: clock, date, a phrase, with network and battery at the top right; colors follow the wallpaper's brightness. Enter, Space or a click shows avatar, name and password; errors replace the phrase; Esc or a minute idle goes back. The picture is set in Settings > Appearance (else the initial). Five wrong passwords block for 1 minute, doubling up to 1 hour.
+
+The screen locks before suspend and on system request. Super+L and "Leave Lume" return to the login screen after confirmation, closing what is open; Ctrl+Alt+Backspace also confirms. Administrator actions ask for the password in a dialog. KDE and GTK color preferences changed by Lume are restored when the session ends, even after a crash. A crash is logged to `~/.local/state/lume/crash.log`.

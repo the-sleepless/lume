@@ -1,0 +1,696 @@
+use crate::i18n;
+use crate::services::process::Detach;
+use crate::shell::pointer::clickable;
+use crate::shell::theme::Font;
+use crate::shell::theme::Sprite;
+use smithay::input::pointer::CursorIcon;
+use std::sync::Arc;
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
+
+use smithay::{
+    input::keyboard::Keysym,
+    utils::{Logical, Point, Rectangle, Size},
+};
+
+use crate::{
+    core::render,
+    services::apps::{self, App, CATEGORIES, SCREENSHOT_APP, SETTINGS_APP},
+    shell::flyout::{Action, POWER, last_resort},
+    shell::input::{Edit, Input, Style},
+    shell::theme::{self, Art, Canvas, dim, key, soft, text},
+    state::Lume,
+};
+
+const WIDTH: i32 = 540;
+const SIDE: i32 = 168;
+const PADDING: i32 = 12;
+const LIST: i32 = PADDING * 2 + SIDE;
+const SEARCH: i32 = 38;
+const ROW: i32 = 36;
+const ROWS: usize = 10;
+const TOP: i32 = PADDING + SEARCH + 10;
+const BASE: i32 = TOP + ROW * ROWS as i32 + 10;
+const BUTTON: i32 = 32;
+const FOOTER: i32 = BASE + 11;
+const HEIGHT: i32 = FOOTER + BUTTON + PADDING;
+/// The scroll bar and the space before it.
+const BAR: i32 = 10;
+const FACE: i32 = 28;
+
+fn power_x(index: usize) -> i32 {
+    WIDTH - PADDING + 6 - (POWER.len() - index) as i32 * (BUTTON + 6)
+}
+
+fn power_at(x: i32, y: i32) -> Option<usize> {
+    if !(FOOTER..FOOTER + BUTTON).contains(&y) {
+        return None;
+    }
+    (0..POWER.len()).find(|&i| x >= power_x(i) && x < power_x(i) + BUTTON)
+}
+
+pub enum Choice {
+    Launch(usize),
+    Power(Action),
+    Options(usize),
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Group {
+    Favorites,
+    All,
+    Category(usize),
+}
+
+impl Group {
+    fn icon(self) -> &'static str {
+        const ICONS: [&str; 8] = [
+            "game", "globe", "media", "image", "document", "code", "sliders", "tool",
+        ];
+        match self {
+            Group::Favorites => "star",
+            Group::All => "apps",
+            Group::Category(index) => ICONS[index],
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Group::Favorites => "Favorites",
+            Group::All => "All",
+            Group::Category(index) => CATEGORIES[index].0,
+        }
+    }
+}
+
+pub struct Menu {
+    apps: Arc<Vec<App>>,
+    /// Panels ask for the same few windows many times a frame.
+    found: RefCell<HashMap<String, Option<usize>>>,
+    favorites: HashSet<String>,
+    query: Input,
+    groups: Vec<Group>,
+    group: Group,
+    hovered_group: Option<usize>,
+    hovered_power: Option<usize>,
+    confirm: Option<usize>,
+    matches: Vec<usize>,
+    selected: usize,
+    first: usize,
+    wheel: f64,
+    dirty: bool,
+    opened: Instant,
+    highlight: f32,
+    pill: Sprite,
+    pub open: bool,
+    buffer: Option<Sprite>,
+}
+
+impl Menu {
+    pub fn new() -> Self {
+        Self {
+            apps: apps::list(),
+            found: Default::default(),
+            favorites: apps::load_favorites(),
+            query: Input::default(),
+            groups: Vec::new(),
+            group: Group::All,
+            hovered_group: None,
+            hovered_power: None,
+            confirm: None,
+            matches: Vec::new(),
+            selected: 0,
+            first: 0,
+            wheel: 0.0,
+            dirty: false,
+            opened: Instant::now(),
+            highlight: TOP as f32,
+            pill: pill(),
+            open: false,
+            buffer: None,
+        }
+    }
+
+    pub fn reload(&mut self) {
+        self.set_apps(apps::reload());
+        self.matches.clear();
+        self.open = false;
+    }
+
+    fn set_apps(&mut self, apps: Arc<Vec<App>>) {
+        self.apps = apps;
+        self.found.get_mut().clear();
+    }
+
+    pub fn update_apps(&mut self) {
+        self.set_apps(apps::list());
+        self.collect_groups();
+        let (selected, first) = (self.selected, self.first);
+        self.filter();
+        self.first = first.min(self.matches.len().saturating_sub(ROWS));
+        self.select(selected);
+    }
+
+    fn collect_groups(&mut self) {
+        self.groups = [Group::Favorites, Group::All]
+            .into_iter()
+            .chain(
+                (0..CATEGORIES.len())
+                    .filter(|&c| self.apps.iter().any(|app| app.category == c))
+                    .map(Group::Category),
+            )
+            .collect();
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        self.apps.iter().any(|app| app.id == id)
+    }
+
+    pub fn description_of(&self, id: &str) -> Option<&str> {
+        let app = self.apps.iter().find(|app| app.id == id)?;
+        Some(app.description.as_str()).filter(|text| !text.is_empty())
+    }
+
+    pub fn toggle(&mut self) {
+        self.open = !self.open;
+        if self.open {
+            self.set_apps(apps::list());
+            apps::refresh();
+            self.collect_groups();
+            self.query.clear();
+            self.hovered_power = None;
+            self.confirm = None;
+            self.show(Group::All);
+            self.opened = Instant::now();
+            self.highlight = TOP as f32;
+        }
+    }
+
+    fn show(&mut self, group: Group) {
+        self.group = group;
+        self.selected = 0;
+        self.first = 0;
+        self.wheel = 0.0;
+        self.filter();
+    }
+
+    fn filter(&mut self) {
+        let query = apps::fold(self.query.text());
+        self.matches = (0..self.apps.len())
+            .filter(|&i| {
+                let app = &self.apps[i];
+                if !query.is_empty() {
+                    return apps::rank(app, &query).is_some();
+                }
+                match self.group {
+                    Group::Favorites => self.favorites.contains(&app.id),
+                    Group::All => true,
+                    Group::Category(category) => app.category == category,
+                }
+            })
+            .collect();
+        let (apps, favorites) = (&self.apps, &self.favorites);
+        self.matches.sort_by_key(|&i| {
+            let rank = if query.is_empty() {
+                None
+            } else {
+                apps::rank(&apps[i], &query)
+            };
+            (rank, !favorites.contains(&apps[i].id))
+        });
+        self.dirty = true;
+    }
+
+    fn select(&mut self, index: usize) {
+        self.selected = index.min(self.matches.len().saturating_sub(1));
+        self.first = self
+            .first
+            .min(self.selected)
+            .max((self.selected + 1).saturating_sub(ROWS));
+        self.dirty = true;
+    }
+
+    pub fn restyle(&mut self) {
+        self.pill = pill();
+        self.dirty = true;
+    }
+
+    pub fn advance(&mut self, step: f32) {
+        let row = self.selected.saturating_sub(self.first);
+        let target = (TOP + row as i32 * ROW) as f32;
+        self.highlight += (target - self.highlight) * step;
+    }
+
+    fn step_group(&mut self, step: isize) {
+        let current = self.groups.iter().position(|&g| g == self.group);
+        let next = current
+            .unwrap_or(0)
+            .saturating_add_signed(step)
+            .min(self.groups.len().saturating_sub(1));
+        if let Some(&group) = self.groups.get(next) {
+            self.query.clear();
+            self.show(group);
+        }
+    }
+
+    pub fn scroll(&mut self, pixels: f64) {
+        self.wheel += pixels;
+        let rows = (self.wheel / ROW as f64) as isize;
+        if rows == 0 {
+            return;
+        }
+        self.wheel -= rows as f64 * ROW as f64;
+        let last = self.matches.len().saturating_sub(ROWS);
+        let first = self.first.saturating_add_signed(rows).min(last);
+        if first != self.first {
+            self.first = first;
+            self.dirty = true;
+        }
+    }
+
+    pub fn key(&mut self, key: Keysym, ctrl: bool, shift: bool) -> (Option<usize>, Edit) {
+        self.dirty = true;
+        let typed = !self.query.is_empty();
+        let mut edit = Edit::Ignored;
+        match key {
+            Keysym::Escape => self.open = false,
+            Keysym::Return | Keysym::KP_Enter => {
+                return (self.matches.get(self.selected).copied(), edit);
+            }
+            Keysym::Up => self.select(self.selected.saturating_sub(1)),
+            Keysym::Down => self.select(self.selected + 1),
+            Keysym::Left if !typed => self.step_group(-1),
+            Keysym::Right if !typed => self.step_group(1),
+            key => {
+                let before = self.query.text().len();
+                edit = self.query.key(key, ctrl, shift, false);
+                if matches!(edit, Edit::Changed | Edit::Cut(_)) {
+                    let grew = self.query.text().len() > before;
+                    self.show(if grew { Group::All } else { self.group });
+                }
+            }
+        }
+        (None, edit)
+    }
+
+    pub fn paste(&mut self, value: &str) {
+        self.query.insert(value);
+        self.show(Group::All);
+        self.dirty = true;
+    }
+
+    pub fn click_search(&mut self, font: Option<&Font>, x: i32, y: i32) -> bool {
+        let inside =
+            (PADDING..WIDTH - PADDING).contains(&x) && (PADDING..PADDING + SEARCH).contains(&y);
+        if inside {
+            let style = Style {
+                search: true,
+                focused: true,
+                secret: false,
+            };
+            self.query
+                .click(font, x - PADDING, WIDTH - PADDING * 2, style);
+            self.dirty = true;
+        }
+        inside
+    }
+
+    fn row_at(x: i32, y: i32) -> Option<(bool, usize)> {
+        let offset = y - TOP;
+        if offset < 0 || offset >= ROW * ROWS as i32 || !(PADDING..WIDTH - PADDING).contains(&x) {
+            return None;
+        }
+        Some((x < LIST, (offset / ROW) as usize))
+    }
+
+    pub fn hover(&mut self, x: i32, y: i32) {
+        let power = power_at(x, y);
+        if power != self.hovered_power {
+            self.hovered_power = power;
+            if self.confirm != power {
+                self.confirm = None;
+            }
+            self.dirty = true;
+        }
+        let mut group = None;
+        match Self::row_at(x, y) {
+            Some((true, row)) => group = Some(row).filter(|&row| row < self.groups.len()),
+            Some((false, row)) => {
+                let index = self.first + row;
+                if index < self.matches.len() && index != self.selected {
+                    self.selected = index;
+                }
+            }
+            None => {}
+        }
+        if group != self.hovered_group {
+            self.hovered_group = group;
+            self.dirty = true;
+        }
+    }
+
+    pub fn cursor(&self, x: i32, y: i32) -> CursorIcon {
+        if (PADDING..WIDTH - PADDING).contains(&x) && (PADDING..PADDING + SEARCH).contains(&y) {
+            return CursorIcon::Text;
+        }
+        let row = match Self::row_at(x, y) {
+            Some((true, row)) => row < self.groups.len(),
+            Some((false, row)) => self.first + row < self.matches.len(),
+            None => false,
+        };
+        clickable(row || power_at(x, y).is_some())
+    }
+
+    pub fn click(&mut self, x: i32, y: i32, secondary: bool) -> Option<Choice> {
+        if let Some(index) = power_at(x, y) {
+            if self.confirm != Some(index) {
+                self.confirm = Some(index);
+                self.dirty = true;
+                return None;
+            }
+            self.confirm = None;
+            self.open = false;
+            return Some(Choice::Power(POWER[index].2));
+        }
+        let (side, row) = Self::row_at(x, y)?;
+        if side {
+            let group = *self.groups.get(row)?;
+            self.query.clear();
+            self.show(group);
+            return None;
+        }
+        let app = *self.matches.get(self.first + row)?;
+        Some(if secondary {
+            Choice::Options(app)
+        } else {
+            Choice::Launch(app)
+        })
+    }
+
+    pub fn shortcut_index(&self, mods: u32, sym: u32) -> Option<usize> {
+        let id = apps::shortcuts(&self.apps, &|key| crate::services::settings::text(key))
+            .into_iter()
+            .find(|entry| (entry.2, entry.3) == (mods, sym))?
+            .0;
+        self.apps.iter().position(|app| app.id == id)
+    }
+
+    pub fn app(&self, index: usize) -> (&str, bool) {
+        let app = &self.apps[index];
+        (&app.exec, app.terminal)
+    }
+
+    pub fn id(&self, index: usize) -> &str {
+        &self.apps[index].id
+    }
+
+    pub fn id_for(&self, app_id: &str) -> Option<String> {
+        self.find(app_id).map(|index| self.apps[index].id.clone())
+    }
+
+    pub fn find(&self, app_id: &str) -> Option<usize> {
+        if app_id.is_empty() {
+            return None;
+        }
+        if let Some(&index) = self.found.borrow().get(app_id) {
+            return index;
+        }
+        let index = self.search(app_id);
+        self.found.borrow_mut().insert(app_id.to_string(), index);
+        index
+    }
+
+    fn search(&self, app_id: &str) -> Option<usize> {
+        let file = format!("{app_id}.desktop").to_lowercase();
+        let suffix = format!(".{file}");
+        let id = |app: &App| app.id.to_lowercase();
+        self.apps
+            .iter()
+            .position(|app| id(app) == file)
+            .or_else(|| {
+                self.apps
+                    .iter()
+                    .position(|app| app.wm_class.eq_ignore_ascii_case(app_id))
+            })
+            .or_else(|| self.apps.iter().position(|app| id(app).ends_with(&suffix)))
+    }
+
+    pub fn icon_for(&self, app_id: &str) -> String {
+        // The Settings window belongs to no installed application.
+        if app_id == crate::core::appwindow::APP_ID {
+            return "preferences-system".to_string();
+        }
+        self.find(app_id)
+            .map_or_else(|| app_id.to_string(), |index| self.apps[index].icon.clone())
+    }
+
+    pub fn initial_for(&self, app_id: &str) -> String {
+        let name = self
+            .find(app_id)
+            .map_or(app_id, |index| &self.apps[index].name);
+        name.chars().take(1).flat_map(char::to_uppercase).collect()
+    }
+
+    pub fn favorite_state(&self, app_id: &str) -> Option<bool> {
+        self.find(app_id)
+            .map(|index| self.favorites.contains(&self.apps[index].id))
+    }
+
+    pub fn toggle_favorite(&mut self, app_id: &str) {
+        let Some(id) = self.id_for(app_id) else {
+            return;
+        };
+        if !self.favorites.remove(&id) {
+            self.favorites.insert(id);
+        }
+        if let Err(error) = apps::save_favorites(&self.favorites) {
+            eprintln!("failed to save favorites: {error}");
+        }
+        let first = self.first;
+        self.filter();
+        self.first = first.min(self.matches.len().saturating_sub(ROWS));
+        self.select(self.selected);
+        self.dirty = true;
+    }
+
+    pub fn refresh(&mut self, art: &mut Art) {
+        if !std::mem::take(&mut self.dirty) {
+            return;
+        }
+        let mut canvas = Canvas::new(WIDTH, HEIGHT);
+        let right = WIDTH - PADDING - BAR;
+        let field = (PADDING, PADDING, WIDTH - PADDING * 2, SEARCH);
+        let style = Style {
+            search: true,
+            focused: true,
+            secret: false,
+        };
+        let font = art.font.as_ref();
+        self.query
+            .paint(&mut canvas, font, field, "Search applications", style);
+
+        for (row, &group) in self.groups.iter().enumerate().take(ROWS) {
+            let y = TOP + row as i32 * ROW;
+            let area = (PADDING, y + 1, SIDE, ROW - 2);
+            let current = group == self.group;
+            if current {
+                canvas.selected(area, 8);
+            } else if self.hovered_group == Some(row) {
+                canvas.rounded(area, 8, soft());
+            }
+            let color = if current { text() } else { dim() };
+            canvas.glyph(group.icon(), (PADDING + 11, y + 9), 18, color);
+            if let Some(font) = font {
+                let at = (PADDING + 40, y + 23);
+                canvas.text(font, group.name(), at, PADDING + SIDE - 4, text());
+            }
+        }
+
+        if self.matches.is_empty()
+            && let Some(font) = font
+        {
+            let message = if self.query.is_empty() && self.group == Group::Favorites {
+                "Right-click an app to favorite"
+            } else {
+                "Nothing found"
+            };
+            canvas.text(font, message, (LIST + 11, TOP + 23), right, dim());
+        }
+        for (row, &index) in self.matches.iter().skip(self.first).take(ROWS).enumerate() {
+            let y = TOP + row as i32 * ROW;
+            let app = &self.apps[index];
+            let at = (LIST + 11, y + 6);
+            if let Some(pixmap) = art.icons.get(&app.icon, 24) {
+                canvas.pixmap(pixmap, at);
+            } else {
+                canvas.rounded((at.0, at.1, 24, 24), 7, key());
+                let initial: String = app.name.chars().take(1).collect();
+                if let Some(font) = font {
+                    let font = font.strong();
+                    let spare = 24 - theme::raw_width(Some(&font), &initial);
+                    let at = (at.0 + spare / 2, at.1 + 17);
+                    canvas.raw(&font, &initial, at, LIST + 40, text());
+                }
+            }
+            let favorite = self.favorites.contains(&app.id);
+            let end = right - if favorite { 34 } else { 10 };
+            if let Some(font) = font {
+                canvas.text(font, &app.name, (LIST + 46, y + 23), end, text());
+            }
+            if favorite {
+                canvas.glyph("star", (right - 26, y + 10), 16, dim());
+            }
+        }
+
+        if self.matches.len() > ROWS {
+            let track = ROW * ROWS as i32;
+            let thumb = (track * ROWS as i32 / self.matches.len() as i32).max(24);
+            let y = TOP + (track - thumb) * self.first as i32 / (self.matches.len() - ROWS) as i32;
+            canvas.rounded((WIDTH - PADDING - 4, y, 4, thumb), 2, theme::faint());
+        }
+
+        canvas.divider(PADDING, BASE, WIDTH - PADDING * 2);
+        for (index, (_, icon, action)) in POWER.into_iter().enumerate() {
+            let area = (power_x(index), FOOTER, BUTTON, BUTTON);
+            let mut color = dim();
+            if self.confirm == Some(index) {
+                canvas.rounded(area, 8, theme::alarm());
+                color = theme::ink_on(theme::alarm());
+            } else if self.hovered_power == Some(index) {
+                canvas.rounded(area, 8, soft());
+                color = if last_resort(action) {
+                    theme::alarm()
+                } else {
+                    text()
+                };
+            }
+            canvas.glyph(icon, (area.0 + 7, area.1 + 7), 18, color);
+        }
+        let user = std::env::var("USER").unwrap_or_default();
+        let disc = (PADDING + 6, FOOTER + (BUTTON - FACE) / 2, FACE, FACE);
+        canvas.rounded(disc, FACE / 2, theme::FACE);
+        if let Some(font) = font {
+            let strong = font.strong();
+            let initial: String = user.chars().take(1).flat_map(char::to_uppercase).collect();
+            let spare = FACE - theme::raw_width(Some(&strong), &initial);
+            let at = (disc.0 + spare / 2, disc.1 + 19);
+            canvas.raw(&strong, &initial, at, disc.0 + FACE, theme::WHITE);
+            let (at, end) = ((disc.0 + FACE + 10, FOOTER + 21), power_x(0) - 6);
+            match (self.confirm, self.hovered_power) {
+                (Some(index), _) => {
+                    let name = i18n::tr(POWER[index].0).to_lowercase();
+                    let label = i18n::fill("Click again: {}", &[&name]);
+                    canvas.raw(&strong, &label, at, end, theme::alarm());
+                }
+                (None, Some(index)) => canvas.text(font, POWER[index].0, at, end, text()),
+                _ => canvas.raw(&strong, &user, at, end, text()),
+            }
+        }
+
+        self.buffer = Some(canvas.into_buffer());
+    }
+
+    fn progress(&self) -> f32 {
+        render::ease(self.opened.elapsed().as_secs_f32() / 0.18)
+    }
+
+    pub fn layers(
+        &self,
+        location: Point<i32, Logical>,
+        alpha: f32,
+    ) -> Vec<(Sprite, Point<i32, Logical>, f32)> {
+        let mut layers = Vec::new();
+        if let Some(buffer) = &self.buffer {
+            layers.push((buffer.clone(), location, alpha));
+        }
+        let visible = self.selected >= self.first && self.selected < self.first + ROWS;
+        if visible && !self.matches.is_empty() {
+            let offset = Point::from((LIST, self.highlight.round() as i32));
+            layers.push((self.pill.clone(), location + offset, alpha));
+        }
+        layers
+    }
+}
+
+fn pill() -> Sprite {
+    let width = WIDTH - LIST - PADDING - BAR;
+    let mut canvas = Canvas::new(width, ROW);
+    canvas.rounded((0, 0, width, ROW), 8, soft());
+    canvas.into_buffer()
+}
+
+impl Lume {
+    pub fn menu_frame(&self) -> Option<(Rectangle<i32, Logical>, f32)> {
+        let mut area = self.menu_area()?;
+        let progress = self.shell.menu.progress();
+        area.loc.y += ((1.0 - progress) * 14.0).round() as i32;
+        Some((area, progress))
+    }
+
+    pub fn menu_area(&self) -> Option<Rectangle<i32, Logical>> {
+        if !self.shell.menu.open {
+            return None;
+        }
+        let from = self.shell.panels.menu_from;
+        let anchor = self
+            .anchor_of("menu", from)
+            .or_else(|| self.anchor_of("menu", None));
+        let size = Size::from((WIDTH, HEIGHT));
+        let (panel, center) = anchor.map_or((from, None), |(id, at)| (Some(id), Some(at)));
+        let center = panel
+            .and_then(|id| self.panel_frame(id))
+            .map(|(_, area)| area.loc + Point::from((area.size.w / 2, area.size.h / 2)))
+            .or(center);
+        Some(Rectangle::new(self.beside(panel, center, size), size))
+    }
+
+    pub fn over_menu(&self, position: Point<f64, Logical>) -> bool {
+        self.menu_area()
+            .is_some_and(|area| area.to_f64().contains(position))
+    }
+
+    pub fn menu_cursor(&self, position: Point<f64, Logical>) -> Option<CursorIcon> {
+        let area = self.menu_area()?;
+        if !area.to_f64().contains(position) {
+            return None;
+        }
+        let local = position.to_i32_floor::<i32>() - area.loc;
+        Some(self.shell.menu.cursor(local.x, local.y))
+    }
+
+    pub fn launch(&mut self, index: usize) {
+        if self.shell.menu.id(index) == SETTINGS_APP {
+            self.shell.menu.open = false;
+            self.open_settings();
+            return;
+        }
+        if self.shell.menu.id(index) == SCREENSHOT_APP {
+            self.request_screenshot();
+            return;
+        }
+        let (exec, terminal) = self.shell.menu.app(index);
+        let mut command = if terminal {
+            let mut command = self.client_command(&self.terminal());
+            command.args(["-e", "sh", "-c", exec]);
+            command
+        } else {
+            let mut command = self.client_command("sh");
+            command.args(["-c", exec]);
+            command
+        };
+        match command.detach() {
+            Ok(_) => self.expect_window(),
+            Err(error) => eprintln!("failed to open the application: {error}"),
+        }
+        self.shell.menu.open = false;
+    }
+
+    pub fn launch_app(&mut self, app_id: &str) {
+        if let Some(index) = self.shell.menu.find(app_id) {
+            self.launch(index);
+        }
+    }
+}

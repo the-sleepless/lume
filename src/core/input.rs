@@ -1,0 +1,805 @@
+use std::time::Instant;
+
+use crate::core::wake::wake;
+use smithay::{
+    backend::input::{
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+        KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
+    },
+    backend::session::Session,
+    desktop::Window,
+    input::{
+        keyboard::{FilterResult, Keysym},
+        pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent},
+    },
+    utils::{Logical, Point, SERIAL_COUNTER, Serial},
+};
+
+use crate::{
+    core::xwayland::surface_of,
+    services::audio::{self, Action, Target as Sound},
+    services::settings,
+    services::shortcuts::{self, Command},
+    services::{media, system},
+    shell::decor::{Button, Hit},
+    shell::flyout::Kind,
+    shell::{context::Target, menu::Choice},
+    state::Lume,
+};
+
+enum Shortcut {
+    Trash,
+    Run(Command),
+    Launch(usize),
+    Key(Keysym, Keysym, u32),
+    Switch(i32),
+    Hardware(Hardware),
+    Quit,
+}
+
+const BTN_RIGHT: u32 = 0x111;
+
+impl Lume {
+    fn shortcut(&self, mods: u32, sym: u32) -> Option<Shortcut> {
+        if let Some(command) = shortcuts::find(mods, sym) {
+            return Some(Shortcut::Run(command));
+        }
+        if !shortcuts::usable(mods, sym) {
+            return None;
+        }
+        self.shell
+            .menu
+            .shortcut_index(mods, sym)
+            .map(Shortcut::Launch)
+    }
+}
+
+/// What the dedicated keys of a keyboard do, even while locked.
+#[derive(Clone)]
+enum Hardware {
+    Sound(Action),
+    Player(media::Control),
+    Brightness { up: bool },
+}
+
+fn media_key(key: Keysym) -> Option<Hardware> {
+    use Hardware::{Brightness, Player, Sound as Audio};
+    Some(match key {
+        Keysym::XF86_AudioRaiseVolume => Audio(Action::Step(Sound::Speaker, 5)),
+        Keysym::XF86_AudioLowerVolume => Audio(Action::Step(Sound::Speaker, -5)),
+        Keysym::XF86_AudioMute => Audio(Action::ToggleMute(Sound::Speaker)),
+        Keysym::XF86_AudioMicMute => Audio(Action::ToggleMute(Sound::Microphone)),
+        Keysym::XF86_AudioPlay | Keysym::XF86_AudioPause => Player(media::Control::PlayPause),
+        Keysym::XF86_AudioNext => Player(media::Control::Next),
+        Keysym::XF86_AudioPrev => Player(media::Control::Previous),
+        Keysym::XF86_MonBrightnessUp => Brightness { up: true },
+        Keysym::XF86_MonBrightnessDown => Brightness { up: false },
+        _ => return None,
+    })
+}
+
+impl Lume {
+    fn title_action(&mut self, window: &Window) {
+        match settings::TITLE_DOUBLE.get() {
+            0 => self.toggle_maximize(window),
+            1 => {
+                if let Some(surface) = surface_of(window) {
+                    self.minimize(&surface);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        if !matches!(
+            event,
+            InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
+        ) {
+            self.last_input = Instant::now();
+            self.globals.input.idle.notify_activity(&self.seat);
+            wake();
+        }
+        if self.shell.lock.is_some() && !matches!(event, InputEvent::Keyboard { .. }) {
+            self.lock_pointer::<I>(event);
+            return;
+        }
+        if self.shell.screenshot.open()
+            && !matches!(
+                event,
+                InputEvent::Keyboard { .. }
+                    | InputEvent::DeviceAdded { .. }
+                    | InputEvent::DeviceRemoved { .. }
+            )
+        {
+            self.screenshot_pointer::<I>(event);
+            return;
+        }
+        match event {
+            InputEvent::Keyboard { event } => self.on_key::<I>(event),
+            InputEvent::PointerMotion { event } => {
+                self.absolute_pointer = false;
+                self.pointer_moved::<I>(event);
+            }
+            InputEvent::PointerMotionAbsolute { event } => {
+                self.absolute_pointer = true;
+                let Some(geometry) = self
+                    .space
+                    .outputs()
+                    .next()
+                    .and_then(|output| self.space.output_geometry(output))
+                else {
+                    return;
+                };
+                let location = event.position_transformed(geometry.size) + geometry.loc.to_f64();
+                if !self.pointer_locked() {
+                    self.on_motion(location, event.time_msec());
+                    self.activate_constraint();
+                }
+            }
+            InputEvent::PointerButton { event } => {
+                self.super_armed = false;
+                let Some(pointer) = self.seat.get_pointer() else {
+                    return;
+                };
+                let serial = SERIAL_COUNTER.next_serial();
+                let button = ButtonEvent {
+                    button: event.button_code(),
+                    state: event.state(),
+                    serial,
+                    time: event.time_msec(),
+                };
+                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
+                    self.on_press(pointer.current_location(), &button, serial);
+                } else {
+                    if event.state() == ButtonState::Released && self.shell.confirm.is_none() {
+                        self.end_drag();
+                        self.end_context_drag();
+                        self.release_panel(pointer.current_location());
+                        self.edit_release(pointer.current_location());
+                        self.release_widget();
+                        self.end_band();
+                        self.release_desktop_icons();
+                        self.release_menu_app(pointer.current_location());
+                        self.receive_drop(pointer.current_location());
+                        self.overview_release(pointer.current_location());
+                    }
+                    pointer.button(self, &button);
+                    pointer.frame(self);
+                }
+            }
+            InputEvent::PointerAxis { event } => {
+                let Some(pointer) = self.seat.get_pointer() else {
+                    return;
+                };
+                if self.shell.overview.open {
+                    let amount = event
+                        .amount_v120(Axis::Vertical)
+                        .or_else(|| event.amount(Axis::Vertical))
+                        .unwrap_or(0.0);
+                    if amount != 0.0 {
+                        self.step_desktop(if amount > 0.0 { 1 } else { -1 });
+                    }
+                    return;
+                }
+                let turned = event
+                    .amount_v120(Axis::Vertical)
+                    .or_else(|| event.amount(Axis::Vertical))
+                    .unwrap_or(0.0);
+                if turned != 0.0 && self.scroll_edit(pointer.current_location(), turned) {
+                    return;
+                }
+                if self
+                    .spot_at(pointer.current_location())
+                    .is_some_and(|(_, cell)| cell.id == "volume")
+                {
+                    let amount = event
+                        .amount_v120(Axis::Vertical)
+                        .or_else(|| event.amount(Axis::Vertical))
+                        .unwrap_or(0.0);
+                    self.scroll_volume(amount);
+                    return;
+                }
+                if self.pointer_over_settings(pointer.current_location()) {
+                    let pixels = event
+                        .amount_v120(Axis::Vertical)
+                        .map(|steps| steps / 120.0 * 24.0)
+                        .or_else(|| event.amount(Axis::Vertical))
+                        .unwrap_or(0.0);
+                    self.scroll_prefs(pixels);
+                    return;
+                }
+                if self.over_menu(pointer.current_location()) {
+                    let pixels = event
+                        .amount_v120(Axis::Vertical)
+                        .map(|steps| steps / 120.0 * 64.0)
+                        .or_else(|| event.amount(Axis::Vertical))
+                        .unwrap_or(0.0);
+                    self.shell.menu.scroll(pixels);
+                    return;
+                }
+                let mut frame = AxisFrame::new(event.time_msec()).source(event.source());
+                for axis in [Axis::Horizontal, Axis::Vertical] {
+                    let sign = if settings::SCROLL.get() == 1 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    let discrete = event.amount_v120(axis).map(|value| value * sign);
+                    let amount = event
+                        .amount(axis)
+                        .map(|value| value * sign)
+                        .unwrap_or_else(|| discrete.unwrap_or(0.0) * 15.0 / 120.0);
+                    if event.source() == AxisSource::Finger && event.amount(axis) == Some(0.0) {
+                        frame = frame.stop(axis);
+                    }
+                    if amount != 0.0 {
+                        frame = frame.value(axis, amount);
+                        if let Some(discrete) = discrete {
+                            frame = frame.v120(axis, discrete as i32);
+                        }
+                    }
+                }
+                pointer.axis(self, frame);
+                pointer.frame(self);
+            }
+            _ => {}
+        }
+    }
+
+    fn lock_pointer<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        let location = match event {
+            InputEvent::PointerMotion { event } => {
+                let previous = pointer.current_location();
+                self.clamp_pointer(previous, previous + event.delta())
+            }
+            InputEvent::PointerMotionAbsolute { event } => match self.screen() {
+                Some(screen) => event.position_transformed(screen.size) + screen.loc.to_f64(),
+                None => return,
+            },
+            InputEvent::PointerButton { event } => {
+                let position = pointer.current_location();
+                if event.state() == ButtonState::Pressed && !self.click_paste(position) {
+                    self.click_lock(position, event.button_code() == BTN_RIGHT);
+                }
+                return;
+            }
+            _ => return,
+        };
+        pointer.motion(
+            self,
+            None,
+            &MotionEvent {
+                location,
+                serial: SERIAL_COUNTER.next_serial(),
+                time: 0,
+            },
+        );
+        pointer.frame(self);
+    }
+
+    pub fn clamp_pointer(
+        &self,
+        previous: Point<f64, Logical>,
+        wanted: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        let areas: Vec<_> = self
+            .space
+            .outputs()
+            .filter_map(|output| self.space.output_geometry(output))
+            .map(|area| area.to_f64())
+            .collect();
+        if areas.iter().any(|area| area.contains(wanted)) {
+            return wanted;
+        }
+        let Some(area) = areas
+            .iter()
+            .find(|area| area.contains(previous))
+            .or(areas.first())
+        else {
+            return wanted;
+        };
+        (
+            wanted.x.clamp(area.loc.x, area.loc.x + area.size.w - 1.0),
+            wanted.y.clamp(area.loc.y, area.loc.y + area.size.h - 1.0),
+        )
+            .into()
+    }
+
+    fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
+        let Some(keyboard) = self.seat.get_keyboard() else {
+            return;
+        };
+        let pressed = event.state() == KeyState::Pressed;
+        let locked = self.shell.lock.is_some();
+        let recording = self.settings_focused()
+            && self
+                .shell
+                .settings
+                .as_ref()
+                .is_some_and(|window| window.prefs.recording_shortcut());
+        let settings_keys = self.settings_focused();
+        let confirming = self.shell.confirm.is_some();
+        let captured = locked
+            || self.shell.confirm.is_some()
+            || self.shell.screenshot.open()
+            || self.settings_focused()
+            || self.shell.menu.open
+            || self.shell.context.is_some()
+            || self.shell.flyout.is_some()
+            || self.shell.edit.is_some()
+            || self.shell.widgets.focus.is_some()
+            || self.shell.overview.open
+            || self.shell.switcher.is_some();
+        let switching = self.shell.switcher.as_ref().map(|switcher| switcher.hold);
+        let mut released = false;
+        let trashable = keyboard.current_focus().is_none() && self.shell.desktop.has_selection();
+        let shortcut = keyboard.input(
+            self,
+            event.key_code(),
+            event.state(),
+            SERIAL_COUNTER.next_serial(),
+            event.time_msec(),
+            |state, modifiers, key| {
+                let sym = key.modified_sym().raw();
+                if pressed && state.session.is_some() {
+                    if (Keysym::XF86_Switch_VT_1.raw()..=Keysym::XF86_Switch_VT_12.raw())
+                        .contains(&sym)
+                    {
+                        let vt = sym - Keysym::XF86_Switch_VT_1.raw() + 1;
+                        return FilterResult::Intercept(Shortcut::Switch(vt as i32));
+                    }
+                    if !locked
+                        && modifiers.ctrl
+                        && modifiers.alt
+                        && matches!(
+                            key.modified_sym(),
+                            Keysym::BackSpace | Keysym::Terminate_Server
+                        )
+                    {
+                        return FilterResult::Intercept(Shortcut::Quit);
+                    }
+                }
+                if let Some(action) = media_key(key.modified_sym()) {
+                    return if pressed {
+                        FilterResult::Intercept(Shortcut::Hardware(action))
+                    } else {
+                        FilterResult::Forward
+                    };
+                }
+                let raw = key
+                    .raw_syms()
+                    .first()
+                    .copied()
+                    .unwrap_or(key.modified_sym());
+                let mods = shortcuts::mask(modifiers);
+                if matches!(raw, Keysym::Super_L | Keysym::Super_R) {
+                    if pressed {
+                        state.super_armed = mods & !shortcuts::SUPER == 0;
+                    } else {
+                        state.super_tapped = std::mem::take(&mut state.super_armed);
+                    }
+                } else if pressed {
+                    state.super_armed = false;
+                }
+                if let Some(hold) = switching {
+                    released = mods & hold == 0;
+                }
+                if !locked
+                    && !confirming
+                    && pressed
+                    && captured
+                    && !recording
+                    && switching.is_none()
+                    && (mods & shortcuts::SUPER != 0
+                        || raw == Keysym::Print
+                        || settings_keys && mods & 3 != 0)
+                    && let Some(shortcut) = state.shortcut(mods, raw.raw())
+                {
+                    return FilterResult::Intercept(shortcut);
+                }
+                if locked || (pressed && captured) {
+                    return FilterResult::Intercept(Shortcut::Key(key.modified_sym(), raw, mods));
+                }
+                if !pressed {
+                    return FilterResult::Forward;
+                }
+                if trashable && mods == 0 && raw == Keysym::Delete {
+                    return FilterResult::Intercept(Shortcut::Trash);
+                }
+                match state.shortcut(mods, raw.raw()) {
+                    Some(shortcut) => FilterResult::Intercept(shortcut),
+                    None => FilterResult::Forward,
+                }
+            },
+        );
+        if std::mem::take(&mut self.super_tapped) && !locked && !confirming && !recording {
+            self.run_command(Command::Menu);
+        }
+        match shortcut {
+            Some(Shortcut::Hardware(Hardware::Sound(action))) => audio::set(action),
+            Some(Shortcut::Hardware(Hardware::Player(action))) => media::control(action),
+            Some(Shortcut::Hardware(Hardware::Brightness { up })) => system::step_brightness(up),
+            Some(Shortcut::Trash) => self.trash_selected(),
+            Some(Shortcut::Key(key, ..)) if locked => {
+                if pressed {
+                    self.key_lock(key);
+                }
+            }
+            Some(Shortcut::Key(key, ..)) if self.shell.screenshot.open() => {
+                if pressed {
+                    self.screenshot_key(key);
+                }
+            }
+            Some(Shortcut::Run(command)) => self.run_command(command),
+            Some(Shortcut::Launch(index)) => self.launch(index),
+            Some(Shortcut::Key(key, _, mods)) if switching.is_some() => {
+                if pressed {
+                    match key {
+                        Keysym::Tab | Keysym::ISO_Left_Tab => {
+                            self.step_switcher(mods & shortcuts::SHIFT != 0);
+                        }
+                        Keysym::Left => self.step_switcher(true),
+                        Keysym::Right => self.step_switcher(false),
+                        Keysym::Return => self.finish_switch(),
+                        Keysym::Escape => self.shell.switcher = None,
+                        _ => {}
+                    }
+                }
+            }
+            Some(Shortcut::Key(key, ..)) if confirming => {
+                if pressed {
+                    match key {
+                        Keysym::Return | Keysym::KP_Enter => self.accept_by_key(),
+                        Keysym::Escape => self.revert_changes(),
+                        _ => {}
+                    }
+                }
+            }
+            Some(Shortcut::Key(key, raw, mods)) if self.shell.overview.open => {
+                if pressed {
+                    match key {
+                        Keysym::Escape => self.toggle_overview(),
+                        Keysym::Left => self.step_desktop(-1),
+                        Keysym::Right => self.step_desktop(1),
+                        _ => {
+                            if let Some(command) = shortcuts::find(mods, raw.raw()) {
+                                self.run_command(command);
+                            }
+                        }
+                    }
+                }
+            }
+            Some(Shortcut::Key(Keysym::Escape, ..)) if self.shell.paste.is_some() => {
+                self.shell.paste = None;
+            }
+            Some(Shortcut::Key(key, ..)) if self.shell.context.is_some() => {
+                if key == Keysym::Escape {
+                    self.shell.context = None;
+                }
+            }
+            Some(Shortcut::Key(key, ..)) if self.shell.edit.is_some() => self.key_edit(key),
+            Some(Shortcut::Key(key, raw, mods)) if settings_keys => {
+                self.key_prefs(key, raw, mods);
+            }
+            Some(Shortcut::Key(key, ..))
+                if self
+                    .shell
+                    .flyout
+                    .as_ref()
+                    .is_some_and(|flyout| flyout.kind == Kind::Launcher) =>
+            {
+                self.key_launcher(key);
+            }
+            Some(Shortcut::Key(key, ..)) if self.shell.flyout.is_some() => {
+                if key == Keysym::Escape {
+                    self.close_flyout();
+                }
+            }
+            Some(Shortcut::Key(key, ..)) if !self.shell.menu.open => self.key_note(key),
+            Some(Shortcut::Key(key, ..)) => {
+                let (ctrl, shift) = self.modifiers();
+                let (app, edit) = self.shell.menu.key(key, ctrl, shift);
+                self.after_edit(edit);
+                if let Some(app) = app {
+                    self.launch(app)
+                }
+            }
+            Some(Shortcut::Switch(vt)) => {
+                if let Some(session) = &mut self.session
+                    && let Err(error) = session.change_vt(vt)
+                {
+                    eprintln!("failed to switch terminal: {error}");
+                }
+            }
+            Some(Shortcut::Quit) => self.ask_to_leave(),
+            None => {}
+        }
+        if released {
+            self.finish_switch();
+        }
+    }
+
+    fn pointer_over_settings(&mut self, position: Point<f64, Logical>) -> bool {
+        !self.over_panel(position)
+            && !self.over_menu(position)
+            && matches!(self.hit(position), Some(Hit::Client(window, ..)) if self.owns_settings(&window))
+    }
+
+    pub fn overlay_at(&self, position: Point<f64, Logical>) -> bool {
+        self.over_panel(position)
+            || self
+                .popup_areas()
+                .iter()
+                .any(|area| area.to_f64().contains(position))
+            || self
+                .preview_area()
+                .is_some_and(|area| area.to_f64().contains(position))
+            || self.over_edit(position)
+            || self.over_menu(position)
+            || self
+                .flyout_area()
+                .is_some_and(|area| area.to_f64().contains(position))
+            || self
+                .context_area()
+                .is_some_and(|area| area.to_f64().contains(position))
+    }
+
+    pub fn on_motion(&mut self, location: Point<f64, Logical>, time: u32) {
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        if self.shell.overview.open {
+            self.overview_motion(location);
+            pointer.motion(
+                self,
+                None,
+                &MotionEvent {
+                    location,
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time,
+                },
+            );
+            pointer.frame(self);
+            return;
+        }
+        self.drag_context(location);
+        let row = self.context_row(location);
+        if let Some(context) = &mut self.shell.context {
+            context.hover = row;
+        }
+        if let Some(area) = self.menu_area()
+            && area.to_f64().contains(location)
+        {
+            let local = location.to_i32_floor::<i32>() - area.loc;
+            self.shell.menu.hover(local.x, local.y);
+        }
+        self.reveal_panels(location);
+        self.drag_panel(location);
+        self.edit_motion(location);
+        self.drag_widget(location);
+        self.drag_band(location);
+        self.drag_desktop_icons(location);
+        self.drag_menu_app(location);
+        self.shell.panels.hover = self.spot_at(location).map(|(spot, _)| spot);
+        self.hover_flyout(location);
+        self.hover_settings(location);
+        let overlay = self.overlay_at(location);
+        let hit = if overlay { None } else { self.hit(location) };
+        let under = match &hit {
+            Some(Hit::Client(_, surface, point)) => Some((surface.clone(), *point)),
+            _ => None,
+        };
+        pointer.motion(
+            self,
+            under,
+            &MotionEvent {
+                location,
+                serial: SERIAL_COUNTER.next_serial(),
+                time,
+            },
+        );
+        pointer.frame(self);
+
+        if pointer.is_grabbed() {
+            return;
+        }
+        if settings::FOCUS.get() == 1
+            && let Some(Hit::Client(window, ..)) = &hit
+            && self.focused_window().as_ref() != Some(window)
+        {
+            self.focus(Some(window.clone()));
+        }
+        self.shell.button_hover = match &hit {
+            Some(Hit::Button(window, button)) => {
+                surface_of(window).map(|surface| (surface, *button))
+            }
+            _ => None,
+        };
+        self.refresh_pointer();
+    }
+
+    fn on_press(&mut self, position: Point<f64, Logical>, event: &ButtonEvent, serial: Serial) {
+        let Some(pointer) = self.seat.get_pointer() else {
+            return;
+        };
+        let secondary = event.button == BTN_RIGHT;
+        if self.shell.overview.open {
+            self.overview_press(position);
+            return;
+        }
+        if self.click_paste(position) {
+            return;
+        }
+        if self.shell.context.is_none() && self.click_preview(position) {
+            return;
+        }
+        self.shell.panels.preview = None;
+        if self.click_indicator(position) {
+            return;
+        }
+        if self.shell.confirm.is_some() {
+            self.click_confirm(position);
+            return;
+        }
+        self.leave_note();
+        if !self.icon_selected_at(position) {
+            self.shell.desktop.deselect();
+        }
+
+        if let Some(area) = self.context_area() {
+            if area.to_f64().contains(position) {
+                self.click_context(position);
+                return;
+            }
+            self.shell.context = None;
+        }
+        if self.shell.edit.is_some() && self.edit_press(position, secondary) {
+            return;
+        }
+        if !secondary && self.click_popup(position) {
+            return;
+        }
+        if let Some(area) = self.flyout_area() {
+            if area.to_f64().contains(position) {
+                if secondary {
+                    if self.press_field(position) {
+                        self.offer_paste(position.to_i32_round());
+                    }
+                    return;
+                }
+                self.click_flyout(position);
+                return;
+            }
+            if !self.over_panel(position) {
+                self.close_flyout();
+            }
+        }
+        if self.over_panel(position) {
+            if secondary {
+                self.context_panel(position);
+            } else {
+                self.press_panel(position);
+            }
+            return;
+        }
+        if let Some(area) = self.menu_area() {
+            if area.to_f64().contains(position) {
+                let local = position.to_i32_floor::<i32>() - area.loc;
+                let font = self.shell.art.font.as_ref();
+                if self.shell.menu.click_search(font, local.x, local.y) {
+                    if secondary {
+                        self.offer_paste(position.to_i32_round());
+                    }
+                    return;
+                }
+                match self.shell.menu.click(local.x, local.y, secondary) {
+                    Some(Choice::Launch(app)) => {
+                        let id = self.shell.menu.id(app).to_string();
+                        self.press_menu_app(id, position);
+                    }
+                    Some(Choice::Power(action)) => self.run_power(action),
+                    Some(Choice::Options(app)) => {
+                        let id = self.shell.menu.id(app).to_string();
+                        self.open_context(Target::App(id), position.to_i32_round(), false);
+                    }
+                    None => {}
+                }
+                return;
+            }
+            if !self.over_panel(position) {
+                self.shell.menu.open = false;
+            }
+        }
+        match self.hit(position) {
+            Some(Hit::Button(window, button)) => {
+                self.focus(Some(window.clone()));
+                match button {
+                    Button::Minimize => {
+                        if let Some(surface) = surface_of(&window) {
+                            self.minimize(&surface);
+                        }
+                    }
+                    Button::Maximize => self.toggle_maximize(&window),
+                    Button::Close => self.begin_close(window),
+                }
+            }
+            Some(Hit::Title(window)) => {
+                self.focus(Some(window.clone()));
+                if secondary {
+                    self.open_context(Target::Window(window), position.to_i32_round(), false);
+                    return;
+                }
+                let Some(surface) = surface_of(&window) else {
+                    return;
+                };
+                if self.is_double_click(&surface, position) {
+                    self.title_action(&window);
+                    return;
+                }
+                pointer.button(self, event);
+                let start = GrabStartData {
+                    focus: None,
+                    button: event.button,
+                    location: position,
+                };
+                self.start_move(window, start, serial);
+                pointer.frame(self);
+            }
+            Some(Hit::Edge(window, edges)) => {
+                self.focus(Some(window.clone()));
+                pointer.button(self, event);
+                let start = GrabStartData {
+                    focus: None,
+                    button: event.button,
+                    location: position,
+                };
+                self.start_resize(window, edges, start, serial);
+                pointer.frame(self);
+            }
+            Some(Hit::Client(window, ..)) if self.owns_settings(&window) => {
+                self.focus(Some(window));
+                self.click_settings(position, secondary);
+            }
+            hit => {
+                let window = match hit {
+                    Some(Hit::Client(window, ..)) => Some(window),
+                    _ => None,
+                };
+                let desktop = window.is_none();
+                self.focus(window);
+                if desktop && let Some(index) = self.desktop_icon_at(position) {
+                    if secondary {
+                        self.select_for_menu(index);
+                        if let Some(path) = self.desktop_entry_path(index) {
+                            self.open_context(Target::File(path), position.to_i32_round(), false);
+                        }
+                    } else {
+                        self.press_desktop_icon(index, position);
+                    }
+                    return;
+                }
+                if desktop && let Some(id) = self.widget_at(position) {
+                    if secondary {
+                        self.open_context(Target::Widget(id), position.to_i32_round(), false);
+                    } else {
+                        self.press_widget(id, position);
+                    }
+                    return;
+                }
+                if desktop && secondary {
+                    self.open_context(Target::Desktop, position.to_i32_round(), false);
+                    return;
+                }
+                if desktop {
+                    self.start_band(position);
+                }
+                pointer.button(self, event);
+                pointer.frame(self);
+            }
+        }
+    }
+}

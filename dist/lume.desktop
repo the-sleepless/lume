@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Lume
+Comment=Zzzyra interface
+Exec=lume
+TryExec=lume
+Icon=lume
+Type=Application
+DesktopNames=Lume

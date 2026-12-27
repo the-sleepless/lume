@@ -1,0 +1,39 @@
+# Testing
+
+## Build and test
+
+```bash
+cargo fmt --check
+cargo build --locked
+cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+```
+
+CI (`.github/workflows/ci.yml`) runs these and `cargo audit` on Arch.
+
+## Running
+
+`cargo run` opens Lume in a window inside the current session. The direct session and screen sharing need a virtual machine or a spare computer.
+
+The package is built with the `dist` profile (LTO, one codegen unit, without debug information but with function names for crash reports): the binary is smaller, but a build takes about four times longer than `release`.
+
+## Screen sharing
+
+In a virtual machine, install `dist/lume.portal` and `dist/lume-portals.conf` under `/usr/share/xdg-desktop-portal` (the portal file goes in `portals/`) and request a stream with any portal client. Check: Enter does not approve; Esc and the 30 s timeout refuse; frames follow changes and none arrive while the screen is idle or locked; Stop, and changing the scale, end the session. Then share a covered window: only it is sent, it updates while minimized, the pointer is placed right after maximizing, and closing it ends the session. Share a part of the screen: only that part arrives, with the pointer in place. Send four notifications: three cards stay, and closing one leaves the others.
+
+## On a real computer
+
+Nothing here can be tested in a virtual machine. Install the package, log in from the login screen and check, on each machine:
+
+| Area | Check |
+|---|---|
+| Intel, AMD, NVIDIA graphics (one run each) | Session starts; a video plays; a game or `vkcube` runs; full screen and back; screenshot; crash log stays empty (`~/.local/state/lume/crash.log`) |
+| Night light | On, the screen turns warm and screenshots stay neutral; off, colours return; still right after suspend and after switching virtual terminals |
+| Color profile | Selected per monitor on a calibrated screen, with and without the night light |
+| Monitors | Plug and unplug while running; scale 150%; windows and panels on the second one |
+| Laptop lid and suspend | Closing the lid suspends; it comes back locked |
+| Brightness and media keys, battery | Keys change brightness and control a real player; battery status updates; warning at 15% and 5% |
+| Wi-Fi | List, connect with a password, turn off and on |
+| Bluetooth | Search, pair, connect, forget |
+| Sound | Output and input choice, volume keys, microphone mute, headphones plugged in |
+| Games and input | Mouse stays locked in a game (native and XWayland); an input method such as fcitx5 types |

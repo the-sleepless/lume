@@ -1,0 +1,57 @@
+pub mod appearance;
+pub mod apps;
+pub mod attempts;
+pub mod audio;
+pub mod autostart;
+pub mod cast_stream;
+pub mod color;
+pub mod desktop;
+pub mod face;
+pub mod launchers;
+pub mod logind;
+pub mod media;
+pub mod network;
+pub mod notify;
+pub mod panels;
+pub mod picker;
+pub mod process;
+pub mod rules;
+pub mod screencast;
+pub mod settings;
+pub mod shortcuts;
+pub mod signals;
+pub mod status;
+pub mod system;
+pub mod themes;
+pub mod tray;
+pub mod userdirs;
+pub mod users;
+pub mod widgets;
+
+use crate::services::{
+    apps::Installed, media::Media, notify::Notifications, screencast::Screencast, status::Monitor,
+    tray::Tray,
+};
+
+pub struct Services {
+    pub notifications: Notifications,
+    pub monitor: Monitor,
+    pub tray: Tray,
+    pub media: Media,
+    pub installed: Installed,
+    pub screencast: Screencast,
+}
+
+impl Services {
+    pub fn new() -> Self {
+        let notifications = Notifications::start();
+        Self {
+            monitor: Monitor::start(notifications.poster()),
+            notifications,
+            installed: Installed::new(),
+            screencast: Screencast::start(),
+            tray: Tray::start(),
+            media: Media::start(),
+        }
+    }
+}
