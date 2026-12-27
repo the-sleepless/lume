@@ -518,7 +518,7 @@ impl Lume {
             .shell
             .art
             .cached(key, (screen.w, screen.h), |canvas, _, _| {
-                let color = theme::pick([7, 22, 31, 117], [226, 237, 241, 102]);
+                let color = theme::pick([10, 11, 13, 117], [232, 233, 236, 102]);
                 canvas.rounded((0, 0, screen.w, screen.h), 0, color);
             });
         pieces.push(Piece::Layer((veil, Point::from((0, 0)), progress)));

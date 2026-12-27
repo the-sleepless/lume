@@ -424,7 +424,6 @@ impl Lume {
             let mut settled = spec.clone();
             if docked && settled.floating == 1 {
                 settled.floating = 0;
-                settled.length = 1;
             }
             let spec = &settled;
             let Some(screen) = self.output_area(&spec.monitor) else {
@@ -572,6 +571,8 @@ impl Lume {
                 id => extent(spec, id, desktop == Some(self.windows.current)),
             };
             let across = match id.as_str() {
+                // As a tile, the menu button lines up with the launchers beside it.
+                "menu" if is_tile(spec, &id) => cell_size(spec),
                 "menu" | "clock" | "network" | "battery" | "clipboard" | "notifications"
                 | "volume" | "power" | "tray" | "desktops" | SPACER => spec.thickness as i32 - 6,
                 _ => cell_size(spec),

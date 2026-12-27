@@ -23,6 +23,11 @@ pub struct Spec {
 }
 
 impl Spec {
+    /// Whether a clock shows the time and the date. Its `text` names the only one.
+    pub fn clock_parts(&self) -> (bool, bool) {
+        (self.text != "date", self.text != "time")
+    }
+
     fn encode(&self) -> String {
         format!(
             "kind={};x={};y={};text={}",

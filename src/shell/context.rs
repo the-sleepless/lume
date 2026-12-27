@@ -91,6 +91,8 @@ impl Item {
             Item::NewLauncher => 5,
             Item::EditPanels
             | Item::ConfigureTray
+            | Item::ClockTime
+            | Item::ClockDate
             | Item::LargerIcons
             | Item::SmallerIcons
             | Item::ShowIcons
@@ -119,7 +121,7 @@ impl Item {
             Item::Files => "folder",
             Item::LargerIcons => "zoom-in",
             Item::SmallerIcons => "zoom-out",
-            Item::ShowIcons => "eye",
+            Item::ShowIcons | Item::ClockTime | Item::ClockDate => "eye",
             Item::HideIcons => "eye-off",
             Item::NewWindow => "window-new",
             Item::Minimize => "minimize",
@@ -174,6 +176,8 @@ pub enum Item {
     RestoreLauncher,
     DeleteLauncher,
     RemoveWidget,
+    ClockTime,
+    ClockDate,
     Trash,
     Tray(i32),
     SoundSettings,
@@ -444,7 +448,7 @@ impl Lume {
                 items
             }
             Target::File(path) => self.file_items(path),
-            Target::Widget(_) => vec![(Item::RemoveWidget, "Remove widget")],
+            Target::Widget(id) => self.widget_items(*id),
             Target::Panel(_) => vec![
                 (Item::EditPanels, "Edit this panel"),
                 (Item::NewLauncher, "New launcher"),
@@ -657,11 +661,12 @@ impl Lume {
                     self.services.tray.send(Command::Click(key, id));
                 }
             }
-            Target::Widget(id) => {
-                if matches!(item, Item::RemoveWidget) {
-                    self.remove_widget(id);
-                }
-            }
+            Target::Widget(id) => match item {
+                Item::RemoveWidget => self.remove_widget(id),
+                Item::ClockTime => self.toggle_clock(id, true),
+                Item::ClockDate => self.toggle_clock(id, false),
+                _ => {}
+            },
             Target::Panel(_) | Target::Volume(..) => {}
             Target::Item(panel, index) => {
                 let app = self

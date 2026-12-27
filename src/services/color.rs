@@ -142,31 +142,9 @@ pub fn warm(tables: &mut [Vec<u16>; 3], kelvin: usize) {
     }
 }
 
-/// Turns premultiplied RGBA pixels gray: every icon the desktop draws is black
-/// and white. On the dark theme the dark ones are lifted off the background.
-pub fn grayscale(pixels: &mut [u8], lifted: bool) {
-    for pixel in pixels.as_chunks_mut::<4>().0 {
-        let [r, g, b, a] = [pixel[0], pixel[1], pixel[2], pixel[3]].map(u32::from);
-        let mut gray = (r * 2126 + g * 7152 + b * 722) / 10_000;
-        if lifted {
-            gray = (gray * 3 + a) / 4;
-        }
-        pixel[..3].fill(gray as u8);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn colours_become_gray_and_keep_their_transparency() {
-        let mut pixels = [255, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 0];
-        grayscale(&mut pixels, false);
-        assert_eq!(pixels, [54, 54, 54, 255, 0, 0, 0, 255, 0, 0, 0, 0]);
-        grayscale(&mut pixels, true);
-        assert_eq!(pixels[4..], [63, 63, 63, 255, 0, 0, 0, 0]);
-    }
 
     #[test]
     fn night_light_takes_blue_first_and_keeps_red() {

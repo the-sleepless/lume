@@ -5,13 +5,13 @@ Color=255,255,255
 Color=255,255,255
 
 [Foreground]
-Color=17,48,62
+Color=30,32,36
 
 [ForegroundIntense]
-Color=17,48,62
+Color=30,32,36
 
 [Color0]
-Color=17,48,62
+Color=30,32,36
 
 [Color1]
 Color=190,63,43
@@ -32,10 +32,10 @@ Color=122,75,148
 Color=27,122,112
 
 [Color7]
-Color=75,102,117
+Color=92,96,104
 
 [Color0Intense]
-Color=17,48,62
+Color=30,32,36
 
 [Color1Intense]
 Color=190,63,43
@@ -56,7 +56,7 @@ Color=122,75,148
 Color=27,122,112
 
 [Color7Intense]
-Color=75,102,117
+Color=92,96,104
 
 [General]
 Description=Lume Dawn

@@ -1,13 +1,13 @@
 pkgname=lume
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Zzzyra graphical interface"
 arch=(x86_64)
 url="https://github.com/the-sleepless/lume"
 license=(GPL-3.0-or-later)
 depends=(seatd libinput libxkbcommon mesa libdrm systemd-libs dbus xorg-xwayland
     noto-fonts noto-fonts-emoji ttf-overpass polkit-kde-agent papirus-icon-theme adwaita-icon-theme accountsservice breeze-icons breeze-cursors
-    konsole dolphin kdialog plasma-systemmonitor xdg-desktop-portal-kde libpulse sound-theme-freedesktop
+    konsole dolphin kdialog plasma-systemmonitor networkmanager-qt xdg-desktop-portal-kde libpulse sound-theme-freedesktop
     breeze plasma-integration xdg-desktop-portal xdg-desktop-portal-gtk xdg-user-dirs glib2 curl gsettings-desktop-schemas dconf
     pciutils usbutils libpipewire)
 makedepends=(rust clang pkgconf)

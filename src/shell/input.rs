@@ -307,8 +307,10 @@ impl Lume {
     pub fn paste_text(&mut self, value: &str) {
         if self.shell.lock.is_some() {
             self.paste_lock(value);
-        } else if self.settings_focused() {
+        } else if self.settings_focused() && !self.shell.menu.open && self.shell.flyout.is_none() {
             self.paste_prefs(value);
+        } else if self.flyout_editing() {
+            self.paste_flyout(value);
         } else if self
             .shell
             .flyout

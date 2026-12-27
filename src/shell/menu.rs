@@ -25,31 +25,125 @@ use crate::{
     state::Lume,
 };
 
-const WIDTH: i32 = 540;
 const SIDE: i32 = 168;
 const PADDING: i32 = 12;
 const LIST: i32 = PADDING * 2 + SIDE;
 const SEARCH: i32 = 38;
 const ROW: i32 = 36;
-const ROWS: usize = 10;
+/// Rows of the categories, and of the list in the smallest menu.
+const ROWS: usize = 8;
+const CELL: i32 = 72;
 const TOP: i32 = PADDING + SEARCH + 10;
-const BASE: i32 = TOP + ROW * ROWS as i32 + 10;
 const BUTTON: i32 = 32;
-const FOOTER: i32 = BASE + 11;
-const HEIGHT: i32 = FOOTER + BUTTON + PADDING;
 /// The scroll bar and the space before it.
 const BAR: i32 = 10;
 const FACE: i32 = 28;
 
-fn power_x(index: usize) -> i32 {
-    WIDTH - PADDING + 6 - (POWER.len() - index) as i32 * (BUTTON + 6)
+/// The size and view chosen in the settings.
+#[derive(Clone, Copy)]
+struct Shape {
+    width: i32,
+    /// Height of the applications, in rows of the list.
+    lines: usize,
+    grid: bool,
 }
 
-fn power_at(x: i32, y: i32) -> Option<usize> {
-    if !(FOOTER..FOOTER + BUTTON).contains(&y) {
-        return None;
+impl Shape {
+    fn current() -> Self {
+        let (width, lines) =
+            [(460, 8), (540, 10), (660, 13)][crate::services::settings::MENU_SIZE.get().min(2)];
+        Self {
+            width,
+            lines,
+            grid: crate::services::settings::MENU_VIEW.get() == 1,
+        }
     }
-    (0..POWER.len()).find(|&i| x >= power_x(i) && x < power_x(i) + BUTTON)
+
+    fn area(self) -> i32 {
+        ROW * self.lines as i32
+    }
+
+    fn room(self) -> i32 {
+        self.width - LIST - PADDING - BAR
+    }
+
+    fn columns(self) -> usize {
+        if self.grid {
+            (self.room() / 84).max(1) as usize
+        } else {
+            1
+        }
+    }
+
+    fn rows(self) -> usize {
+        if self.grid {
+            (self.area() / CELL) as usize
+        } else {
+            self.lines
+        }
+    }
+
+    fn cell(self) -> (i32, i32) {
+        if self.grid {
+            (self.room() / self.columns() as i32, CELL)
+        } else {
+            (self.room(), ROW)
+        }
+    }
+
+    /// Where the application shown in this slot goes.
+    fn slot(self, slot: usize) -> (i32, i32) {
+        let (width, height) = self.cell();
+        let columns = self.columns();
+        (
+            LIST + (slot % columns) as i32 * width,
+            TOP + (slot / columns) as i32 * height,
+        )
+    }
+
+    /// The first application shown once the list has `count` of them.
+    fn last_first(self, count: usize) -> usize {
+        count.div_ceil(self.columns()).saturating_sub(self.rows()) * self.columns()
+    }
+
+    fn base(self) -> i32 {
+        TOP + self.area() + 10
+    }
+
+    fn footer(self) -> i32 {
+        self.base() + 11
+    }
+
+    fn height(self) -> i32 {
+        self.footer() + BUTTON + PADDING
+    }
+
+    fn power_x(self, index: usize) -> i32 {
+        self.width - PADDING + 6 - (POWER.len() - index) as i32 * (BUTTON + 6)
+    }
+
+    fn power_at(self, x: i32, y: i32) -> Option<usize> {
+        if !(self.footer()..self.footer() + BUTTON).contains(&y) {
+            return None;
+        }
+        (0..POWER.len()).find(|&i| x >= self.power_x(i) && x < self.power_x(i) + BUTTON)
+    }
+
+    fn group_at(self, x: i32, y: i32) -> Option<usize> {
+        let inside = (PADDING..LIST).contains(&x) && (TOP..TOP + self.area()).contains(&y);
+        inside.then_some(((y - TOP) / ROW) as usize)
+    }
+
+    /// The slot of the applications under the pointer.
+    fn slot_at(self, x: i32, y: i32) -> Option<usize> {
+        let (width, height) = self.cell();
+        let (x, y) = (x - LIST, y - TOP);
+        if x < 0 || y < 0 || x >= width * self.columns() as i32 {
+            return None;
+        }
+        let (column, row) = ((x / width) as usize, (y / height) as usize);
+        (row < self.rows()).then(|| row * self.columns() + column)
+    }
 }
 
 pub enum Choice {
@@ -91,6 +185,7 @@ pub struct Menu {
     /// Panels ask for the same few windows many times a frame.
     found: RefCell<HashMap<String, Option<usize>>>,
     favorites: HashSet<String>,
+    seen: HashSet<String>,
     query: Input,
     groups: Vec<Group>,
     group: Group,
@@ -103,7 +198,7 @@ pub struct Menu {
     wheel: f64,
     dirty: bool,
     opened: Instant,
-    highlight: f32,
+    highlight: (f32, f32),
     pill: Sprite,
     pub open: bool,
     buffer: Option<Sprite>,
@@ -111,8 +206,17 @@ pub struct Menu {
 
 impl Menu {
     pub fn new() -> Self {
+        let installed = apps::list();
+        let seen = apps::load_seen().unwrap_or_else(|| {
+            let all = installed.iter().map(|app| app.id.clone()).collect();
+            if let Err(error) = apps::save_seen(&all) {
+                eprintln!("failed to save the known applications: {error}");
+            }
+            all
+        });
         Self {
-            apps: apps::list(),
+            apps: installed,
+            seen,
             found: Default::default(),
             favorites: apps::load_favorites(),
             query: Input::default(),
@@ -127,8 +231,8 @@ impl Menu {
             wheel: 0.0,
             dirty: false,
             opened: Instant::now(),
-            highlight: TOP as f32,
-            pill: pill(),
+            highlight: (LIST as f32, TOP as f32),
+            pill: pill(Shape::current()),
             open: false,
             buffer: None,
         }
@@ -150,7 +254,7 @@ impl Menu {
         self.collect_groups();
         let (selected, first) = (self.selected, self.first);
         self.filter();
-        self.first = first.min(self.matches.len().saturating_sub(ROWS));
+        self.first = first.min(Shape::current().last_first(self.matches.len()));
         self.select(selected);
     }
 
@@ -185,7 +289,8 @@ impl Menu {
             self.confirm = None;
             self.show(Group::All);
             self.opened = Instant::now();
-            self.highlight = TOP as f32;
+            self.pill = pill(Shape::current());
+            self.highlight = (LIST as f32, TOP as f32);
         }
     }
 
@@ -225,23 +330,26 @@ impl Menu {
     }
 
     fn select(&mut self, index: usize) {
+        let shape = Shape::current();
+        let columns = shape.columns();
         self.selected = index.min(self.matches.len().saturating_sub(1));
-        self.first = self
-            .first
-            .min(self.selected)
-            .max((self.selected + 1).saturating_sub(ROWS));
+        let row = self.selected / columns;
+        let top = (self.first / columns)
+            .min(row)
+            .max((row + 1).saturating_sub(shape.rows()));
+        self.first = top * columns;
         self.dirty = true;
     }
 
     pub fn restyle(&mut self) {
-        self.pill = pill();
+        self.pill = pill(Shape::current());
         self.dirty = true;
     }
 
     pub fn advance(&mut self, step: f32) {
-        let row = self.selected.saturating_sub(self.first);
-        let target = (TOP + row as i32 * ROW) as f32;
-        self.highlight += (target - self.highlight) * step;
+        let (x, y) = Shape::current().slot(self.selected.saturating_sub(self.first));
+        self.highlight.0 += (x as f32 - self.highlight.0) * step;
+        self.highlight.1 += (y as f32 - self.highlight.1) * step;
     }
 
     fn step_group(&mut self, step: isize) {
@@ -258,13 +366,17 @@ impl Menu {
 
     pub fn scroll(&mut self, pixels: f64) {
         self.wheel += pixels;
-        let rows = (self.wheel / ROW as f64) as isize;
+        let shape = Shape::current();
+        let height = shape.cell().1 as f64;
+        let rows = (self.wheel / height) as isize;
         if rows == 0 {
             return;
         }
-        self.wheel -= rows as f64 * ROW as f64;
-        let last = self.matches.len().saturating_sub(ROWS);
-        let first = self.first.saturating_add_signed(rows).min(last);
+        self.wheel -= rows as f64 * height;
+        let first = self
+            .first
+            .saturating_add_signed(rows * shape.columns() as isize)
+            .min(shape.last_first(self.matches.len()));
         if first != self.first {
             self.first = first;
             self.dirty = true;
@@ -280,8 +392,15 @@ impl Menu {
             Keysym::Return | Keysym::KP_Enter => {
                 return (self.matches.get(self.selected).copied(), edit);
             }
-            Keysym::Up => self.select(self.selected.saturating_sub(1)),
-            Keysym::Down => self.select(self.selected + 1),
+            Keysym::Up => {
+                let columns = Shape::current().columns();
+                self.select(self.selected.saturating_sub(columns));
+            }
+            Keysym::Down => self.select(self.selected + Shape::current().columns()),
+            Keysym::Left if Shape::current().grid => {
+                self.select(self.selected.saturating_sub(1));
+            }
+            Keysym::Right if Shape::current().grid => self.select(self.selected + 1),
             Keysym::Left if !typed => self.step_group(-1),
             Keysym::Right if !typed => self.step_group(1),
             key => {
@@ -303,8 +422,9 @@ impl Menu {
     }
 
     pub fn click_search(&mut self, font: Option<&Font>, x: i32, y: i32) -> bool {
+        let width = Shape::current().width;
         let inside =
-            (PADDING..WIDTH - PADDING).contains(&x) && (PADDING..PADDING + SEARCH).contains(&y);
+            (PADDING..width - PADDING).contains(&x) && (PADDING..PADDING + SEARCH).contains(&y);
         if inside {
             let style = Style {
                 search: true,
@@ -312,22 +432,15 @@ impl Menu {
                 secret: false,
             };
             self.query
-                .click(font, x - PADDING, WIDTH - PADDING * 2, style);
+                .click(font, x - PADDING, width - PADDING * 2, style);
             self.dirty = true;
         }
         inside
     }
 
-    fn row_at(x: i32, y: i32) -> Option<(bool, usize)> {
-        let offset = y - TOP;
-        if offset < 0 || offset >= ROW * ROWS as i32 || !(PADDING..WIDTH - PADDING).contains(&x) {
-            return None;
-        }
-        Some((x < LIST, (offset / ROW) as usize))
-    }
-
     pub fn hover(&mut self, x: i32, y: i32) {
-        let power = power_at(x, y);
+        let shape = Shape::current();
+        let power = shape.power_at(x, y);
         if power != self.hovered_power {
             self.hovered_power = power;
             if self.confirm != power {
@@ -335,16 +448,12 @@ impl Menu {
             }
             self.dirty = true;
         }
-        let mut group = None;
-        match Self::row_at(x, y) {
-            Some((true, row)) => group = Some(row).filter(|&row| row < self.groups.len()),
-            Some((false, row)) => {
-                let index = self.first + row;
-                if index < self.matches.len() && index != self.selected {
-                    self.selected = index;
-                }
+        let group = shape.group_at(x, y).filter(|&row| row < self.groups.len());
+        if let Some(slot) = shape.slot_at(x, y) {
+            let index = self.first + slot;
+            if index < self.matches.len() && index != self.selected {
+                self.selected = index;
             }
-            None => {}
         }
         if group != self.hovered_group {
             self.hovered_group = group;
@@ -353,19 +462,23 @@ impl Menu {
     }
 
     pub fn cursor(&self, x: i32, y: i32) -> CursorIcon {
-        if (PADDING..WIDTH - PADDING).contains(&x) && (PADDING..PADDING + SEARCH).contains(&y) {
+        let shape = Shape::current();
+        if (PADDING..shape.width - PADDING).contains(&x) && (PADDING..PADDING + SEARCH).contains(&y)
+        {
             return CursorIcon::Text;
         }
-        let row = match Self::row_at(x, y) {
-            Some((true, row)) => row < self.groups.len(),
-            Some((false, row)) => self.first + row < self.matches.len(),
-            None => false,
-        };
-        clickable(row || power_at(x, y).is_some())
+        let group = shape
+            .group_at(x, y)
+            .is_some_and(|row| row < self.groups.len());
+        let app = shape
+            .slot_at(x, y)
+            .is_some_and(|slot| self.first + slot < self.matches.len());
+        clickable(group || app || shape.power_at(x, y).is_some())
     }
 
     pub fn click(&mut self, x: i32, y: i32, secondary: bool) -> Option<Choice> {
-        if let Some(index) = power_at(x, y) {
+        let shape = Shape::current();
+        if let Some(index) = shape.power_at(x, y) {
             if self.confirm != Some(index) {
                 self.confirm = Some(index);
                 self.dirty = true;
@@ -375,14 +488,13 @@ impl Menu {
             self.open = false;
             return Some(Choice::Power(POWER[index].2));
         }
-        let (side, row) = Self::row_at(x, y)?;
-        if side {
+        if let Some(row) = shape.group_at(x, y) {
             let group = *self.groups.get(row)?;
             self.query.clear();
             self.show(group);
             return None;
         }
-        let app = *self.matches.get(self.first + row)?;
+        let app = *self.matches.get(self.first + shape.slot_at(x, y)?)?;
         Some(if secondary {
             Choice::Options(app)
         } else {
@@ -396,6 +508,15 @@ impl Menu {
             .find(|entry| (entry.2, entry.3) == (mods, sym))?
             .0;
         self.apps.iter().position(|app| app.id == id)
+    }
+
+    fn mark_seen(&mut self, index: usize) {
+        if self.seen.insert(self.apps[index].id.clone()) {
+            if let Err(error) = apps::save_seen(&self.seen) {
+                eprintln!("failed to save the known applications: {error}");
+            }
+            self.dirty = true;
+        }
     }
 
     pub fn app(&self, index: usize) -> (&str, bool) {
@@ -471,7 +592,7 @@ impl Menu {
         }
         let first = self.first;
         self.filter();
-        self.first = first.min(self.matches.len().saturating_sub(ROWS));
+        self.first = first.min(Shape::current().last_first(self.matches.len()));
         self.select(self.selected);
         self.dirty = true;
     }
@@ -480,9 +601,11 @@ impl Menu {
         if !std::mem::take(&mut self.dirty) {
             return;
         }
-        let mut canvas = Canvas::new(WIDTH, HEIGHT);
-        let right = WIDTH - PADDING - BAR;
-        let field = (PADDING, PADDING, WIDTH - PADDING * 2, SEARCH);
+        let shape = Shape::current();
+        let width = shape.width;
+        let mut canvas = Canvas::new(width, shape.height());
+        let right = width - PADDING - BAR;
+        let field = (PADDING, PADDING, width - PADDING * 2, SEARCH);
         let style = Style {
             search: true,
             focused: true,
@@ -519,42 +642,68 @@ impl Menu {
             };
             canvas.text(font, message, (LIST + 11, TOP + 23), right, dim());
         }
-        for (row, &index) in self.matches.iter().skip(self.first).take(ROWS).enumerate() {
-            let y = TOP + row as i32 * ROW;
+        canvas.upright(PADDING * 3 / 2 + SIDE, TOP, shape.area());
+        let shown = shape.columns() * shape.rows();
+        let highlight = crate::services::settings::MENU_NEW.get() == 1;
+        for (slot, &index) in self.matches.iter().skip(self.first).take(shown).enumerate() {
+            let (x, y) = shape.slot(slot);
+            let (cell, tall) = shape.cell();
             let app = &self.apps[index];
-            let at = (LIST + 11, y + 6);
-            if let Some(pixmap) = art.icons.get(&app.icon, 24) {
+            let (side, at) = if shape.grid {
+                (32_i32, (x + (cell - 32) / 2, y + 10))
+            } else {
+                (24, (x + 11, y + 6))
+            };
+            if let Some(pixmap) = art.icons.get(&app.icon, side as u32) {
                 canvas.pixmap(pixmap, at);
             } else {
-                canvas.rounded((at.0, at.1, 24, 24), 7, key());
+                canvas.rounded((at.0, at.1, side, side), 7, key());
                 let initial: String = app.name.chars().take(1).collect();
                 if let Some(font) = font {
                     let font = font.strong();
-                    let spare = 24 - theme::raw_width(Some(&font), &initial);
-                    let at = (at.0 + spare / 2, at.1 + 17);
-                    canvas.raw(&font, &initial, at, LIST + 40, text());
+                    let spare = side - theme::raw_width(Some(&font), &initial);
+                    let base = (at.0 + spare / 2, at.1 + side / 2 + 5);
+                    canvas.raw(&font, &initial, base, at.0 + side, text());
                 }
             }
-            let favorite = self.favorites.contains(&app.id);
-            let end = right - if favorite { 34 } else { 10 };
-            if let Some(font) = font {
-                canvas.text(font, &app.name, (LIST + 46, y + 23), end, text());
+            let new = highlight && !self.seen.contains(&app.id);
+            if new {
+                let dot = if shape.grid {
+                    (at.0 + side - 4, at.1 - 2, 8, 8)
+                } else {
+                    (x + 1, y + tall / 2 - 3, 6, 6)
+                };
+                canvas.rounded(dot, 4, theme::accent());
             }
-            if favorite {
+            let favorite = self.favorites.contains(&app.id);
+            if let Some(font) = font {
+                if shape.grid {
+                    let room = cell - 8;
+                    let wide = theme::text_width(Some(font), &app.name).min(room);
+                    let base = (x + (cell - wide) / 2, y + 60);
+                    canvas.text(font, &app.name, base, x + cell - 4, text());
+                } else {
+                    let end = x + cell - if favorite { 34 } else { 10 };
+                    canvas.text(font, &app.name, (x + 46, y + 23), end, text());
+                }
+            }
+            if favorite && !shape.grid {
                 canvas.glyph("star", (right - 26, y + 10), 16, dim());
             }
         }
 
-        if self.matches.len() > ROWS {
-            let track = ROW * ROWS as i32;
-            let thumb = (track * ROWS as i32 / self.matches.len() as i32).max(24);
-            let y = TOP + (track - thumb) * self.first as i32 / (self.matches.len() - ROWS) as i32;
-            canvas.rounded((WIDTH - PADDING - 4, y, 4, thumb), 2, theme::faint());
+        if self.matches.len() > shown {
+            let columns = shape.columns();
+            let (rows, total) = (shape.rows(), self.matches.len().div_ceil(columns));
+            let track = shape.area();
+            let thumb = (track * rows as i32 / total as i32).max(24);
+            let y = TOP + (track - thumb) * (self.first / columns) as i32 / (total - rows) as i32;
+            canvas.rounded((width - PADDING - 4, y, 4, thumb), 2, theme::faint());
         }
 
-        canvas.divider(PADDING, BASE, WIDTH - PADDING * 2);
+        canvas.divider(PADDING, shape.base(), width - PADDING * 2);
         for (index, (_, icon, action)) in POWER.into_iter().enumerate() {
-            let area = (power_x(index), FOOTER, BUTTON, BUTTON);
+            let area = (shape.power_x(index), shape.footer(), BUTTON, BUTTON);
             let mut color = dim();
             if self.confirm == Some(index) {
                 canvas.rounded(area, 8, theme::alarm());
@@ -570,7 +719,8 @@ impl Menu {
             canvas.glyph(icon, (area.0 + 7, area.1 + 7), 18, color);
         }
         let user = std::env::var("USER").unwrap_or_default();
-        let disc = (PADDING + 6, FOOTER + (BUTTON - FACE) / 2, FACE, FACE);
+        let footer = shape.footer();
+        let disc = (PADDING + 6, footer + (BUTTON - FACE) / 2, FACE, FACE);
         canvas.rounded(disc, FACE / 2, theme::FACE);
         if let Some(font) = font {
             let strong = font.strong();
@@ -578,7 +728,7 @@ impl Menu {
             let spare = FACE - theme::raw_width(Some(&strong), &initial);
             let at = (disc.0 + spare / 2, disc.1 + 19);
             canvas.raw(&strong, &initial, at, disc.0 + FACE, theme::WHITE);
-            let (at, end) = ((disc.0 + FACE + 10, FOOTER + 21), power_x(0) - 6);
+            let (at, end) = ((disc.0 + FACE + 10, footer + 21), shape.power_x(0) - 6);
             match (self.confirm, self.hovered_power) {
                 (Some(index), _) => {
                     let name = i18n::tr(POWER[index].0).to_lowercase();
@@ -606,19 +756,22 @@ impl Menu {
         if let Some(buffer) = &self.buffer {
             layers.push((buffer.clone(), location, alpha));
         }
-        let visible = self.selected >= self.first && self.selected < self.first + ROWS;
+        let shape = Shape::current();
+        let shown = shape.columns() * shape.rows();
+        let visible = self.selected >= self.first && self.selected < self.first + shown;
         if visible && !self.matches.is_empty() {
-            let offset = Point::from((LIST, self.highlight.round() as i32));
+            let (x, y) = self.highlight;
+            let offset = Point::from((x.round() as i32, y.round() as i32));
             layers.push((self.pill.clone(), location + offset, alpha));
         }
         layers
     }
 }
 
-fn pill() -> Sprite {
-    let width = WIDTH - LIST - PADDING - BAR;
-    let mut canvas = Canvas::new(width, ROW);
-    canvas.rounded((0, 0, width, ROW), 8, soft());
+fn pill(shape: Shape) -> Sprite {
+    let (width, height) = shape.cell();
+    let mut canvas = Canvas::new(width, height);
+    canvas.rounded((0, 0, width, height), 8, soft());
     canvas.into_buffer()
 }
 
@@ -638,12 +791,19 @@ impl Lume {
         let anchor = self
             .anchor_of("menu", from)
             .or_else(|| self.anchor_of("menu", None));
-        let size = Size::from((WIDTH, HEIGHT));
+        let shape = Shape::current();
+        let size = Size::from((shape.width, shape.height()));
         let (panel, center) = anchor.map_or((from, None), |(id, at)| (Some(id), Some(at)));
         let center = panel
             .and_then(|id| self.panel_frame(id))
             .map(|(_, area)| area.loc + Point::from((area.size.w / 2, area.size.h / 2)))
             .or(center);
+        if crate::services::settings::MENU_PLACE.get() == 1
+            && let Some(screen) = self.screen()
+        {
+            let middle = ((screen.size.w - size.w) / 2, (screen.size.h - size.h) / 2);
+            return Some(Rectangle::new(screen.loc + Point::from(middle), size));
+        }
         Some(Rectangle::new(self.beside(panel, center, size), size))
     }
 
@@ -662,6 +822,7 @@ impl Lume {
     }
 
     pub fn launch(&mut self, index: usize) {
+        self.shell.menu.mark_seen(index);
         if self.shell.menu.id(index) == SETTINGS_APP {
             self.shell.menu.open = false;
             self.open_settings();

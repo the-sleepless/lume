@@ -38,7 +38,7 @@ use crate::services::appearance;
 use crate::shell::overview::Piece;
 use crate::{core::corners::Rounded, core::glass::Glass, services::settings, state::Lume};
 
-pub const BACKGROUND: [f32; 4] = [0.04, 0.106, 0.145, 1.0];
+pub const BACKGROUND: [f32; 4] = [0.067, 0.071, 0.078, 1.0];
 const SHRINK: i32 = 4;
 const DURATION: f32 = 0.22;
 const FADE: f32 = 0.6;
@@ -1024,15 +1024,15 @@ impl Lume {
         let plain = settings::CONTRAST.get() == 1;
         let (top, bottom, mut sheen): ([f32; 3], [f32; 3], [f32; 4]) = if settings::light() {
             (
-                [0.965, 0.98, 0.984],
-                [0.94, 0.965, 0.97],
+                [0.973, 0.973, 0.976],
+                [0.953, 0.953, 0.957],
                 [1.0, 1.0, 1.0, 0.85],
             )
         } else {
             (
-                [0.065, 0.155, 0.205],
-                [0.047, 0.125, 0.17],
-                [0.78, 0.91, 0.96, 0.16],
+                [0.118, 0.122, 0.133],
+                [0.09, 0.094, 0.106],
+                [0.86, 0.87, 0.89, 0.16],
             )
         };
         let solid = if plain {

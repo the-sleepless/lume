@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::core::wake::wake;
-use crate::services::{apps, color, settings};
+use crate::services::{apps, settings};
 use crate::shell::theme;
 const LOGO: &[u8] = include_bytes!("../../assets/lume.svg");
 
@@ -128,9 +128,7 @@ impl Icons {
                 } else {
                     index.as_ref()?.get(without_extension(name))?.1.clone()
                 };
-                let mut icon = load(&path, size)?;
-                color::grayscale(icon.data_mut(), !settings::light());
-                Some(icon)
+                load(&path, size)
             })
             .as_ref()
     }

@@ -154,6 +154,7 @@ impl Lume {
     pub fn focus(&mut self, window: Option<Window>) {
         let window = window.filter(|window| !unmanaged(window));
         if let Some(window) = &window {
+            self.leave_note();
             self.space.raise_element(window, true);
             self.windows.recent.retain(|other| other != window);
             self.windows.recent.insert(0, window.clone());

@@ -482,7 +482,10 @@ impl Lume {
                 }
             }
             Some(Shortcut::Key(key, ..)) if self.shell.edit.is_some() => self.key_edit(key),
-            Some(Shortcut::Key(key, raw, mods)) if settings_keys => {
+            // An open menu or flyout is above the settings window, so it types first.
+            Some(Shortcut::Key(key, raw, mods))
+                if settings_keys && !self.shell.menu.open && self.shell.flyout.is_none() =>
+            {
                 self.key_prefs(key, raw, mods);
             }
             Some(Shortcut::Key(key, ..))
@@ -494,11 +497,7 @@ impl Lume {
             {
                 self.key_launcher(key);
             }
-            Some(Shortcut::Key(key, ..)) if self.shell.flyout.is_some() => {
-                if key == Keysym::Escape {
-                    self.close_flyout();
-                }
-            }
+            Some(Shortcut::Key(key, ..)) if self.shell.flyout.is_some() => self.key_flyout(key),
             Some(Shortcut::Key(key, ..)) if !self.shell.menu.open => self.key_note(key),
             Some(Shortcut::Key(key, ..)) => {
                 let (ctrl, shift) = self.modifiers();

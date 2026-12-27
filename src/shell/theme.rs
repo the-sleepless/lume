@@ -56,7 +56,7 @@ const ACCENTS: [[[u8; 4]; 4]; 5] = [
     ],
 ];
 
-pub const INK: [u8; 4] = [11, 34, 45, 255];
+pub const INK: [u8; 4] = [24, 25, 28, 255];
 pub const WHITE: [u8; 4] = [250, 252, 252, 255];
 
 /// Sizes of text; `Canvas::text` writes the body.
@@ -159,14 +159,14 @@ pub fn faded([r, g, b, _]: [u8; 4], alpha: u8) -> [u8; 4] {
 }
 
 pub fn text() -> [u8; 4] {
-    pick([232, 240, 243, 255], [17, 48, 62, 255])
+    pick([236, 237, 239, 255], [30, 32, 36, 255])
 }
 
 pub fn dim() -> [u8; 4] {
     if contrast() {
-        pick([214, 225, 231, 255], [34, 50, 64, 255])
+        pick([220, 222, 226, 255], [44, 46, 52, 255])
     } else {
-        pick([157, 181, 193, 255], [75, 102, 117, 255])
+        pick([162, 166, 173, 255], [92, 96, 104, 255])
     }
 }
 
@@ -190,35 +190,35 @@ pub fn good() -> [u8; 4] {
 
 /// Bars, title bars and side columns.
 pub fn surface() -> [u8; 4] {
-    pick([16, 40, 53, 255], [240, 245, 247, 255])
+    pick([26, 27, 30, 255], [242, 242, 244, 255])
 }
 
 /// What is under the pointer or picked.
 pub fn soft() -> [u8; 4] {
     match contrast() {
-        true => pick([128, 186, 208, 84], [26, 96, 122, 66]),
-        false => pick([128, 186, 208, 43], [26, 96, 122, 31]),
+        true => pick([200, 203, 210, 84], [40, 44, 52, 66]),
+        false => pick([200, 203, 210, 43], [40, 44, 52, 31]),
     }
 }
 
 pub fn ground() -> [u8; 4] {
-    pick([10, 27, 37, 255], [255, 255, 255, 255])
+    pick([17, 18, 20, 255], [255, 255, 255, 255])
 }
 
 /// Cards on `ground`.
 pub fn raised() -> [u8; 4] {
-    pick([23, 53, 67, 255], [243, 247, 248, 255])
+    pick([36, 38, 42, 255], [247, 247, 248, 255])
 }
 
 /// Cards on glass.
 pub fn pane() -> [u8; 4] {
-    pick([120, 176, 198, 26], [255, 255, 255, 158])
+    pick([200, 203, 210, 26], [255, 255, 255, 158])
 }
 
 pub fn line() -> [u8; 4] {
     match contrast() {
-        true => pick([92, 112, 128, 255], [110, 128, 140, 255]),
-        false => pick([130, 180, 200, 43], [24, 72, 92, 36]),
+        true => pick([108, 112, 120, 255], [122, 126, 134, 255]),
+        false => pick([200, 203, 210, 58], [40, 44, 52, 48]),
     }
 }
 
@@ -226,30 +226,30 @@ pub fn line() -> [u8; 4] {
 pub fn edge() -> [u8; 4] {
     match contrast() {
         true => line(),
-        false => pick([150, 200, 218, 38], [20, 64, 84, 33]),
+        false => pick([200, 203, 210, 38], [40, 44, 52, 33]),
     }
 }
 
 /// Behind selected text.
 pub fn marked() -> [u8; 4] {
-    pick([62, 122, 145, 200], [118, 176, 196, 150])
+    pick([92, 96, 106, 200], [170, 175, 186, 150])
 }
 
 /// Fields and the tracks a choice slides in.
 pub fn well() -> [u8; 4] {
-    pick([4, 15, 22, 107], [20, 72, 94, 15])
+    pick([4, 4, 5, 107], [40, 44, 52, 15])
 }
 
 /// Buttons, and the chosen one of a row of choices.
 pub fn key() -> [u8; 4] {
-    pick([134, 188, 208, 43], [255, 255, 255, 255])
+    pick([200, 203, 210, 43], [255, 255, 255, 255])
 }
 
 /// The empty part of a slider and a switch that is off.
 pub fn groove() -> [u8; 4] {
     match contrast() {
         true => faded(dim(), 150),
-        false => pick([140, 190, 208, 61], [24, 72, 92, 51]),
+        false => pick([200, 203, 210, 61], [40, 44, 52, 51]),
     }
 }
 
@@ -258,11 +258,10 @@ pub fn knob() -> [u8; 4] {
 }
 
 /// The disc behind a user's initial.
-pub const FACE: [u8; 4] = [47, 99, 119, 255];
+pub const FACE: [u8; 4] = [86, 90, 100, 255];
 
-/// Shadows take the color of deep water instead of black.
 pub fn shade(alpha: u8) -> [u8; 4] {
-    pick([0, 6, 10, alpha], [16, 52, 70, alpha / 2])
+    pick([0, 0, 0, alpha], [30, 32, 36, alpha / 2])
 }
 
 /// Scale of the monitors in percent: shell art is painted in physical pixels so

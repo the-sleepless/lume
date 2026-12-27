@@ -239,11 +239,11 @@ fn kde(config: &Path, light: bool) -> io::Result<()> {
 /// here stay, so that nothing a KDE application reads goes missing.
 fn recolored(scheme: &str, light: bool) -> String {
     let pick = |dark: &'static str, pale: &'static str| if light { pale } else { dark };
-    let window = pick("16,40,53", "240,245,247");
-    let view = pick("10,27,37", "255,255,255");
-    let button = pick("25,56,71", "255,255,255");
-    let selection = pick("62,122,145", "118,176,196");
-    let text = pick("232,240,243", "17,48,62");
+    let window = pick("26,27,30", "242,242,244");
+    let view = pick("17,18,20", "255,255,255");
+    let button = pick("44,46,51", "255,255,255");
+    let selection = pick("92,96,106", "170,175,186");
+    let text = pick("236,237,239", "30,32,36");
     let link = pick("128,196,222", "20,104,136");
     let mut list = sections(scheme);
     for (section, lines) in &mut list {
@@ -262,15 +262,15 @@ fn recolored(scheme: &str, light: bool) -> String {
                     _ => window,
                 },
                 "BackgroundAlternate" => match group {
-                    "View" => pick("15,35,47", "244,248,249"),
-                    "Selection" => pick("37,78,96", "208,229,236"),
+                    "View" => pick("22,23,26", "244,248,249"),
+                    "Selection" => pick("62,65,72", "218,220,226"),
                     _ => button,
                 },
-                "DecorationFocus" => pick("94,158,184", "62,128,152"),
+                "DecorationFocus" => pick("130,135,144", "90,96,108"),
                 "DecorationHover" => selection,
                 "ForegroundActive" if group == "Selection" => text,
                 "ForegroundActive" | "ForegroundLink" => link,
-                "ForegroundInactive" => pick("157,181,193", "75,102,117"),
+                "ForegroundInactive" => pick("162,166,173", "92,96,104"),
                 "ForegroundNormal" => text,
                 "ForegroundNegative" => pick("242,132,114", "185,58,39"),
                 "ForegroundNeutral" => pick("240,179,91", "204,130,24"),
@@ -422,7 +422,7 @@ mod tests {
     fn colors_change_by_group_and_unknown_keys_stay() {
         let scheme = "[Colors:View]\nBackgroundNormal=1,1,1\nForegroundVisited=2,2,2\n";
         let dark = recolored(scheme, false);
-        assert!(dark.contains("BackgroundNormal=10,27,37"));
+        assert!(dark.contains("BackgroundNormal=17,18,20"));
         assert!(dark.contains("ForegroundVisited=2,2,2"));
         assert!(recolored(scheme, true).contains("BackgroundNormal=255,255,255"));
     }

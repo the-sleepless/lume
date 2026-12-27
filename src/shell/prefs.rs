@@ -541,7 +541,15 @@ fn page_settings(page: usize) -> Vec<&'static Setting> {
     use settings::*;
     match page {
         page::APPEARANCE => vec![&THEME, &ACCENT, &HUE, &CURSOR_SIZE, &TEXT_SCALE],
-        page::DESKTOP => vec![&WALLPAPER, &DESKTOP_ICONS, &ICON_SIZE],
+        page::DESKTOP => vec![
+            &WALLPAPER,
+            &DESKTOP_ICONS,
+            &ICON_SIZE,
+            &MENU_SIZE,
+            &MENU_VIEW,
+            &MENU_PLACE,
+            &MENU_NEW,
+        ],
         page::SCREEN => vec![&SCALE, &NIGHT, &WARMTH],
         page::KEYBOARD => vec![&REPEAT_RATE, &REPEAT_DELAY, &SWITCH],
         page::MOUSE => vec![&SCROLL, &SPEED, &ACCEL, &LEFT_HANDED, &TAP],
@@ -1662,6 +1670,9 @@ impl Lume {
             self.connect_wifi();
             return;
         }
+        if prefs.focus.is_none() {
+            return;
+        }
         let secret = prefs.focus == Some(Field::Password);
         let edit = prefs.focused_input().key(key, ctrl, shift, secret);
         let changed = matches!(edit, Edit::Changed | Edit::Cut(_));
@@ -1694,6 +1705,9 @@ impl Lume {
         if let Some(dropdown) = &mut prefs.dropdown {
             dropdown.query.insert(value);
             dropdown.first = 0;
+            return;
+        }
+        if prefs.focus.is_none() {
             return;
         }
         prefs.focused_input().insert(value);

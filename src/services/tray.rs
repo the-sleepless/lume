@@ -1,4 +1,3 @@
-use crate::services::{color, settings};
 use std::{
     collections::HashMap,
     fs,
@@ -157,7 +156,6 @@ fn pixels(properties: &HashMap<String, OwnedValue>) -> Option<Arc<Pixels>> {
         let premultiply = |c: u8| (c as u16 * a as u16 / 255) as u8;
         pixel.copy_from_slice(&[premultiply(r), premultiply(g), premultiply(b), a]);
     }
-    color::grayscale(&mut data, !settings::light());
     Some(Arc::new(Pixels {
         width: width as u32,
         height: height as u32,

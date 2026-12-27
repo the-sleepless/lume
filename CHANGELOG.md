@@ -4,9 +4,18 @@
 
 ### Added
 
+- Clipboard entries and notifications can be removed one by one, and one-line clipboard entries can be edited.
+- The clock widget can show only the time or only the date.
+- Application menu settings: size, list or grid, at the button or centered, and a mark on new applications.
+- Neutral gray surfaces instead of petrol blue, stronger dividing lines, and application and tray icons in color again.
+- Fixed: typing with the menu open went to the Settings window, and fields took text without having the focus.
+- Fixed: a maximized window stretched floating panels to the whole screen edge.
+- Fixed: the menu button of a dock was taller than the icons beside it.
+- Fixed: System Monitor reported missing sensors (`networkmanager-qt` is now installed with Lume).
+- Fixed: applications set to start with the session were listed turned off.
 - Faster drawing: the blur is made only when something is shown over it, only where something changed, panels cost less with many windows, idle messages from programs no longer redraw the screen continuously, and frames follow the monitor's refresh rate instead of 60 Hz.
 - Fixed: the glass at the edge of the screen picked up colors from the opposite edge.
-- Icons are black and white, and the panel's Files, System monitor and terminal items use the application's own icon, as the menu does.
+- The panel's Files, System monitor and terminal items use the application's own icon, as the menu does.
 - One System tray panel item, with a popup to turn each system icon on or off.
 - Fixed: a window opening maximized with its own title bar left a gap at the top.
 - Add widgets is grouped by category.

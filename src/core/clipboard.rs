@@ -60,6 +60,12 @@ impl Clipboard {
         });
     }
 
+    pub fn remove(&mut self, index: usize) {
+        if index < self.history.len() {
+            self.history.remove(index);
+        }
+    }
+
     fn add(&mut self, text: String) {
         if text.trim().is_empty() {
             return;
@@ -172,6 +178,24 @@ impl Lume {
             text.as_bytes().into(),
         );
         self.clipboard.add(text.to_string());
+    }
+}
+
+impl Lume {
+    /// Replaces an entry of the history; an empty text removes it.
+    pub fn rewrite_copy(&mut self, old: &str, value: String) {
+        let Some(index) = self.clipboard.history.iter().position(|t| &**t == old) else {
+            return;
+        };
+        if value.trim().is_empty() {
+            self.clipboard.remove(index);
+        } else {
+            self.clipboard.history[index] = value.into();
+            // The newest entry is also what pasting gives.
+            if index == 0 {
+                self.copy(0);
+            }
+        }
     }
 }
 

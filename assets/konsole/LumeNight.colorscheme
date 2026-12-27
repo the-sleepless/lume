@@ -1,17 +1,17 @@
 [Background]
-Color=10,27,37
+Color=17,18,20
 
 [BackgroundIntense]
-Color=10,27,37
+Color=17,18,20
 
 [Foreground]
-Color=232,240,243
+Color=236,237,239
 
 [ForegroundIntense]
-Color=232,240,243
+Color=236,237,239
 
 [Color0]
-Color=23,53,67
+Color=36,38,42
 
 [Color1]
 Color=242,132,114
@@ -32,10 +32,10 @@ Color=201,166,216
 Color=127,208,196
 
 [Color7]
-Color=232,240,243
+Color=236,237,239
 
 [Color0Intense]
-Color=23,53,67
+Color=36,38,42
 
 [Color1Intense]
 Color=242,132,114
@@ -56,7 +56,7 @@ Color=201,166,216
 Color=127,208,196
 
 [Color7Intense]
-Color=232,240,243
+Color=236,237,239
 
 [General]
 Description=Lume Night

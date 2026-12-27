@@ -148,7 +148,16 @@ pub static TRAY_POWER: Setting = Setting::choice("tray-power", 1, &["No", "Yes"]
 pub const BLANK_MINUTES: [u64; 5] = [0, 1, 5, 10, 30];
 pub const SUSPEND_MINUTES: [u64; 5] = [0, 15, 30, 60, 120];
 
-pub const ALL: [&Setting; 50] = [
+pub static MENU_SIZE: Setting = Setting::choice("menu-size", 1, &["Small", "Medium", "Large"]);
+pub static MENU_VIEW: Setting = Setting::choice("menu-view", 0, &["List", "Grid"]);
+pub static MENU_PLACE: Setting = Setting::choice("menu-place", 0, &["At the button", "Centered"]);
+pub static MENU_NEW: Setting = Setting::choice("menu-new-apps", 1, &["No", "Yes"]);
+
+pub const ALL: [&Setting; 54] = [
+    &MENU_SIZE,
+    &MENU_VIEW,
+    &MENU_PLACE,
+    &MENU_NEW,
     &TILING_FEATURE,
     &OVERVIEW,
     &TILING,

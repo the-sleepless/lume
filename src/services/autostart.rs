@@ -20,6 +20,8 @@ pub struct Service {
     pub essential: bool,
 }
 
+const OFF: &str = "off:";
+
 const ESSENTIAL: [&str; 11] = [
     "dbus",
     "systemd",
@@ -47,6 +49,27 @@ fn enabled() -> BTreeSet<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The user's own files run unless turned off, as other desktops do, since an
+/// application writes one when asked to start with the session. The system's
+/// run only once turned on.
+fn starts(chosen: &BTreeSet<String>, id: &str, system: bool) -> bool {
+    chosen.contains(id) || !system && !chosen.contains(&format!("{OFF}{id}"))
+}
+
+fn choose(chosen: &mut BTreeSet<String>, id: &str, value: bool) {
+    let off = format!("{OFF}{id}");
+    if value {
+        chosen.remove(&off);
+        chosen.insert(id.to_string());
+    } else {
+        chosen.remove(id);
+        // An added command is only listed while on.
+        if id.starts_with("xdg:") {
+            chosen.insert(off);
+        }
+    }
 }
 
 fn store(entries: &BTreeSet<String>) -> std::io::Result<()> {
@@ -119,7 +142,7 @@ pub fn entries() -> Vec<Entry> {
                 continue;
             };
             entries.push(Entry {
-                enabled: enabled.contains(&id),
+                enabled: starts(&enabled, &id, system),
                 id,
                 name,
                 command,
@@ -155,11 +178,7 @@ pub fn entries() -> Vec<Entry> {
 
 pub fn set_enabled(id: &str, value: bool) -> std::io::Result<()> {
     let mut entries = enabled();
-    if value {
-        entries.insert(id.to_string());
-    } else {
-        entries.remove(id);
-    }
+    choose(&mut entries, id, value);
     store(&entries)
 }
 
@@ -210,6 +229,20 @@ pub fn stop_service(unit: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_users_entries_run_until_turned_off() {
+        let mut chosen = BTreeSet::new();
+        assert!(starts(&chosen, "xdg:a.desktop", false));
+        assert!(!starts(&chosen, "xdg:a.desktop", true));
+        choose(&mut chosen, "xdg:a.desktop", false);
+        assert!(!starts(&chosen, "xdg:a.desktop", false));
+        choose(&mut chosen, "xdg:a.desktop", true);
+        assert!(starts(&chosen, "xdg:a.desktop", true));
+        choose(&mut chosen, "cmd:b", true);
+        choose(&mut chosen, "cmd:b", false);
+        assert!(!chosen.iter().any(|line| line.contains("cmd:b")));
+    }
 
     #[test]
     fn entries_for_other_desktops_are_left_alone() {

@@ -479,6 +479,19 @@ impl Notifications {
         let _ = self.signals.send(Signal::Invoked(id, key.to_string()));
     }
 
+    /// Removes one notification from the history and from the screen.
+    pub fn dismiss(&mut self, id: u32) {
+        if let Ok(mut shared) = self.shared.lock()
+            && let Some(at) = shared.list.iter().position(|n| n.id == id)
+        {
+            if shared.list.remove(at).open {
+                let _ = self.signals.send(Signal::Closed(id, DISMISSED));
+            }
+            wake();
+        }
+        self.popups.retain(|popup| popup.item.id != id);
+    }
+
     pub fn clear(&mut self) {
         if let Ok(mut shared) = self.shared.lock() {
             for item in shared.list.drain(..).filter(|n| n.open) {

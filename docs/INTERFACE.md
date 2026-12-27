@@ -10,21 +10,21 @@ How the desktop is used and customized. KDE Plasma is the reference for what a u
 
 ## Visual design
 
-A night watch by lamplight: petrol surfaces and one warm light. New screens follow these rules; colors live in `shell::theme`.
+Neutral graphite surfaces and one warm light. New screens follow these rules; colors live in `shell::theme`.
 
 | Role (`theme` name) | Dark | Light |
 | --- | --- | --- |
-| Settings page (`ground`) | `#0A1B25` | `#FFFFFF` |
-| Bars, title bars, sidebar (`surface`) | `#102835` | `#F0F5F7` |
-| Cards (`raised`) | `#173543` | `#F3F7F8` |
-| Text (`text`) | `#E8F0F3` | `#11303E` |
-| Secondary text (`dim`) | `#9DB5C1` | `#4B6675` |
+| Settings page (`ground`) | `#111214` | `#FFFFFF` |
+| Bars, title bars, sidebar (`surface`) | `#1A1B1E` | `#F2F2F4` |
+| Cards (`raised`) | `#24262A` | `#F7F7F8` |
+| Text (`text`) | `#ECEDEF` | `#1E2024` |
+| Secondary text (`dim`) | `#A2A6AD` | `#5C6068` |
 | Default accent (`accent`) | `#F0B35B` | `#CC8218` |
 | Errors, irreversible (`alarm`) | `#F28472` | `#B93A27` |
 
 - The accent only marks what is on and where the user is (`accent`, `fill`, `accent_text`, `on_accent`). A choice among options is neutral (`Canvas::track`, `Canvas::chosen`).
 - A selected row uses `Canvas::selected` (wash and lamp mark), not a filled block.
-- The interface draws its own icons (`shell::glyphs`); the icon theme is only for applications. Every icon the desktop draws, the tray's included, is shown in black and white (the moon keeps the accent color), and an application has the same icon in every place. The menu button is a waning moon in the accent color on every panel.
+- The interface draws its own icons (`shell::glyphs`); the icon theme is only for applications. Its own icons are drawn in the text color; application and tray icons keep their colors, and an application has the same icon in every place. The menu button is a waning moon in the accent color on every panel.
 - Windows have 12 px corners, square when maximized, snapped or full screen.
 - Text sizes: caption 12.5, body 14, page title 23. Overpass; semibold for titles and what is chosen, light for the lock clock.
 - Related rows share a card with dividers. Controls align right; drop-downs and sliders are 224 wide.
@@ -34,11 +34,11 @@ A night watch by lamplight: petrol surfaces and one warm light. New screens foll
 
 A hand over what can be clicked, a text cursor over fields, resize arrows on edges, and the loading pointer after a launch until a window shows (8 s at most). Over a window the pointer is the application's.
 
-Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V and Shift+Insert work, right-click offers Paste, search fields show a magnifier. Password fields mask and paste but never copy or cut; this includes the lock screen, so the clipboard can be pasted there.
+Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V and Shift+Insert work, right-click offers Paste, search fields show a magnifier. A field takes typing only once it has the focus (search fields of menus have it when they open). Password fields mask and paste but never copy or cut; this includes the lock screen, so the clipboard can be pasted there.
 
 ## Panels and dock
 
-A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge.
+A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge and keep their length.
 
 A pinned icon collects its application's windows; other windows are grouped by application in the task item. One window: click brings it up. Several: click or hover previews each.
 
@@ -61,9 +61,13 @@ Drag an item to reorder or move it between panels (it may appear more than once)
 
 One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once; application icons always show. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
 
+## Application menu
+
+Settings > Desktop chooses its size (small, medium, large), a list or a grid, whether it opens at its button or centered, and whether applications not yet opened from it carry a dot. The known ones are kept in `~/.config/lume/seen-apps`.
+
 ## Startup
 
-Settings > Startup lists what was added by the user, the user's autostart files and anything already turned on, with application icons. **Show system items** adds the system's autostart entries and the running user services.
+The user's autostart files run unless turned off there; the system's only once turned on. Settings > Startup lists what was added by the user, the user's autostart files and anything already turned on, with application icons. **Show system items** adds the system's autostart entries and the running user services.
 
 ## Context menus
 
@@ -123,6 +127,10 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 ## Motion
 
 Settings > Effects & Animations: one switch and one speed slider (50% to 200%) for every animation. Clicks follow the final state, not the frame on screen. With motion on, a dark screen with the lamp covers the session start. Switches and segmented selectors slide to their new value.
+
+## Clipboard, notifications and clock
+
+Each entry of the clipboard history and each notification can be removed alone. A one-line entry can be edited (Enter saves, Esc cancels). The clock widget's context menu hides the time or the date.
 
 ## Notifications
 

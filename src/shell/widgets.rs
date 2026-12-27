@@ -10,6 +10,7 @@ use smithay::{
 
 use crate::{
     services::widgets::{self, LIMIT, NOTE_LIMIT, Spec},
+    shell::context::Item,
     shell::music,
     shell::theme::{self, Canvas, accent, dim, soft, surface, text},
     state::Lume,
@@ -129,6 +130,47 @@ impl Lume {
         if kind == "note" {
             self.shell.widgets.focus = Some(id);
         }
+        widgets::save(&self.shell.widgets.list);
+    }
+
+    pub fn widget_items(&self, id: u32) -> Vec<(Item, &'static str)> {
+        let mut items = Vec::new();
+        if let Some(spec) = self.shell.widgets.list.iter().find(|s| s.id == id)
+            && spec.kind == "clock"
+        {
+            let (time, date) = spec.clock_parts();
+            // One of the two always stays.
+            if !time {
+                items.push((Item::ClockTime, "Show time"));
+            } else if date {
+                items.push((Item::ClockTime, "Hide time"));
+            }
+            if !date {
+                items.push((Item::ClockDate, "Show date"));
+            } else if time {
+                items.push((Item::ClockDate, "Hide date"));
+            }
+        }
+        items.push((Item::RemoveWidget, "Remove widget"));
+        items
+    }
+
+    pub fn toggle_clock(&mut self, id: u32, of_time: bool) {
+        let Some(spec) = self.shell.widgets.list.iter_mut().find(|s| s.id == id) else {
+            return;
+        };
+        let (mut time, mut date) = spec.clock_parts();
+        if of_time {
+            time = !time;
+        } else {
+            date = !date;
+        }
+        spec.text = match (time, date) {
+            (true, false) => "time",
+            (false, true) => "date",
+            _ => "",
+        }
+        .to_string();
         widgets::save(&self.shell.widgets.list);
     }
 
@@ -290,7 +332,7 @@ impl Lume {
             let focused = self.shell.widgets.focus == Some(spec.id);
             let (width, height) = (area.size.w, area.size.h);
             let live = match spec.kind.as_str() {
-                "clock" => format!("{}{}", status.time, status.date),
+                "clock" => format!("{}{}{}", status.time, status.date, spec.text),
                 "system" => status.generation.to_string(),
                 "spotify" => format!(
                     "{}{}{}{}{}{installed}{:?}{}",
@@ -332,17 +374,17 @@ impl Lume {
                     };
                     match spec.kind.as_str() {
                         "clock" => {
-                            let wide = font.width(&status.time, 48.0).ceil() as i32;
-                            canvas.sized(
-                                font,
-                                48.0,
-                                &status.time,
-                                ((width - wide) / 2, 62),
-                                width,
-                                text(),
-                            );
-                            let x = (width - theme::text_width(Some(font), &status.date)) / 2;
-                            canvas.text(font, &status.date, (x, 92), width, dim());
+                            let (time, date) = spec.clock_parts();
+                            if time {
+                                let wide = font.width(&status.time, 48.0).ceil() as i32;
+                                let at = ((width - wide) / 2, if date { 62 } else { 74 });
+                                canvas.sized(font, 48.0, &status.time, at, width, text());
+                            }
+                            if date {
+                                let x = (width - theme::text_width(Some(font), &status.date)) / 2;
+                                let (y, color) = if time { (92, dim()) } else { (61, text()) };
+                                canvas.text(font, &status.date, (x, y), width, color);
+                            }
                         }
                         "system" => {
                             let memory = status.memory.0 as f32 / status.memory.1.max(1) as f32;

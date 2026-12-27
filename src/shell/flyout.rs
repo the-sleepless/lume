@@ -6,6 +6,7 @@ use crate::shell::theme::Sprite;
 use smithay::input::pointer::CursorIcon;
 use std::{process::Command, sync::Arc, time::Instant};
 
+use smithay::input::keyboard::Keysym;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use crate::{
@@ -40,6 +41,9 @@ pub enum Action {
     System(&'static str),
     Lock,
     Copy(usize),
+    EditCopy(usize),
+    RemoveCopy(usize),
+    Dismiss(u32),
     ClearClipboard,
     ClearNotifications,
     Edit(crate::shell::edit::Press),
@@ -79,6 +83,9 @@ pub struct Flyout {
     hits: Vec<(Area, Action)>,
     /// How much of a list is used, once it was painted.
     tall: Option<i32>,
+    /// The clipboard entry being rewritten, as it was, and the new text.
+    editing: Option<(Arc<str>, Input)>,
+    revision: u64,
 }
 
 const MONTHS: [&str; 12] = [
@@ -344,6 +351,7 @@ impl<'a> Painter<'a> {
     /// The top of a list, with the action that empties it.
     fn head(&mut self, title: &str, width: i32, clear: Option<Action>) {
         self.title(title, 18, 31, width - 18);
+        self.divider(18, 45, width - 36);
         if let Some(action) = clear {
             let wide = theme::text_width(self.font, "Clear");
             let area = (width - 28 - wide, 11, wide + 20, 30);
@@ -531,7 +539,13 @@ fn paint_empty(p: &mut Painter, message: &str, width: i32) -> i32 {
     92
 }
 
-fn paint_clipboard(p: &mut Painter, history: &[Arc<str>], width: i32, height: i32) -> i32 {
+fn paint_clipboard(
+    p: &mut Painter,
+    history: &[Arc<str>],
+    editing: Option<&(Arc<str>, Input)>,
+    width: i32,
+    height: i32,
+) -> i32 {
     let listed = settings::HISTORY.get() != 0 && !history.is_empty();
     let clear = listed.then_some(Action::ClearClipboard);
     p.head("Clipboard history", width, clear);
@@ -547,13 +561,37 @@ fn paint_clipboard(p: &mut Painter, history: &[Arc<str>], width: i32, height: i3
         if area.1 + area.3 > height - 14 {
             break;
         }
+        if let Some((old, field)) = editing
+            && old == entry
+        {
+            let style = Style {
+                focused: true,
+                search: false,
+                secret: false,
+            };
+            p.input(area, field, "", style, Action::EditCopy(row));
+            end = area.1 + area.3 + 14;
+            continue;
+        }
         let action = Action::Copy(row);
         p.canvas.rounded(area, 9, theme::pane());
         if p.hover == Some(action) {
             p.canvas.rounded(area, 9, soft());
         }
+        // The buttons come first: a click goes to the first area under it.
+        let mut right = width - 46;
+        p.tool(
+            (right, area.1 + 4, 28, 28),
+            "close",
+            Action::RemoveCopy(row),
+        );
+        // The field holds one line, so longer texts would lose the rest.
+        if !entry.trim_end_matches('\n').contains('\n') {
+            right -= 30;
+            p.tool((right, area.1 + 4, 28, 28), "pencil", Action::EditCopy(row));
+        }
         let line = entry.split_whitespace().collect::<Vec<_>>().join(" ");
-        p.raw(&line, area.0 + 12, area.1 + 23, width - 26, text());
+        p.raw(&line, area.0 + 12, area.1 + 23, right - 6, text());
         p.hits.push((area, action));
         end = area.1 + area.3 + 14;
     }
@@ -621,9 +659,15 @@ fn paint_notifications(
             Some(icon) => p.sent(icon, (26, y + 12), 30, alarming),
             None => {}
         }
+        p.tool(
+            (width - 46, y + 8, 28, 28),
+            "close",
+            Action::Dismiss(item.id),
+        );
         let when = ago(item.at);
-        let from = right - theme::width_at(p.font, CAPTION, &when);
-        p.caption(&when, from, y + 26, right + 4);
+        let until = width - 52;
+        let from = until - theme::width_at(p.font, CAPTION, &when);
+        p.caption(&when, from, y + 26, until + 4);
         let title = if item.app.is_empty() || item.icon.is_some() {
             item.summary.clone()
         } else {
@@ -658,11 +702,55 @@ impl Lume {
             buffer: None,
             hits: Vec::new(),
             tall: None,
+            editing: None,
+            revision: 0,
         });
     }
 
     pub fn close_flyout(&mut self) {
         self.shell.flyout = None;
+    }
+
+    pub fn flyout_editing(&self) -> bool {
+        self.shell
+            .flyout
+            .as_ref()
+            .is_some_and(|flyout| flyout.editing.is_some())
+    }
+
+    pub fn key_flyout(&mut self, key: Keysym) {
+        let (ctrl, shift) = self.modifiers();
+        let Some(flyout) = &mut self.shell.flyout else {
+            return;
+        };
+        let Some((old, field)) = &mut flyout.editing else {
+            if key == Keysym::Escape {
+                self.close_flyout();
+            }
+            return;
+        };
+        flyout.revision += 1;
+        match key {
+            Keysym::Escape => flyout.editing = None,
+            Keysym::Return | Keysym::KP_Enter => {
+                let (old, value) = (old.clone(), field.take());
+                flyout.editing = None;
+                self.rewrite_copy(&old, value);
+            }
+            key => {
+                let edit = field.key(key, ctrl, shift, false);
+                self.after_edit(edit);
+            }
+        }
+    }
+
+    pub fn paste_flyout(&mut self, value: &str) {
+        if let Some(flyout) = &mut self.shell.flyout
+            && let Some((_, field)) = &mut flyout.editing
+        {
+            field.insert(value);
+            flyout.revision += 1;
+        }
     }
 
     pub fn flyout_area(&self) -> Option<Rectangle<i32, Logical>> {
@@ -784,6 +872,24 @@ impl Lume {
                 self.copy(index);
                 self.close_flyout();
             }
+            Action::EditCopy(index) => {
+                if let Some(entry) = self.clipboard.history.get(index)
+                    && flyout.editing.as_ref().is_none_or(|(old, _)| old != entry)
+                {
+                    let field = Input::new(entry.trim_end_matches('\n'));
+                    flyout.editing = Some((entry.clone(), field));
+                    flyout.revision += 1;
+                }
+            }
+            Action::RemoveCopy(index) => {
+                self.clipboard.remove(index);
+                flyout.editing = None;
+                flyout.revision += 1;
+            }
+            Action::Dismiss(id) => {
+                self.services.notifications.dismiss(id);
+                flyout.revision += 1;
+            }
             Action::ClearClipboard => {
                 self.clipboard.history.clear();
                 self.close_flyout();
@@ -843,7 +949,8 @@ impl Lume {
             .iter()
             .position(|(_, a)| Some(*a) == flyout.confirm);
         let key = format!(
-            "{live}-{hover:?}-{confirm:?}-{}-{}-{}-{}-{:?}-{}",
+            "{live}-{hover:?}-{confirm:?}-{}-{}-{}-{}-{}-{:?}-{}",
+            flyout.revision,
             self.shell
                 .editor
                 .as_ref()
@@ -886,7 +993,13 @@ impl Lume {
                     paint_tray(p, width);
                     None
                 }
-                Kind::Clipboard => Some(paint_clipboard(p, &self.clipboard.history, width, height)),
+                Kind::Clipboard => Some(paint_clipboard(
+                    p,
+                    &self.clipboard.history,
+                    flyout.editing.as_ref(),
+                    width,
+                    height,
+                )),
                 Kind::Notifications => {
                     let unavailable = self.services.notifications.unavailable();
                     Some(paint_notifications(p, &list, unavailable, width, height))

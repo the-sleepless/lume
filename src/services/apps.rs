@@ -1,4 +1,5 @@
 use crate::i18n;
+use crate::services::settings;
 use std::{
     collections::HashSet,
     env, fs,
@@ -364,6 +365,23 @@ fn favorites_path() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from(env::var("HOME").unwrap_or_default()).join(".config"))
         .join("lume/favorites")
+}
+
+fn seen_path() -> PathBuf {
+    settings::directory().join("seen-apps")
+}
+
+/// Applications that are no longer new. `None` before the first list is kept.
+pub fn load_seen() -> Option<HashSet<String>> {
+    let text = fs::read_to_string(seen_path()).ok()?;
+    Some(text.lines().map(str::to_string).collect())
+}
+
+pub fn save_seen(seen: &HashSet<String>) -> std::io::Result<()> {
+    fs::create_dir_all(settings::directory())?;
+    let mut lines: Vec<&str> = seen.iter().map(String::as_str).collect();
+    lines.sort_unstable();
+    fs::write(seen_path(), lines.join("\n"))
 }
 
 pub fn load_favorites() -> HashSet<String> {

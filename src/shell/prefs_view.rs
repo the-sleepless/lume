@@ -244,6 +244,16 @@ fn desktop_rows(prefs: &Prefs) -> Vec<Row> {
             &DESKTOP_ICONS,
         ),
         segments("Icon size", "", &ICON_SIZE),
+        heading("Application menu"),
+        segments("Menu size", "", &MENU_SIZE),
+        segments("Applications shown as", "", &MENU_VIEW),
+        segments("Menu position", "", &MENU_PLACE),
+        switch(
+            prefs,
+            "Highlight new apps",
+            "Marks what was installed and not opened yet",
+            &MENU_NEW,
+        ),
         heading("Panels"),
         note("Right-click a panel to edit panels."),
         action(

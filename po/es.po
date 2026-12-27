@@ -1853,3 +1853,42 @@ msgstr "p. ej. ~/scripts/inicio.sh"
 
 msgid "Running apps always show."
 msgstr "Las apps abiertas siempre se ven."
+
+msgid "Show time"
+msgstr "Mostrar hora"
+
+msgid "Hide time"
+msgstr "Ocultar hora"
+
+msgid "Show date"
+msgstr "Mostrar fecha"
+
+msgid "Hide date"
+msgstr "Ocultar fecha"
+
+msgid "Menu size"
+msgstr "Tamaño del menú"
+
+msgid "Applications shown as"
+msgstr "Mostrar aplicaciones como"
+
+msgid "List"
+msgstr "Lista"
+
+msgid "Grid"
+msgstr "Cuadrícula"
+
+msgid "Menu position"
+msgstr "Posición del menú"
+
+msgid "At the button"
+msgstr "En el botón"
+
+msgid "Centered"
+msgstr "Centrado"
+
+msgid "Highlight new apps"
+msgstr "Resaltar apps nuevas"
+
+msgid "Marks what was installed and not opened yet"
+msgstr "Marca lo instalado y aún no abierto"
