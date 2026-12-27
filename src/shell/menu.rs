@@ -799,7 +799,10 @@ impl Lume {
             .map(|(_, area)| area.loc + Point::from((area.size.w / 2, area.size.h / 2)))
             .or(center);
         if crate::services::settings::MENU_PLACE.get() == 1
-            && let Some(screen) = self.screen()
+            && let Some(screen) = panel
+                .and_then(|id| self.panel_frame(id))
+                .and_then(|(spec, _)| self.output_area(&spec.monitor))
+                .or_else(|| self.screen())
         {
             let middle = ((screen.size.w - size.w) / 2, (screen.size.h - size.h) / 2);
             return Some(Rectangle::new(screen.loc + Point::from(middle), size));
@@ -849,7 +852,7 @@ impl Lume {
             command
         };
         match command.detach() {
-            Ok(_) => self.expect_window(),
+            Ok(_) => self.expect_app(&id),
             Err(error) => eprintln!("failed to open the application: {error}"),
         }
         self.shell.menu.open = false;

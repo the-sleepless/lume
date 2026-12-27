@@ -270,6 +270,7 @@ impl Lume {
         self.services.notifications.popups.clear();
         self.window_arrived();
         self.cursor = CursorImageStatus::default_named();
+        self.end_x11_grab();
         if let Some(keyboard) = self.seat.get_keyboard() {
             keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
         }

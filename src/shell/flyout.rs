@@ -71,6 +71,8 @@ const ROW: i32 = 34;
 const SEPARATOR: i32 = 13;
 /// Lists grow with their content up to this height.
 const TALLEST: i32 = 460;
+/// Pixels of scrolling that move a list by one entry: a step of a wheel.
+const NOTCH: f64 = 40.0;
 
 pub struct Flyout {
     pub kind: Kind,
@@ -84,6 +86,11 @@ pub struct Flyout {
     hits: Vec<(Area, Action)>,
     /// How much of a list is used, once it was painted.
     tall: Option<i32>,
+    /// The first entry of a list that is shown, and whether some follow the last.
+    first: usize,
+    more: bool,
+    /// Scrolling not yet enough for one entry.
+    wheel: f64,
     /// The clipboard entry being rewritten, as it was, and the new text.
     editing: Option<(Arc<str>, Input)>,
     revision: u64,
@@ -545,21 +552,22 @@ fn paint_clipboard(
     p: &mut Painter,
     history: &[Copied],
     editing: Option<&(Arc<str>, Input)>,
-    width: i32,
-    height: i32,
-) -> i32 {
+    first: usize,
+    (width, height): (i32, i32),
+) -> (i32, usize) {
     let listed = settings::HISTORY.get() != 0 && !history.is_empty();
     let clear = listed.then_some(Action::ClearClipboard);
     p.head("Clipboard history", width, clear);
     if settings::HISTORY.get() == 0 {
-        return paint_empty(p, "Turned off in settings.", width);
+        return (paint_empty(p, "Turned off in settings.", width), 0);
     }
     if history.is_empty() {
-        return paint_empty(p, "Nothing copied yet.", width);
+        return (paint_empty(p, "Nothing copied yet.", width), 0);
     }
     let mut end = 0;
-    for (row, entry) in history.iter().enumerate() {
-        let area = (14, 50 + row as i32 * 42, width - 28, 36);
+    let mut shown = 0;
+    for (row, entry) in history.iter().enumerate().skip(first) {
+        let area = (14, 50 + (row - first) as i32 * 42, width - 28, 36);
         if area.1 + area.3 > height - 14 {
             break;
         }
@@ -572,6 +580,7 @@ fn paint_clipboard(
                 secret: false,
             };
             p.input(area, field, "", style, Action::EditCopy(row));
+            shown += 1;
             end = area.1 + area.3 + 14;
             continue;
         }
@@ -619,8 +628,9 @@ fn paint_clipboard(
         }
         p.hits.push((area, action));
         end = area.1 + area.3 + 14;
+        shown += 1;
     }
-    end
+    (end, shown)
 }
 
 /// How long ago something happened, in as few letters as possible.
@@ -637,21 +647,22 @@ fn paint_notifications(
     p: &mut Painter,
     list: &[Notification],
     unavailable: Option<String>,
-    width: i32,
-    height: i32,
-) -> i32 {
+    first: usize,
+    (width, height): (i32, i32),
+) -> (i32, usize) {
     let clear = (unavailable.is_none() && !list.is_empty()).then_some(Action::ClearNotifications);
     p.head("Notifications", width, clear);
     if let Some(error) = unavailable {
         let end = paint_empty(p, "Another program already receives notifications.", width);
         p.caption(&error, 18, end, width - 18);
-        return end + 18;
+        return (end + 18, 0);
     }
     if list.is_empty() {
-        return paint_empty(p, "No notifications.", width);
+        return (paint_empty(p, "No notifications.", width), 0);
     }
     let mut y = 50;
-    for item in list {
+    let mut shown = 0;
+    for item in list.iter().skip(first) {
         let left = 26 + if item.icon.is_some() { 42 } else { 0 };
         let right = width - 26;
         let body = item.body.trim();
@@ -706,8 +717,9 @@ fn paint_notifications(
             p.raw(line, left, y + 46 + index as i32 * 20, right, dim());
         }
         y += tall + 8;
+        shown += 1;
     }
-    y + 6
+    (y + 6, shown)
 }
 
 impl Lume {
@@ -727,9 +739,32 @@ impl Lume {
             buffer: None,
             hits: Vec::new(),
             tall: None,
+            first: 0,
+            more: false,
+            wheel: 0.0,
             editing: None,
             revision: 0,
         });
+    }
+
+    /// Moves a list that does not fit. Returns whether the pointer is over a popup.
+    pub fn scroll_flyout(&mut self, position: Point<f64, Logical>, pixels: f64) -> bool {
+        let over = self
+            .flyout_area()
+            .is_some_and(|area| area.to_f64().contains(position));
+        if let Some(flyout) = self.shell.flyout.as_mut().filter(|_| over) {
+            flyout.wheel += pixels;
+            if flyout.wheel.abs() >= NOTCH {
+                if flyout.wheel < 0.0 {
+                    flyout.first = flyout.first.saturating_sub(1);
+                } else if flyout.more {
+                    flyout.first += 1;
+                }
+                flyout.wheel = 0.0;
+                flyout.hover = None;
+            }
+        }
+        over
     }
 
     pub fn close_flyout(&mut self) {
@@ -780,6 +815,9 @@ impl Lume {
 
     pub fn flyout_area(&self) -> Option<Rectangle<i32, Logical>> {
         let flyout = self.shell.flyout.as_ref()?;
+        if flyout.kind == Kind::Launcher && self.picking_icon() {
+            return None;
+        }
         let output = self.screen()?;
         let (width, mut height) = size(flyout.kind);
         height = flyout.tall.unwrap_or(height).min(output.size.h - 8);
@@ -988,7 +1026,17 @@ impl Lume {
             theme::accent(),
             self.shell.art.slides.stamp,
         );
-        if flyout.drawn.as_ref() != Some(&key) {
+        let count = match flyout.kind {
+            Kind::Clipboard => self.clipboard.history.len(),
+            _ => list.len(),
+        };
+        // Entries may have been removed since.
+        flyout.first = flyout.first.min(count.saturating_sub(1));
+        let before = flyout.tall;
+        // Entries that left can leave room at the end: one more is tried there.
+        let mut trying = false;
+        let mut settled = false;
+        while flyout.drawn != Some(format!("{key}-{}", flyout.first)) {
             let (width, height) = size(flyout.kind);
             let height = height.min(room);
             let mut canvas = Canvas::new(width, height);
@@ -1001,7 +1049,9 @@ impl Lume {
                 hover: flyout.hover,
             };
             let p = &mut painter;
-            flyout.tall = match flyout.kind {
+            let first = flyout.first;
+            let mut shown = 0;
+            let tall = match flyout.kind {
                 Kind::Launcher => {
                     if let Some(editor) = &self.shell.editor {
                         crate::shell::launcher::paint(p, editor, width, height);
@@ -1020,21 +1070,52 @@ impl Lume {
                     paint_tray(p, width);
                     None
                 }
-                Kind::Clipboard => Some(paint_clipboard(
-                    p,
-                    &self.clipboard.history,
-                    flyout.editing.as_ref(),
-                    width,
-                    height,
-                )),
+                Kind::Clipboard => {
+                    let (end, drawn) = paint_clipboard(
+                        p,
+                        &self.clipboard.history,
+                        flyout.editing.as_ref(),
+                        first,
+                        (width, height),
+                    );
+                    shown = drawn;
+                    Some(end)
+                }
                 Kind::Notifications => {
                     let unavailable = self.services.notifications.unavailable();
-                    Some(paint_notifications(p, &list, unavailable, width, height))
+                    let (end, drawn) =
+                        paint_notifications(p, &list, unavailable, first, (width, height));
+                    shown = drawn;
+                    Some(end)
                 }
             };
+            // While scrolled it keeps its height, which would jump with each step.
+            flyout.tall = tall.map(|tall| match before {
+                Some(before) if first > 0 => tall.max(before),
+                _ => tall,
+            });
+            flyout.more = shown > 0 && first + shown < count;
+            if flyout.more || first > 0 {
+                let track = flyout.tall.unwrap_or(height) - 64;
+                let thumb = (track * shown as i32 / count.max(1) as i32).max(32);
+                let hidden = count.saturating_sub(shown).max(1) as i32;
+                let at = 50 + (track - thumb) * first as i32 / hidden;
+                p.canvas
+                    .rounded((width - 8, at, 4, thumb), 2, theme::faint());
+            }
             flyout.hits = painter.hits;
             flyout.buffer = Some(canvas.into_buffer());
-            flyout.drawn = Some(key);
+            flyout.drawn = Some(format!("{key}-{first}"));
+            if trying && flyout.more {
+                // It did not fit.
+                flyout.first += 1;
+                flyout.drawn = None;
+                trying = false;
+                settled = true;
+            } else if !settled && !flyout.more && first > 0 {
+                flyout.first -= 1;
+                trying = true;
+            }
         }
         let buffer = flyout.buffer.clone()?;
         let area = self.flyout_area()?;

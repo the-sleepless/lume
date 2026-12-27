@@ -114,7 +114,9 @@ impl Lume {
         }
     }
 
+    /// Centred on `at`.
     pub fn add_widget(&mut self, kind: &str, at: Point<i32, Logical>) {
+        let size = size(kind);
         let list = &mut self.shell.widgets.list;
         if list.len() >= LIMIT {
             return;
@@ -123,8 +125,8 @@ impl Lume {
         list.push(Spec {
             id,
             kind: kind.to_string(),
-            x: at.x,
-            y: at.y,
+            x: at.x - size.w / 2,
+            y: at.y - size.h / 2,
             text: String::new(),
         });
         if kind == "note" {

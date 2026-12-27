@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc::{Receiver, TryRecvError},
+};
 
 use smithay::input::keyboard::Keysym;
 
@@ -124,6 +127,15 @@ pub fn paint(p: &mut Painter, editor: &Editor, width: i32, height: i32) {
 }
 
 impl Lume {
+    /// The file chooser is a window, which the editor would cover: it steps
+    /// aside until the choice is made.
+    pub fn picking_icon(&self) -> bool {
+        self.shell
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.picking.is_some())
+    }
+
     pub fn edit_launcher(&mut self, id: &str) {
         let apps = apps::list();
         if let Some(app) = apps.iter().find(|app| app.id == id) {
@@ -223,18 +235,18 @@ impl Lume {
         let Some(editor) = &mut self.shell.editor else {
             return;
         };
-        let Some(Ok(result)) = editor
-            .picking
-            .as_ref()
-            .map(std::sync::mpsc::Receiver::try_recv)
-        else {
-            return;
+        let answer = match editor.picking.as_ref().map(Receiver::try_recv) {
+            None | Some(Err(TryRecvError::Empty)) => return,
+            Some(Err(TryRecvError::Disconnected)) => None,
+            Some(Ok(result)) => Some(result),
         };
         editor.picking = None;
         editor.revision += 1;
-        match result {
-            Ok(path) => editor.fields[ICON] = Input::new(path),
-            Err(error) => editor.error = Some(error),
+        match answer {
+            Some(Ok(path)) => editor.fields[ICON] = Input::new(path),
+            Some(Err(error)) => editor.error = Some(error),
+            // Closed without choosing.
+            None => {}
         }
     }
 

@@ -975,8 +975,9 @@ impl Lume {
         if self.shell.lock.is_some() {
             let mut elements = Vec::new();
             let layers: Vec<Layer> = if primary {
-                self.paste_layer()
+                self.overlay_layers(logical)
                     .into_iter()
+                    .chain(self.paste_layer())
                     .chain(self.lock_layers(logical))
                     .collect()
             } else {

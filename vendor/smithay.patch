@@ -1,0 +1,45 @@
+--- a/src/xwayland/xwm/mod.rs
++++ b/src/xwayland/xwm/mod.rs
+@@ -1479,11 +1479,23 @@
+                     let geo = conn.get_geometry(r.window)?.reply()?;
+                     let win = r.window;
+                     let frame_win = conn.generate_id()?;
+-                    let win_aux = CreateWindowAux::new().event_mask(
++                    let mut win_aux = CreateWindowAux::new().event_mask(
+                         EventMask::SUBSTRUCTURE_NOTIFY
+                             | EventMask::SUBSTRUCTURE_REDIRECT
+                             | EventMask::PROPERTY_CHANGE,
+                     );
++                    // A frame of the root's depth would make a transparent window opaque.
++                    let mut depth = COPY_DEPTH_FROM_PARENT;
++                    let mut visual = x11rb::COPY_FROM_PARENT;
++                    if geo.depth == 32 {
++                        let attributes = conn.get_window_attributes(r.window)?.reply()?;
++                        depth = geo.depth;
++                        visual = attributes.visual;
++                        win_aux = win_aux
++                            .colormap(attributes.colormap)
++                            .background_pixel(0)
++                            .border_pixel(0);
++                    }
+ 
+                     {
+                         let _guard = scopeguard::guard((), |_| {
+@@ -1492,7 +1504,7 @@
+ 
+                         conn.grab_server()?;
+                         let cookie1 = conn.create_window(
+-                            COPY_DEPTH_FROM_PARENT,
++                            depth,
+                             frame_win,
+                             xwm.screen.root,
+                             geo.x,
+@@ -1501,7 +1513,7 @@
+                             geo.height,
+                             0,
+                             WindowClass::INPUT_OUTPUT,
+-                            x11rb::COPY_FROM_PARENT,
++                            visual,
+                             &win_aux,
+                         )?;
+                         let cookie2 = conn.reparent_window(win, frame_win, 0, 0)?;

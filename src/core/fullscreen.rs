@@ -4,7 +4,7 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::protocol::wl_surface::WlSurface,
     },
-    utils::{Point, Rectangle},
+    utils::{Logical, Point, Rectangle},
 };
 
 use crate::{
@@ -17,26 +17,46 @@ impl Lume {
         self.windows.fullscreen.iter().any(|(s, _)| s == surface)
     }
 
-    pub fn covered(&self) -> bool {
-        self.space
+    /// Whether the front window of this monitor, or an X11 overlay, takes all of it.
+    pub fn covered(&self, screen: Rectangle<i32, Logical>) -> bool {
+        let here: Vec<_> = self
+            .space
             .elements()
             .rev()
-            .find(|window| !unmanaged(window))
-            .is_some_and(|window| {
-                surface_of(window).is_some_and(|surface| self.is_fullscreen(&surface))
-            })
+            .filter(|window| self.output_of(window) == Some(screen))
+            .collect();
+        let front = here.iter().find(|window| !unmanaged(window));
+        front.is_some_and(|window| {
+            surface_of(window).is_some_and(|surface| self.is_fullscreen(&surface))
+        }) || here.iter().any(|window| {
+            unmanaged(window)
+                && self.space.element_location(window).is_some_and(|location| {
+                    Rectangle::new(location, window.geometry().size).contains_rect(screen)
+                })
+        })
     }
 
     pub fn enter_fullscreen(&mut self, window: &Window) {
+        self.enter_fullscreen_on(window, None);
+    }
+
+    /// On `wanted`, or on the monitor the window is on.
+    pub fn enter_fullscreen_on(
+        &mut self,
+        window: &Window,
+        wanted: Option<Rectangle<i32, Logical>>,
+    ) {
         let center = self
             .space
             .element_location(window)
             .map(|location| location + Point::from((window.geometry().size.w / 2, 1)));
-        let output = self
-            .space
-            .outputs()
-            .filter_map(|output| self.space.output_geometry(output))
-            .find(|area| center.is_some_and(|center| area.contains(center)))
+        let output = wanted
+            .or_else(|| {
+                self.space
+                    .outputs()
+                    .filter_map(|output| self.space.output_geometry(output))
+                    .find(|area| center.is_some_and(|center| area.contains(center)))
+            })
             .or_else(|| self.screen());
         if let (Some(surface), Some(output)) = (surface_of(window), output) {
             if !self.is_fullscreen(&surface)

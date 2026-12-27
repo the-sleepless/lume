@@ -71,6 +71,14 @@ pub fn tr(text: &str) -> &str {
     LANGUAGES[at].1.get(text).map_or(text, String::as_str)
 }
 
+/// A number with the decimal mark of the current language.
+pub fn decimal(number: &str) -> String {
+    match code() {
+        "en" => number.to_string(),
+        _ => number.replace('.', ","),
+    }
+}
+
 /// Translates a template, then puts the values in its `{}` in order.
 pub fn fill(template: &str, values: &[&str]) -> String {
     let mut parts = tr(template).split("{}");

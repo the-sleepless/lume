@@ -247,6 +247,14 @@ impl Lume {
                     self.scroll_volume(amount);
                     return;
                 }
+                let pixels = event
+                    .amount_v120(Axis::Vertical)
+                    .map(|steps| steps / 120.0 * 40.0)
+                    .or_else(|| event.amount(Axis::Vertical))
+                    .unwrap_or(0.0);
+                if self.scroll_flyout(pointer.current_location(), pixels) {
+                    return;
+                }
                 if self.pointer_over_settings(pointer.current_location()) {
                     let pixels = event
                         .amount_v120(Axis::Vertical)
@@ -376,7 +384,7 @@ impl Lume {
             || self.settings_focused()
             || self.shell.menu.open
             || self.shell.context.is_some()
-            || self.shell.flyout.is_some()
+            || self.shell.flyout.is_some() && !self.picking_icon()
             || self.shell.edit.is_some()
             || self.shell.widgets.focus.is_some()
             || self.shell.overview.open

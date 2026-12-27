@@ -17,6 +17,7 @@ use smithay::{
         Seat, SeatHandler, SeatState,
         pointer::{CursorImageStatus, Focus, GrabStartData},
     },
+    output::Output,
     reexports::{
         wayland_protocols::xdg::{
             decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode, shell::server::xdg_toplevel,
@@ -404,9 +405,12 @@ impl XdgShellHandler for Lume {
         }
     }
 
-    fn fullscreen_request(&mut self, surface: ToplevelSurface, _output: Option<WlOutput>) {
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<WlOutput>) {
+        let wanted = output
+            .and_then(|output| Output::from_resource(&output))
+            .and_then(|output| self.space.output_geometry(&output));
         if let Some(window) = self.window_for(surface.wl_surface()) {
-            self.enter_fullscreen(&window);
+            self.enter_fullscreen_on(&window, wanted);
         }
     }
 
@@ -441,6 +445,7 @@ impl XdgShellHandler for Lume {
             state.geometry = positioner.get_geometry();
             state.positioner = positioner;
         });
+        self.unconstrain(&surface);
         surface.send_repositioned(token);
     }
 

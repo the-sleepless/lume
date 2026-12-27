@@ -38,9 +38,9 @@ Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V
 
 ## Panels and dock
 
-A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge and keep their length. A hidden panel comes back when the pointer touches the edge where it is, not elsewhere along that edge, and leaves when the pointer moves well past its ends.
+A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge and keep their length. A hidden panel comes back when the pointer rests for 0.18 s on the edge where it is, not elsewhere along that edge, and leaves when the pointer moves well past its ends; it stays while a menu, popup or preview it opened is on screen.
 
-A pinned icon collects its application's windows; other windows are grouped by application in the task item. One window: click brings it up. Several: click or hover previews each.
+A pinned icon collects its application's windows; other windows are grouped by application in the task item. One window: click brings it up. Several: click or hover previews each. Resting on an icon without windows shows its description. While an application opens, its icon breathes (stays faint without animations).
 
 The Super key and Super+A open the menu from the bottom panel that has the menu button, else the first that has one.
 
@@ -79,12 +79,12 @@ Entries are grouped with separators, always in this order: open, window state, m
 
 | Target | Entries |
 | --- | --- |
-| Panel item | In edit mode: move, remove, edit this panel. Always: the tray opens its settings; apps also open, pin, favorite and launcher actions (edit, new, reset or delete). An item with nothing to offer shows no menu |
+| Panel item | In edit mode: move, remove, edit this panel. Always: the tray opens its settings; every application, Lume's own launchers included, opens (a new window if one is open), unpins, goes to the favorites and closes its windows; those with a desktop file also have launcher actions (edit, new, reset or delete). An item with nothing to offer shows no menu |
 | Panel background | Edit this panel, new launcher |
 | Volume | Output and microphone sliders with mute, sound settings, then the panel item entries |
 | Application in the menu | Open, pin, favorite, launcher actions |
-| Open window | Window actions, send to desktop, favorite, pin, application rules, close |
-| Widget | Remove |
+| Open window | Window actions, send to desktop, favorite, pin, application rules, close, close all windows of the application |
+| Widget | Remove; the clock also shows or hides the time or the date |
 | Desktop icon | Open, show in files, trash; launchers also edit, and reset or delete those Lume changed or created |
 | Desktop | Terminal, desktop folder, overview, new launcher, icon size, show icons, wallpaper, display settings |
 
@@ -129,6 +129,8 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 - Brightness keys change brightness; media keys control the Spotify player. Laptops warn at 15% and 5% of battery.
 - Application search also reads generic names and keywords, ranked.
 - The overview (Super+W) shows a card per desktop, all monitors in it, and the current windows: click a card to switch, drag a window onto one to move it, click a window to focus it or close it with the hover button.
+- Ctrl+Alt+Left and Right give a window half of the screen, as does dragging it to a side; Ctrl+Alt+Up, or dragging to the top, all of it.
+- Overlays of X11 programs (GPU Screen Recorder) cover the panels and stay on top, out of the dock, Alt+Tab, the overview and Super+D.
 - Super+D minimizes the windows of the current desktop and shows it; again, it brings the same windows back.
 - With tiling (Super+T) the first window takes the left side and others stack right. Dialogs, full screen and "Never tile" applications float; rules come from the window menu and are listed in Settings > Windows.
 - Settings > Windows turns off virtual desktops, overview and tiling, with their shortcuts and menu entries. Desktop icons and notification popups (Do not disturb) have their own switches.
@@ -137,15 +139,15 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 
 Settings > Effects & Animations: one switch and one speed slider (50% to 200%) for every animation. Clicks follow the final state, not the frame on screen. With motion on, a dark screen with the lamp covers the session start. Switches and segmented selectors slide to their new value.
 
-## Clipboard and clock
+## Clipboard
 
-The history keeps texts up to 1 MiB and the five latest images; its tray icon shows only while it has something. Each entry can be removed alone. A one-line entry can be edited (Enter saves, Esc cancels). The clock widget's context menu hides the time or the date.
+The history keeps texts up to 1 MiB and the five latest images; its tray icon shows only while it has something. Each entry can be removed alone, and the list scrolls. A one-line entry can be edited (Enter saves, Esc cancels).
 
 ## Notifications
 
 When one of your programs crashes, a notification names it and the signal, at most once a minute for the same program.
 
-Up to three popups, newest on top; a full stack drops the oldest non-critical one. A popup shows icon or image, several lines and up to three buttons, and leaves when its application closes it. Critical ones stay until dismissed and show even with "do not disturb". History keeps icon and two lines, and each entry can be removed alone.
+Up to three popups, newest on top; a full stack drops the oldest non-critical one. A popup shows icon or image, several lines and up to three buttons, and leaves when its application closes it. Critical ones stay until dismissed and show even with "do not disturb". History keeps icon and two lines, scrolls, and each entry can be removed alone.
 
 ## Lock screen and session
 

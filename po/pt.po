@@ -135,6 +135,9 @@ msgstr "Nunca encaixar este app"
 msgid "Close"
 msgstr "Fechar"
 
+msgid "Close all windows"
+msgstr "Fechar todas as janelas"
+
 msgid "Unpin from panel"
 msgstr "Desafixar do painel"
 
@@ -1573,7 +1576,7 @@ msgid "Application language"
 msgstr "Idioma"
 
 msgid "Applies to apps opened from now on"
-msgstr "Vale para o Lume e para apps abertos depois"
+msgstr "Vale para apps abertos a partir de agora"
 
 msgid "Region"
 msgstr "Região"
@@ -2009,3 +2012,21 @@ msgstr "Escurece a imagem do monitor"
 
 msgid "Chosen"
 msgstr "Escolhida"
+
+msgid "Up"
+msgstr "Cima"
+
+msgid "Down"
+msgstr "Baixo"
+
+msgid "Super+Space"
+msgstr "Super+Espaço"
+
+msgid "Space"
+msgstr "Espaço"
+
+msgid "No picture"
+msgstr "Nenhuma imagem"
+
+msgid "Drawn by Lume"
+msgstr "Desenhado pelo Lume"

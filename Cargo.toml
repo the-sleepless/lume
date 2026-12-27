@@ -18,6 +18,10 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client"] }
 pipewire = { version = "0.10.1", features = ["v0_3_34"] }
 
+# See vendor/README.md.
+[patch.crates-io]
+smithay = { path = "vendor/smithay" }
+
 # Rebuilds during development only redo what changed; packages use `dist`.
 [profile.release]
 incremental = true

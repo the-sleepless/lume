@@ -138,6 +138,11 @@ impl Installed {
 pub const SETTINGS_APP: &str = "lume-settings.desktop";
 pub const SCREENSHOT_APP: &str = "lume-screenshot.desktop";
 
+/// Whether it is one of Lume's own, which have no desktop file.
+pub fn own(id: &str) -> bool {
+    [SETTINGS_APP, SCREENSHOT_APP].contains(&id)
+}
+
 fn settings_app() -> App {
     App {
         id: SETTINGS_APP.to_string(),
@@ -207,6 +212,10 @@ pub fn program_name(program: &str) -> String {
 
 fn pretty(apps: &[App], id: &str) -> String {
     let bare = id.strip_suffix(".desktop").unwrap_or(id);
+    // No name must not match the applications that declare no window class.
+    if bare.is_empty() {
+        return String::new();
+    }
     let known = apps.iter().find(|app| {
         app.id
             .strip_suffix(".desktop")
@@ -500,5 +509,6 @@ mod tests {
         assert_eq!(pretty(&apps, "org.kde.batata"), "Batata");
         assert_eq!(pretty(&apps, "vesktop"), "vesktop");
         assert_eq!(pretty(&apps, "My App 1.2.3"), "My App 1.2.3");
+        assert_eq!(pretty(&[screenshot_app()], ""), "");
     }
 }

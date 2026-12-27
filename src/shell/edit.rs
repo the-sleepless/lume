@@ -732,8 +732,10 @@ impl Lume {
     }
 
     pub fn unpin(&mut self, id: &str) {
-        for spec in &mut self.shell.panels.list {
-            spec.items.retain(|item| item != id);
+        while let Some(pinned) = self.pinned_as(id) {
+            for spec in &mut self.shell.panels.list {
+                spec.items.retain(|item| *item != pinned);
+            }
         }
         self.panels_changed();
     }

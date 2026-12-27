@@ -13,13 +13,14 @@ Applications ask `xdg-desktop-portal` (`org.freedesktop.portal.ScreenCast`), as 
 ## Guarantees
 
 - The backend answers only the owner of `org.freedesktop.portal.Desktop`.
-- Every session is approved with a click. Enter does not approve, Esc refuses, and the request expires after 30 seconds. Nothing is remembered. The question, or the area selection, closes if the application leaves.
+- Every session is approved with a click. Enter does not approve, Esc refuses, and the request expires after 30 seconds. Nothing is remembered. The question, or the area selection, closes if the application leaves or cancels it.
 - While a session runs, a "Sharing this screen" indicator with a Stop button is drawn on the monitor. It is not part of the frames.
 - Nothing is sent while the screen is locked.
 - A session covers one monitor, a region of one or a window. When the application accepts windows, the dialog also lists up to six windows of the current desktop. With several monitors each one is listed. Nothing is preselected.
 - "Part of this screen" opens the same area selection as the screenshot tool; Escape or Cancel refuses. Choosing it counts against the time the application is given to wait for an answer.
 - A monitor session ends if that monitor is disconnected, moved, rotated or changes resolution or scale. A window session ends when the window closes.
 - A shared window is sent alone, without what covers it, and keeps updating while minimized or on another desktop.
+- The pointer is drawn into the frames unless the application asks to hide it. An application that names no mode gets it too, against the letter of the portal: Chromium names none when the one it wants (metadata) is not offered.
 
 ## Limits
 

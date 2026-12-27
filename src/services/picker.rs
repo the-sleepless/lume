@@ -49,7 +49,7 @@ pub fn open(
         home.into()
     };
     let child = dialog
-        .args(["--title", title, "--getopenfilename"])
+        .args(["--title", i18n::tr(title), "--getopenfilename"])
         .arg(start)
         .arg(filter(extensions))
         .stdin(Stdio::null())

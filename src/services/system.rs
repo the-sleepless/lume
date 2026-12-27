@@ -431,7 +431,10 @@ pub fn facts() -> Vec<(&'static str, String)> {
     let total = field("/proc/meminfo", "MemTotal")
         .and_then(|value| value.split_whitespace().next()?.parse::<u64>().ok())
         .unwrap_or(0);
-    facts.push(("Memory", format!("{:.1} GB", total as f64 * 1024.0 / 1e9)));
+    facts.push((
+        "Memory",
+        crate::i18n::decimal(&format!("{:.1} GB", total as f64 * 1024.0 / 1e9)),
+    ));
     if let Some(disks) = output(
         "df",
         &[

@@ -113,6 +113,10 @@ pub enum Event {
         cursor: bool,
         stream: cast_stream::Stream,
     },
+    /// The application gave up the question, not the session.
+    Withdrawn {
+        session: String,
+    },
     Ended {
         session: String,
     },
@@ -141,6 +145,26 @@ pub async fn from_frontend(connection: &Connection, header: &Header<'_>) -> bool
     match (bus.get_name_owner(name).await, header.sender()) {
         (Ok(owner), Some(sender)) => owner.as_str() == sender.as_str(),
         _ => false,
+    }
+}
+
+/// A question on the screen, which its application can take back.
+struct Request {
+    session: String,
+    events: mpsc::Sender<Event>,
+}
+
+#[interface(name = "org.freedesktop.impl.portal.Request")]
+impl Request {
+    async fn close(
+        &self,
+        #[zbus(header)] header: Header<'_>,
+        #[zbus(connection)] connection: &Connection,
+    ) {
+        if from_frontend(connection, &header).await {
+            let session = self.session.clone();
+            send(&self.events, Event::Withdrawn { session });
+        }
     }
 }
 
@@ -234,7 +258,9 @@ impl Portal {
         if types == 0 {
             return (FAILED, Results::new());
         }
-        let cursor = number("cursor_mode") == Some(EMBEDDED_CURSOR);
+        // Browsers say nothing when the mode they want (metadata) is not
+        // offered, and then show no pointer: it goes in the picture.
+        let cursor = number("cursor_mode").is_none_or(|mode| mode == EMBEDDED_CURSOR);
         match self.sessions.lock() {
             Ok(mut sessions) => match sessions.get_mut(session_handle.as_str()) {
                 Some(wanted) => {
@@ -250,13 +276,14 @@ impl Portal {
     #[allow(clippy::too_many_arguments)]
     async fn start(
         &self,
-        _handle: OwnedObjectPath,
+        handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
         app_id: String,
         _parent_window: String,
         _options: HashMap<String, OwnedVariant>,
         #[zbus(header)] header: Header<'_>,
         #[zbus(connection)] connection: &Connection,
+        #[zbus(object_server)] server: &ObjectServer,
     ) -> (u32, Results) {
         if !from_frontend(connection, &header).await {
             return (FAILED, Results::new());
@@ -289,7 +316,16 @@ impl Portal {
             );
             cursor
         };
-        let Some(source) = answer.await else {
+        let request = Request {
+            session: session.clone(),
+            events: self.events.clone(),
+        };
+        if let Err(error) = server.at(&handle, request).await {
+            eprintln!("screen sharing: the question cannot be taken back: {error}");
+        }
+        let answer = answer.await;
+        let _ = server.remove::<Request, _>(&handle).await;
+        let Some(source) = answer else {
             return (CANCELLED, Results::new());
         };
         let Some((stream, node)) = cast_stream::start(source.pixels) else {

@@ -135,6 +135,9 @@ msgstr "Diese App nie kacheln"
 msgid "Close"
 msgstr "Schließen"
 
+msgid "Close all windows"
+msgstr "Alle Fenster schließen"
+
 msgid "Unpin from panel"
 msgstr "Vom Panel lösen"
 
@@ -1573,7 +1576,7 @@ msgid "Application language"
 msgstr "Sprache"
 
 msgid "Applies to apps opened from now on"
-msgstr "Für Lume und danach geöffnete Apps"
+msgstr "Für ab jetzt geöffnete Apps"
 
 msgid "Region"
 msgstr "Region"
@@ -2009,3 +2012,21 @@ msgstr "Dunkelt das Bild des Monitors ab"
 
 msgid "Chosen"
 msgstr "Ausgewählt"
+
+msgid "Up"
+msgstr "Auf"
+
+msgid "Down"
+msgstr "Ab"
+
+msgid "Super+Space"
+msgstr "Super+Leertaste"
+
+msgid "Space"
+msgstr "Leertaste"
+
+msgid "No picture"
+msgstr "Kein Bild"
+
+msgid "Drawn by Lume"
+msgstr "Von Lume gezeichnet"

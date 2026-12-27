@@ -9,6 +9,7 @@ use smithay::{
         selection::data_device::DataDeviceState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState},
         shm::ShmState,
+        xwayland_keyboard_grab::XWaylandKeyboardGrabState,
         xwayland_shell::XWaylandShellState,
     },
 };
@@ -27,6 +28,7 @@ pub struct Globals {
     pub protocols: Protocols,
     pub input: InputProtocols,
     pub xwayland_shell_state: XWaylandShellState,
+    pub _xwayland_grab_state: XWaylandKeyboardGrabState,
     pub _fractional_scale_state: FractionalScaleManagerState,
     pub _decoration_state: XdgDecorationState,
     pub _cursor_shape_state: CursorShapeManagerState,
@@ -48,6 +50,7 @@ impl Globals {
             protocols: Protocols::new(dh),
             input: InputProtocols::new(dh, handle),
             xwayland_shell_state: XWaylandShellState::new::<Lume>(dh),
+            _xwayland_grab_state: XWaylandKeyboardGrabState::new::<Lume>(dh),
             _fractional_scale_state: FractionalScaleManagerState::new::<Lume>(dh),
             _decoration_state: XdgDecorationState::new::<Lume>(dh),
             _cursor_shape_state: CursorShapeManagerState::new::<Lume>(dh),

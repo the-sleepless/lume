@@ -16,6 +16,7 @@ use smithay::{
 use crate::core::xwayland::surface_of;
 use crate::{
     core::render,
+    services::apps,
     services::audio::{self, Action},
     services::launchers::{self, Origin},
     services::panels::SPACER,
@@ -102,6 +103,7 @@ impl Item {
             | Item::Wallpaper
             | Item::Display => 6,
             Item::Close
+            | Item::CloseAll
             | Item::Remove
             | Item::RemoveWidget
             | Item::RestoreLauncher
@@ -144,7 +146,7 @@ impl Item {
             Item::DeleteLauncher | Item::Trash | Item::RemoveWidget => "trash",
             Item::Overview => "overview",
             Item::RuleFloating => "window",
-            Item::Close => "close",
+            Item::Close | Item::CloseAll => "close",
             Item::Tray(_) => return Symbol::Theme(String::new()),
         })
     }
@@ -167,6 +169,7 @@ pub enum Item {
     Unpin,
     Open,
     Close,
+    CloseAll,
     MoveLeft,
     MoveRight,
     Remove,
@@ -210,6 +213,8 @@ pub enum Target {
 pub struct Context {
     target: Target,
     anchor: Point<i32, Logical>,
+    /// The panel it belongs to, which stays while it is open.
+    pub panel: Option<u32>,
     items: Vec<(Item, &'static str)>,
     custom: Vec<Entry>,
     pub hover: Option<usize>,
@@ -303,12 +308,14 @@ impl Lume {
             }
         }
         items.push((Item::Close, "Close"));
-
+        if self.group_of(window).len() > 1 {
+            items.push((Item::CloseAll, "Close all windows"));
+        }
         items
     }
 
     fn pin_entry(&self, id: &str) -> (Item, &'static str) {
-        if self.shell.panels.pinned(id) {
+        if self.pinned_as(id).is_some() {
             (Item::Unpin, "Unpin from panel")
         } else {
             (Item::Pin, "Pin to panel")
@@ -317,7 +324,10 @@ impl Lume {
 
     fn app_items(&self, id: &str) -> Vec<(Item, &'static str)> {
         let mut items = vec![(Item::Open, "Open"), self.pin_entry(id)];
-        items.extend(launcher_items(id));
+        // Settings and Screenshot are part of Lume, with no file to edit.
+        if !apps::own(id) {
+            items.extend(launcher_items(id));
+        }
         if let Some(favorite) = self
             .shell
             .menu
@@ -343,7 +353,7 @@ impl Lume {
             .entries
             .iter()
             .any(|entry| &entry.path == path && entry.exec.is_some());
-        if launcher && crate::services::apps::read(path).is_some() {
+        if launcher && apps::read(path).is_some() {
             items.push((Item::EditLauncher, "Edit launcher"));
             items.extend(undo_item(launchers::file_origin(path)));
         }
@@ -383,11 +393,27 @@ impl Lume {
         let Some(id) = spec.items.get(index) else {
             return Vec::new();
         };
-        let mut items = if id.ends_with(".desktop") {
-            self.app_items(id)
-        } else {
-            Vec::new()
-        };
+        let app = self
+            .app_of_item(id)
+            .and_then(|app| self.shell.menu.id_for(&app));
+        let mut items = app.map_or_else(Vec::new, |app| self.app_items(&app));
+        let windows = self.windows_of_item(id).len();
+        if windows > 0 {
+            // Opening Settings again only brings its window forward.
+            if id != "settings"
+                && id != apps::SETTINGS_APP
+                && let Some(open) = items
+                    .iter_mut()
+                    .find(|(item, _)| matches!(item, Item::Open))
+            {
+                *open = (Item::NewWindow, "New window");
+            }
+            items.push(if windows > 1 {
+                (Item::CloseAll, "Close all windows")
+            } else {
+                (Item::Close, "Close")
+            });
+        }
         // Arranging the panel belongs to edit mode.
         let editing = self.editing().is_some();
         if editing && id != SPACER {
@@ -422,6 +448,15 @@ impl Lume {
         items
     }
 
+    /// Closes the menu of a window that is gone.
+    pub fn forget_context(&mut self, gone: &Window) {
+        if let Some(Target::Window(window)) = self.shell.context.as_ref().map(|c| &c.target)
+            && window == gone
+        {
+            self.shell.context = None;
+        }
+    }
+
     pub fn open_tray_menu(
         &mut self,
         key: String,
@@ -435,6 +470,7 @@ impl Lume {
         self.shell.context = Some(Context {
             target: Target::Tray(key),
             anchor,
+            panel: Some(panel),
             items: entries.iter().map(|e| (Item::Tray(e.id), "")).collect(),
             custom: entries,
             hover: None,
@@ -451,6 +487,7 @@ impl Lume {
         let location = self.beside(Some(panel), Some(point), area.size);
         if let Some(context) = &mut self.shell.context {
             context.anchor = location;
+            context.panel = Some(panel);
         }
     }
 
@@ -487,19 +524,16 @@ impl Lume {
         } else {
             at
         };
-        if let Some(output) = self
-            .space
-            .outputs()
-            .next()
-            .and_then(|o| self.space.output_geometry(o))
-        {
-            anchor.x = anchor.x.min(output.size.w - WIDTH - 4).max(4);
-            anchor.y = anchor.y.min(output.size.h - height - 4).max(4);
+        if let Some(screen) = self.output_at(at) {
+            let (start, size) = (screen.loc, screen.size);
+            anchor.x = anchor.x.min(start.x + size.w - WIDTH - 4).max(start.x + 4);
+            anchor.y = anchor.y.min(start.y + size.h - height - 4).max(start.y + 4);
         }
         self.shell.menu.open = false;
         self.shell.context = Some(Context {
             target,
             anchor,
+            panel: None,
             items,
             custom: Vec::new(),
             hover: None,
@@ -705,7 +739,18 @@ impl Lume {
                     Item::MoveLeft => self.move_item(panel, index, -1),
                     Item::MoveRight => self.move_item(panel, index, 1),
                     Item::Remove => self.remove_item(panel, index),
-                    _ => self.click_app_item(item, &app),
+                    Item::Close | Item::CloseAll => {
+                        for window in self.windows_of_item(&app) {
+                            self.begin_close(window);
+                        }
+                    }
+                    _ => {
+                        let id = self
+                            .app_of_item(&app)
+                            .and_then(|app| self.shell.menu.id_for(&app))
+                            .unwrap_or(app);
+                        self.click_app_item(item, &id);
+                    }
                 }
             }
             Target::Window(window) => self.click_window_item(item, window),
@@ -716,7 +761,7 @@ impl Lume {
     fn click_app_item(&mut self, item: Item, id: &str) {
         let app_id = id.trim_end_matches(".desktop");
         match item {
-            Item::Open => self.launch_app(app_id),
+            Item::Open | Item::NewWindow => self.launch_app(app_id),
             Item::Pin => self.pin(id),
             Item::Unpin => self.unpin(id),
             Item::Favorite => self.shell.menu.toggle_favorite(app_id),
@@ -783,6 +828,11 @@ impl Lume {
                 self.windows.layout.clear();
             }
             Item::Close => self.begin_close(window),
+            Item::CloseAll => {
+                for window in self.group_of(&window) {
+                    self.begin_close(window);
+                }
+            }
             _ => {}
         }
     }

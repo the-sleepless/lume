@@ -143,7 +143,7 @@ impl Lume {
             other => other,
         };
         self.app_command(id, &terminal).detach()?;
-        self.expect_window();
+        self.expect_app(id);
         Ok(())
     }
 
@@ -156,7 +156,7 @@ impl Lume {
             .app_command("org.kde.plasma-systemmonitor", "plasma-systemmonitor")
             .detach()
         {
-            Ok(_) => self.expect_window(),
+            Ok(_) => self.expect_app("org.kde.plasma-systemmonitor"),
             Err(error) => eprintln!("failed to open the system monitor: {error}"),
         }
     }
@@ -188,7 +188,10 @@ impl Lume {
     }
 
     pub fn focus(&mut self, window: Option<Window>) {
-        let window = window.filter(|window| !unmanaged(window));
+        // X11 menus and tooltips: their application keeps the keyboard.
+        if window.as_ref().is_some_and(unmanaged) {
+            return;
+        }
         if let Some(window) = &window {
             self.leave_note();
             self.space.raise_element(window, true);
@@ -217,6 +220,9 @@ impl Lume {
             None => surface_of(&window).map(Focus::Wayland),
         });
         if let Some(keyboard) = self.seat.get_keyboard() {
+            if keyboard.current_focus() != target {
+                self.end_x11_grab();
+            }
             keyboard.set_focus(self, target, SERIAL_COUNTER.next_serial());
         }
     }
@@ -277,12 +283,16 @@ impl Lume {
     }
 
     pub fn snap(&mut self, window: &Window, right: bool) {
-        if let Some(area) = self.area_for(window) {
-            self.snap_into(window, right, area);
+        if let Some(screen) = self.output_of(window) {
+            self.snap_into(window, right, screen);
         }
     }
 
-    fn snap_into(&mut self, window: &Window, right: bool, area: Rectangle<i32, Logical>) {
+    fn snap_into(&mut self, window: &Window, right: bool, screen: Rectangle<i32, Logical>) {
+        // As in `maximize_into`: the panels dock for this window too.
+        self.shell.panels.fitting = true;
+        let area = self.work_area_on(screen);
+        self.shell.panels.fitting = false;
         let (Some(surface), Some(location)) =
             (surface_of(window), self.space.element_location(window))
         else {
@@ -317,9 +327,9 @@ impl Lume {
                 self.maximize_into(window, screen);
             }
         } else if position.x <= (screen.loc.x + 3) as f64 {
-            self.snap_into(window, false, area);
+            self.snap_into(window, false, screen);
         } else if position.x >= (screen.loc.x + screen.size.w - 4) as f64 {
-            self.snap_into(window, true, area);
+            self.snap_into(window, true, screen);
         }
     }
 
@@ -330,8 +340,16 @@ impl Lume {
         match key {
             Keysym::Left => self.snap(&window, false),
             Keysym::Right => self.snap(&window, true),
+            // From half of the screen it goes to all of it.
+            _ if self.is_snapped(&window) => self.maximize(&window),
             _ => self.toggle_maximize(&window),
         }
+    }
+
+    /// Kept with the maximized windows, but holding only half of the screen.
+    fn is_snapped(&self, window: &Window) -> bool {
+        surface_of(window).is_some_and(|surface| self.is_maximized(&surface))
+            && !fills_screen(window)
     }
 
     pub fn toggle_maximize(&mut self, window: &Window) {
@@ -418,10 +436,7 @@ impl Lume {
 
     /// Fits a maximized window again, after the room or its title bar changed.
     pub fn refit(&mut self, window: &Window) {
-        let full = window.toplevel().is_some_and(|toplevel| {
-            toplevel
-                .with_pending_state(|state| state.states.contains(xdg_toplevel::State::Maximized))
-        }) || window.x11_surface().is_some_and(X11Surface::is_maximized);
+        let full = fills_screen(window);
         let known = surface_of(window).is_some_and(|surface| self.is_maximized(&surface));
         if full && known {
             self.maximize(window);
@@ -551,7 +566,7 @@ impl Lume {
     }
 
     fn remove_window(&mut self, window: &Window) {
-        self.shell.context = None;
+        self.forget_context(window);
         self.windows.transitions.retain(|t| &t.window != window);
         self.windows.open.retain(|other| other != window);
         self.windows.recent.retain(|other| other != window);
@@ -631,6 +646,13 @@ impl Lume {
             .map(|screen| self.work_area_on(screen));
         area.map_or_else(Point::default, |area| area.loc) + Point::from((60, 76))
     }
+}
+
+/// Whether it was told to be maximized.
+fn fills_screen(window: &Window) -> bool {
+    window.toplevel().is_some_and(|toplevel| {
+        toplevel.with_pending_state(|state| state.states.contains(xdg_toplevel::State::Maximized))
+    }) || window.x11_surface().is_some_and(X11Surface::is_maximized)
 }
 
 #[derive(Default)]

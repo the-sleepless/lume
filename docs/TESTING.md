@@ -19,11 +19,15 @@ The package is built with the `dist` profile (LTO, one codegen unit, without deb
 
 ## Screen sharing
 
-In a virtual machine, install `dist/lume.portal` and `dist/lume-portals.conf` under `/usr/share/xdg-desktop-portal` (the portal file goes in `portals/`) and request a stream with any portal client. Check: Enter does not approve; Esc and the 30 s timeout refuse; frames follow changes and none arrive while the screen is idle or locked; Stop, and changing the scale, end the session. Then share a covered window: only it is sent, it updates while minimized, the pointer is placed right after maximizing, and closing it ends the session. Share a part of the screen: only that part arrives, with the pointer in place. Quit the client while asked: the question closes.
+In a virtual machine, install `dist/lume.portal` and `dist/lume-portals.conf` under `/usr/share/xdg-desktop-portal` (the portal file goes in `portals/`) and request a stream with any portal client. Check: Enter does not approve; Esc and the 30 s timeout refuse; frames follow changes and none arrive while the screen is idle or locked; Stop, and changing the scale, end the session. Then share a covered window: only it is sent, it updates while minimized, the pointer is placed right after maximizing, and closing it ends the session. Share a part of the screen: only that part arrives, with the pointer in place. Quit the client, or cancel its request, while asked: the question closes.
 
 ## Notifications
 
 Send four: three cards stay, and closing one, by hand or by its application, leaves the others.
+
+## X11
+
+With GPU Screen Recorder (it needs a GPU; without one, a fake `gpu-screen-recorder` that answers `--info` opens its interface): the overlay is full screen and transparent, hides the panels, stays out of Alt+Tab, and closing it gives the keyboard back to the window. A click in the context menu of an X11 application works and the application keeps the keyboard.
 
 ## On a real computer
 
@@ -42,4 +46,5 @@ Nothing here can be tested in a virtual machine. Install the package, log in fro
 | Sound | Output and input choice, volume keys, microphone mute, headphones plugged in |
 | Calls | In a browser and a chat application, the microphone icon appears with the call, mutes it and leaves after it |
 | Shortcuts and switching | With an Electron application focused, a shortcut and Alt+Tab do not open its menu; windows that are minimized, from X11 or many at once show in Alt+Tab; an image copied in a browser enters the history and pastes |
+| Screen sharing | A browser and Discord show the pointer |
 | Games and input | Mouse stays locked in a game (native and XWayland); an input method such as fcitx5 types |

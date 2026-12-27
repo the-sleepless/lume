@@ -135,6 +135,9 @@ msgstr "Jamais en mosaïque"
 msgid "Close"
 msgstr "Fermer"
 
+msgid "Close all windows"
+msgstr "Fermer toutes les fenêtres"
+
 msgid "Unpin from panel"
 msgstr "Détacher du panneau"
 
@@ -1573,7 +1576,7 @@ msgid "Application language"
 msgstr "Langue"
 
 msgid "Applies to apps opened from now on"
-msgstr "Pour Lume et les applis ouvertes ensuite"
+msgstr "Pour les applis ouvertes à partir de maintenant"
 
 msgid "Region"
 msgstr "Région"
@@ -2009,3 +2012,21 @@ msgstr "Assombrit l'image de l'écran"
 
 msgid "Chosen"
 msgstr "Choisie"
+
+msgid "Up"
+msgstr "Haut"
+
+msgid "Down"
+msgstr "Bas"
+
+msgid "Super+Space"
+msgstr "Super+Espace"
+
+msgid "Space"
+msgstr "Espace"
+
+msgid "No picture"
+msgstr "Aucune image"
+
+msgid "Drawn by Lume"
+msgstr "Dessiné par Lume"

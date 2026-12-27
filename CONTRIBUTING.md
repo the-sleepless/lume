@@ -22,6 +22,7 @@ The commands CI runs and what needs a virtual machine are in [docs/TESTING.md](d
 
 - Everything is in English: code, commits, documentation and interface text.
 - Follow the layers in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and the style around you.
+- `vendor/` holds patched third-party code: change it only as [vendor/README.md](vendor/README.md) says.
 - Keep comments rare and about why, not what.
 - New interface text needs a line in every file of `po/`: see [docs/TRANSLATING.md](docs/TRANSLATING.md).
 

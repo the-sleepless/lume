@@ -2,7 +2,7 @@ use smithay::desktop::Window;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::{compositor::with_states, shell::xdg::SurfaceCachedState};
 
-use crate::{shell::panels, state::Lume};
+use crate::{core::xwayland::unmanaged, shell::panels, state::Lume};
 
 pub const GAP: i32 = 8;
 
@@ -57,7 +57,8 @@ impl Lume {
     }
 
     pub fn touched(&self, area: Rectangle<i32, Logical>) -> bool {
-        self.space.elements().any(|window| {
+        let mut windows = self.space.elements().filter(|window| !unmanaged(window));
+        windows.any(|window| {
             let Some(location) = self.space.element_location(window) else {
                 return false;
             };

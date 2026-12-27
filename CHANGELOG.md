@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+## 0.1.0 Beta 8 (2026-12-27)
+
+- Dock icons breathe while their application opens. Right click works on all of them: open or new window, close one or all windows, unpin.
+- A panel that hides stays while a menu, popup or window preview it opened is on screen.
+- The clipboard history and the notifications scroll.
+- The dock's own items have tooltips.
+- Ctrl+Alt+Up maximizes a window that holds half of the screen.
+- Fixed: GPU Screen Recorder's overlay opened small, over black, and left no window with the keyboard. X11 overlays now cover the panels and stay on top, out of the dock, Alt+Tab and Super+D.
+- Fixed: a click on a menu of an X11 application took the keyboard from it, and the menu could end up behind windows.
+- Fixed: X11 windows could be resized beyond their limits, showed no focus mark in the dock, and had an icon apart from the Wayland windows of the same application.
+- Fixed: panels vanished with animations off.
+- Fixed: passing by the edge of the screen brought a hidden panel under the click. It now waits for the pointer to rest there.
+- Fixed: the pointer was missing from the shared screen in applications that do not say how they want it, as browsers do.
+- Fixed: a question to share the screen stayed after its application cancelled it.
+- Fixed: the question to share the screen could name the wrong application when the one asking gave no name.
+- Fixed: with several monitors, a full-screen window hid the panels of all of them, full screen ignored the monitor an application chose, and context menus opened on the first.
+- Fixed: a window closing took the context menu open elsewhere with it, and menus that change size could leave the screen.
+- Fixed: a window sent to the left half could be shorter than one sent to the right.
+- Fixed: the file chooser opened behind the launcher editor.
+- Fixed: names of desktop icons were hard to read in the light theme.
+- Fixed: without gamma tables, the lock screen ignored the brightness and the night light.
+- Fixed: texts left in English, and the application font size described as if it changed Lume.
+- New widgets and the last row of the overview are centred.
+
 ## 0.1.0 Beta 7 (2026-12-27)
 
 - Super+D shows the desktop and, pressed again, brings the windows back.

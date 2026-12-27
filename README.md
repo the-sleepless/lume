@@ -1,6 +1,6 @@
 # Lume
 
-The graphical interface of [Zzzyra](https://github.com/the-sleepless/zzzyra): a Wayland compositor (with XWayland for X11 apps) and desktop environment written in Rust on [Smithay](https://github.com/Smithay/smithay).
+The graphical interface of [Zzzyra](https://github.com/the-sleepless/zzzyra): a Wayland compositor (with XWayland for X11 apps) and desktop environment written in Rust on [Smithay](https://github.com/Smithay/smithay) (a patched copy is in [vendor/](vendor/README.md)).
 
 | | |
 |---|---|
@@ -65,8 +65,7 @@ Details: [docs/INTERFACE.md](docs/INTERFACE.md).
 | Ctrl+Alt+Enter | Terminal |
 | Ctrl+Alt+← / → / ↑ | Left half, right half, maximize |
 | Ctrl+Super+← / → | Previous, next desktop (with Shift, take the window) |
-| Super+D | Show the desktop; again, bring the windows back |
-| Super+W / Super+T | Overview, tiling |
+| Super+D / Super+W / Super+T | Show the desktop (again: bring the windows back), overview, tiling |
 | Print | Screenshot |
 | Alt+Tab / Alt+F4 | Switch windows (hold Alt to choose) and close |
 | Brightness and media keys | Screen brightness; play, pause, next, previous (Spotify) |

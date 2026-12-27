@@ -134,8 +134,14 @@ impl PointerGrab<Lume> for WindowGrab {
                     } else if edges.bottom {
                         area.size.h += delta.y as i32;
                     }
-                    area.size.w = area.size.w.max(120);
-                    area.size.h = area.size.h.max(80);
+                    let least = surface.min_size().unwrap_or_default();
+                    let most = surface.max_size().unwrap_or_default();
+                    let limit = |value: i32, least: i32, most: i32| {
+                        let most = if most > 0 { most } else { i32::MAX };
+                        value.min(most).max(least)
+                    };
+                    area.size.w = limit(area.size.w, least.w.max(120), most.w);
+                    area.size.h = limit(area.size.h, least.h.max(80), most.h);
                     if edges.left {
                         area.loc.x = initial.loc.x + initial.size.w - area.size.w;
                     }

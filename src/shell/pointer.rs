@@ -20,6 +20,8 @@ pub struct Pointer {
     /// What the shell wants under the pointer; `None` leaves it to the client.
     hover: Option<CursorIcon>,
     launching: Option<Instant>,
+    /// The application being launched, when it is known.
+    opening: Option<String>,
 }
 
 /// The hand over what can be clicked.
@@ -33,11 +35,27 @@ pub fn clickable(yes: bool) -> CursorIcon {
 
 impl Lume {
     pub fn expect_window(&mut self) {
+        self.shell.pointer.opening = None;
         self.shell.pointer.launching = Some(Instant::now());
+    }
+
+    /// `expect_window` of a known application, whose dock icon shows it.
+    pub fn expect_app(&mut self, id: &str) {
+        self.expect_window();
+        let id = id.trim_end_matches(".desktop").to_string();
+        self.shell.pointer.opening = Some(id);
+    }
+
+    /// The application being opened and for how long.
+    pub fn opening(&self) -> Option<(&str, f32)> {
+        let pointer = &self.shell.pointer;
+        let waited = pointer.launching?.elapsed();
+        (waited < PATIENCE).then_some((pointer.opening.as_deref()?, waited.as_secs_f32()))
     }
 
     pub fn window_arrived(&mut self) {
         self.shell.pointer.launching = None;
+        self.shell.pointer.opening = None;
     }
 
     pub fn refresh_pointer(&mut self) {

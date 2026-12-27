@@ -135,6 +135,9 @@ msgstr "No poner nunca en mosaico"
 msgid "Close"
 msgstr "Cerrar"
 
+msgid "Close all windows"
+msgstr "Cerrar todas las ventanas"
+
 msgid "Unpin from panel"
 msgstr "Desfijar del panel"
 
@@ -1573,7 +1576,7 @@ msgid "Application language"
 msgstr "Idioma"
 
 msgid "Applies to apps opened from now on"
-msgstr "Se aplica a Lume y a las apps que abras"
+msgstr "Se aplica a las apps que abras a partir de ahora"
 
 msgid "Region"
 msgstr "Región"
@@ -2009,3 +2012,21 @@ msgstr "Atenúa la imagen del monitor"
 
 msgid "Chosen"
 msgstr "Elegida"
+
+msgid "Up"
+msgstr "Arriba"
+
+msgid "Down"
+msgstr "Abajo"
+
+msgid "Super+Space"
+msgstr "Super+Espacio"
+
+msgid "Space"
+msgstr "Espacio"
+
+msgid "No picture"
+msgstr "Sin imagen"
+
+msgid "Drawn by Lume"
+msgstr "Dibujado por Lume"

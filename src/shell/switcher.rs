@@ -7,7 +7,7 @@ use smithay::{
 };
 
 use crate::{
-    core::xwayland::unmanaged,
+    core::xwayland::{is_overlay, unmanaged},
     services::apps,
     shell::{
         decor::title_and_app,
@@ -64,7 +64,7 @@ impl Lume {
             .space
             .elements()
             .rev()
-            .filter(|window| !unmanaged(window))
+            .filter(|window| !unmanaged(window) && !is_overlay(window))
             .cloned()
             .chain(
                 self.windows

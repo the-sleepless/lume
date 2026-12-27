@@ -21,4 +21,5 @@ pub mod tty;
 pub mod wake;
 pub mod windows;
 pub mod winit;
+pub mod x11_state;
 pub mod xwayland;

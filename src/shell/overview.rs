@@ -163,8 +163,14 @@ impl Lume {
                 )
                     .into();
                 let (column, row) = (index as i32 % columns, index as i32 / columns);
+                // A last row that is not full stays in the middle.
+                let spare = if row + 1 == rows {
+                    (columns * rows - count) * cell.0 / 2
+                } else {
+                    0
+                };
                 let mut location: Point<i32, Logical> = (
-                    32 + column * cell.0 + (cell.0 - shown.w) / 2,
+                    32 + spare + column * cell.0 + (cell.0 - shown.w) / 2,
                     top + row * cell.1 + (cell.1 - NAME - shown.h) / 2,
                 )
                     .into();

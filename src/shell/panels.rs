@@ -1,6 +1,9 @@
 use crate::shell::pointer::clickable;
 use smithay::input::pointer::CursorIcon;
-use std::{collections::HashMap, collections::HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::{Duration, Instant},
+};
 
 use crate::shell::theme::Sprite;
 use smithay::{
@@ -37,6 +40,9 @@ const ELSEWHERE: i32 = 14;
 const GLOW: i32 = 7;
 const SPACER_HANDLE: i32 = 16;
 const DRAG_THRESHOLD: f64 = 8.0;
+/// How long the pointer stays at the edge before a hidden panel comes. One that
+/// only overshoots a button there must not get a panel under its click.
+const DWELL: Duration = Duration::from_millis(180);
 
 type Layer = (Sprite, Point<i32, Logical>, f32);
 
@@ -44,6 +50,8 @@ type Layer = (Sprite, Point<i32, Logical>, f32);
 struct Entry {
     index: usize,
     id: String,
+    /// The application of a group of windows.
+    app: String,
     window: Option<Window>,
     windows: Vec<Window>,
     tray: Option<tray::Item>,
@@ -58,6 +66,7 @@ pub struct Cell {
     pub windows: Vec<Window>,
     pub index: usize,
     pub id: String,
+    app: String,
     pub window: Option<Window>,
     pub tray: Option<tray::Item>,
     pub desktop: Option<usize>,
@@ -70,7 +79,7 @@ pub type SlidingPanel = (Spec, Rectangle<i32, Logical>, Rectangle<i32, Logical>)
 impl Cell {
     pub fn key(&self) -> String {
         match &self.window {
-            Some(window) => format!("tasks:{}", title_and_app(window).1),
+            Some(_) => format!("tasks:{}", self.app),
             None => self.id.clone(),
         }
     }
@@ -99,6 +108,8 @@ pub struct Drag {
 pub struct Panels {
     pub list: Vec<Spec>,
     pub revealed: HashSet<u32>,
+    /// Hidden panels with the pointer at their edge, and since when.
+    waiting: HashMap<u32, Instant>,
     slide: HashMap<u32, f32>,
     pub hover: Option<Spot>,
     pub lifts: HashMap<(u32, usize, usize), f32>,
@@ -114,6 +125,7 @@ impl Panels {
         Self {
             list: panels::load(),
             revealed: HashSet::new(),
+            waiting: HashMap::new(),
             slide: HashMap::new(),
             hover: None,
             lifts: HashMap::new(),
@@ -146,12 +158,6 @@ impl Panels {
             .find(|panel| panel.items.iter().any(|item| item == "tasks"))
             .or(self.list.last())
             .map(|panel| panel.id)
-    }
-
-    pub fn pinned(&self, id: &str) -> bool {
-        self.list
-            .iter()
-            .any(|panel| panel.items.iter().any(|item| item == id))
     }
 }
 
@@ -279,6 +285,42 @@ impl Lume {
         }
     }
 
+    /// The application an item of a panel opens, without `.desktop`.
+    pub fn app_of_item(&self, item: &str) -> Option<String> {
+        Some(match item {
+            "files" => "org.kde.dolphin".to_string(),
+            "monitor" => "org.kde.plasma-systemmonitor".to_string(),
+            "settings" => crate::services::apps::SETTINGS_APP
+                .trim_end_matches(".desktop")
+                .to_string(),
+            "terminal" => {
+                let terminal = self.terminal();
+                let known = self.shell.menu.id_for(&terminal);
+                known.map_or(terminal, |id| id.trim_end_matches(".desktop").to_string())
+            }
+            item => item.strip_suffix(".desktop")?.to_string(),
+        })
+    }
+
+    /// The item that already opens this application in some panel.
+    pub fn pinned_as(&self, id: &str) -> Option<String> {
+        let app = id.trim_end_matches(".desktop");
+        let mut items = self.shell.panels.list.iter().flat_map(|panel| &panel.items);
+        items
+            .find(|item| self.app_of_item(item).as_deref() == Some(app))
+            .cloned()
+    }
+
+    /// The windows of the application this item opens, on every desktop.
+    pub fn windows_of_item(&self, item: &str) -> Vec<Window> {
+        self.windows
+            .open
+            .iter()
+            .filter(|window| self.item_runs(item, window))
+            .cloned()
+            .collect()
+    }
+
     fn pinned_somewhere(&self, window: &Window) -> bool {
         self.shell
             .panels
@@ -288,7 +330,7 @@ impl Lume {
             .any(|item| self.item_runs(item, window))
     }
 
-    fn task_groups(&self) -> Vec<Vec<Window>> {
+    fn task_groups(&self) -> Vec<(String, Vec<Window>)> {
         let mut groups: Vec<(String, Vec<Window>)> = Vec::new();
         for window in &self.windows.open {
             if self.desktop_of(window) != self.windows.current
@@ -297,7 +339,9 @@ impl Lume {
             {
                 continue;
             }
+            // The same application may name itself differently on X11.
             let app = title_and_app(window).1;
+            let app = self.shell.menu.id_for(&app).unwrap_or(app);
             match groups
                 .iter_mut()
                 .find(|(other, _)| !app.is_empty() && *other == app)
@@ -306,7 +350,16 @@ impl Lume {
                 None => groups.push((app, vec![window.clone()])),
             }
         }
-        groups.into_iter().map(|(_, list)| list).collect()
+        groups
+    }
+
+    /// The windows that share the dock icon of this one.
+    pub fn group_of(&self, window: &Window) -> Vec<Window> {
+        self.task_groups()
+            .into_iter()
+            .map(|(_, windows)| windows)
+            .find(|windows| windows.contains(window))
+            .unwrap_or_default()
     }
 
     fn entries(&self, spec: &Spec) -> Vec<Entry> {
@@ -320,6 +373,7 @@ impl Lume {
             let plain = Entry {
                 index,
                 id: id.clone(),
+                app: String::new(),
                 window: None,
                 windows: Vec::new(),
                 tray: None,
@@ -336,8 +390,9 @@ impl Lume {
                 })),
                 "tasks" => {
                     let focused = self.focused_window();
-                    entries.extend(self.task_groups().into_iter().map(|windows| {
+                    entries.extend(self.task_groups().into_iter().map(|(app, windows)| {
                         Entry {
+                            app,
                             window: windows
                                 .iter()
                                 .find(|window| Some(*window) == focused.as_ref())
@@ -373,13 +428,7 @@ impl Lume {
                 }
                 app if app.ends_with(".desktop") && !self.shell.menu.has(app) => {}
                 item if is_launcher(item) => entries.push(Entry {
-                    windows: self
-                        .windows
-                        .open
-                        .iter()
-                        .filter(|window| self.item_runs(item, window))
-                        .cloned()
-                        .collect(),
+                    windows: self.windows_of_item(item),
                     ..plain
                 }),
                 _ => entries.push(plain),
@@ -486,29 +535,44 @@ impl Lume {
         frames
     }
 
-    fn hidden(&self, spec: &Spec, area: Rectangle<i32, Logical>, covered: bool) -> bool {
+    /// Something this panel opened is still on screen, so it cannot leave.
+    fn holds_open(&self, panel: u32) -> bool {
+        let shell = &self.shell;
+        (shell.menu.open && shell.panels.menu_from == Some(panel))
+            || shell.context.as_ref().and_then(|context| context.panel) == Some(panel)
+            || shell.flyout.as_ref().and_then(|flyout| flyout.from) == Some(panel)
+            || shell.panels.preview.as_ref().and_then(Preview::over) == Some(panel)
+            || shell.panels.drag.as_ref().map(|drag| drag.panel) == Some(panel)
+    }
+
+    fn hidden(&self, spec: &Spec, area: Rectangle<i32, Logical>) -> bool {
+        let covered = self
+            .output_area(&spec.monitor)
+            .is_some_and(|screen| self.covered(screen));
         let visibility = if covered { 1 } else { spec.visibility };
-        let revealed = self.shell.panels.revealed.contains(&spec.id)
-            || (self.shell.menu.open && self.shell.panels.menu_from == Some(spec.id));
+        let revealed = self.shell.panels.revealed.contains(&spec.id) || self.holds_open(spec.id);
         self.tucked_away(visibility, revealed, area)
     }
 
     pub fn visible_panels(&self) -> Vec<(Spec, Rectangle<i32, Logical>)> {
-        let covered = self.covered();
         self.frames()
             .into_iter()
-            .filter(|(spec, area)| !self.hidden(spec, *area, covered))
+            .filter(|(spec, area)| !self.hidden(spec, *area))
             .collect()
     }
 
     pub fn advance_panels(&mut self, travel: f32) {
-        let covered = self.covered();
+        let panels = &mut self.shell.panels;
+        panels.waiting.retain(|id, since| {
+            let arrived = since.elapsed() >= DWELL;
+            if arrived {
+                panels.revealed.insert(*id);
+            }
+            crate::core::wake::wake();
+            !arrived
+        });
         for (spec, area) in self.frames() {
-            let target = if self.hidden(&spec, area, covered) {
-                1.0
-            } else {
-                0.0
-            };
+            let target = if self.hidden(&spec, area) { 1.0 } else { 0.0 };
             let slide = self.shell.panels.slide.entry(spec.id).or_insert(target);
             *slide = render::approach(*slide, target, travel);
             if *slide != target {
@@ -532,7 +596,13 @@ impl Lume {
                     return None;
                 }
                 let gap = if spec.floating == 1 { GAP } else { 0 };
-                let distance = (render::ease(slide) * (depth(&spec) + gap + 2) as f32) as i32;
+                // Without animations `ease` is always at the end.
+                let gone = if slide > 0.0 {
+                    render::ease(slide)
+                } else {
+                    0.0
+                };
+                let distance = (gone * (depth(&spec) + gap + 2) as f32) as i32;
                 let mut area = rest;
                 area.loc += retreat(spec.edge, distance);
                 Some((spec, rest, area))
@@ -565,6 +635,7 @@ impl Lume {
         for Entry {
             index,
             id,
+            app,
             window,
             windows,
             tray,
@@ -603,6 +674,7 @@ impl Lume {
             cells.push(Cell {
                 index,
                 id,
+                app,
                 window,
                 windows,
                 tray,
@@ -687,8 +759,17 @@ impl Lume {
             };
             let beside =
                 |slack: i32| along < (start - slack) as f64 || along >= (end + slack) as f64;
-            if distance <= 2.0 && !beside(0) {
-                self.shell.panels.revealed.insert(spec.id);
+            let at_edge = distance <= 2.0 && !beside(0);
+            if !at_edge {
+                self.shell.panels.waiting.remove(&spec.id);
+            }
+            if at_edge {
+                if self.hidden(&spec, area) {
+                    let waiting = &mut self.shell.panels.waiting;
+                    waiting.entry(spec.id).or_insert_with(Instant::now);
+                } else {
+                    self.shell.panels.revealed.insert(spec.id);
+                }
             } else if distance > (depth(&spec) + 4) as f64 || beside(depth(&spec)) {
                 self.shell.panels.revealed.remove(&spec.id);
             }
@@ -999,9 +1080,9 @@ impl Lume {
                 (base.size.w + grow * 2, base.size.h + grow * 2).into(),
             );
             if let Some(window) = &cell.window {
-                let focused = window
-                    .toplevel()
-                    .is_some_and(|t| Some(t.wl_surface()) == focus.as_ref());
+                let focused = cell.windows.iter().any(|window| {
+                    crate::core::xwayland::surface_of(window).is_some_and(|s| Some(s) == focus)
+                });
                 let minimized = self.windows.minimized.iter().any(|(w, ..)| w == window);
                 let alpha = if minimized { 0.5 } else { 1.0 };
                 layers.push((self.window_icon(window, cell.area.size.w), location, alpha));
@@ -1014,7 +1095,12 @@ impl Lume {
                 layers.push((self.tray_art(item, size, hovered), location, 1.0));
                 continue;
             }
-            layers.push((self.item_art(spec, &cell, &status, hovered), location, 1.0));
+            let strength = self.opening_strength(&cell);
+            layers.push((
+                self.item_art(spec, &cell, &status, hovered),
+                location,
+                strength,
+            ));
             if !cell.windows.is_empty() {
                 let focused = cell.windows.iter().any(|window| {
                     crate::core::xwayland::surface_of(window).is_some_and(|s| Some(s) == focus)
@@ -1043,6 +1129,21 @@ impl Lume {
             canvas.rounded((0, 0, width, height), radius, soft());
         });
         Some((buffer, whole.loc, 1.0))
+    }
+
+    /// How visible the icon is: it breathes while its application opens.
+    fn opening_strength(&self, cell: &Cell) -> f32 {
+        let Some((app, waited)) = self.opening() else {
+            return 1.0;
+        };
+        if self.app_of_item(&cell.id).as_deref() != Some(app) {
+            return 1.0;
+        }
+        if crate::services::settings::motion().is_none() {
+            return 0.5;
+        }
+        crate::core::wake::wake();
+        breath(waited)
     }
 
     /// What this item opened is still open.
@@ -1407,6 +1508,11 @@ fn clock(
     canvas.raw(&strong, &status.time, at, width, text());
 }
 
+/// From full to faint and back in 0.9 s, starting full.
+fn breath(seconds: f32) -> f32 {
+    0.675 + 0.325 * (seconds * std::f32::consts::TAU / 0.9).cos()
+}
+
 /// Side of a status icon in a cell of this size.
 fn status_icon(width: i32, height: i32) -> i32 {
     (width.min(height) * 3 / 4).clamp(16, 28)
@@ -1467,4 +1573,16 @@ fn battery(canvas: &mut Canvas, (x, y): (i32, i32), size: i32, level: u32, charg
     let tall = (size * 4 / 24).max(3);
     let area = (x + size * 6 / 24, y + (size - tall) / 2, left, tall);
     canvas.rounded(area, 1, if charging { accent() } else { color });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_opening_icon_starts_whole_and_never_disappears() {
+        assert_eq!(breath(0.0), 1.0);
+        assert!((breath(0.45) - 0.35).abs() < 0.001);
+        assert!((0..100).all(|step| breath(step as f32 / 20.0) >= 0.349));
+    }
 }

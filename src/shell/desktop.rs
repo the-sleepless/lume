@@ -525,7 +525,8 @@ impl Lume {
                     cell.0,
                     theme::pick([0, 0, 0, 190], [255, 255, 255, 190]),
                 );
-                canvas.raw(font, &label, (x, size + 26), cell.0, WHITE);
+                let color = theme::pick(WHITE, [30, 32, 36, 255]);
+                canvas.raw(font, &label, (x, size + 26), cell.0, color);
             });
             match offset.filter(|_| selected) {
                 Some(offset) => layers.push((buffer, area.loc + offset, 0.8)),

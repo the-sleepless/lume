@@ -2,8 +2,8 @@ use std::{borrow::Cow, io::Write, os::fd::OwnedFd, process::Stdio, sync::Arc, th
 
 use smithay::{
     backend::input::KeyState,
-    delegate_xwayland_shell,
-    desktop::{PopupKind, Window},
+    delegate_xwayland_keyboard_grab, delegate_xwayland_shell,
+    desktop::{PopupKind, Window, space::RenderZindex},
     input::{
         Seat,
         keyboard::{KeyboardTarget, KeysymHandle, ModifiersState},
@@ -23,6 +23,7 @@ use smithay::{
                 request_primary_client_selection, set_primary_selection,
             },
         },
+        xwayland_keyboard_grab::XWaylandKeyboardGrabHandler,
         xwayland_shell::{XWaylandShellHandler, XWaylandShellState},
     },
     xwayland::{
@@ -31,6 +32,7 @@ use smithay::{
     },
 };
 
+use crate::core::x11_state::Reader;
 use crate::{core::grab::Edges, core::layout::fit, core::render::Effect, state::Lume};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -138,6 +140,15 @@ pub fn unmanaged(window: &Window) -> bool {
         .is_some_and(X11Surface::is_override_redirect)
 }
 
+/// Marks an X11 window that is an overlay, such as GPU Screen Recorder's.
+struct Overlay;
+
+/// Overlays take the focus but stay over the windows, on every desktop, and
+/// out of the dock, Alt+Tab, the overview and "Show the desktop".
+pub fn is_overlay(window: &Window) -> bool {
+    window.user_data().get::<Overlay>().is_some()
+}
+
 fn report<E: std::fmt::Display>(result: Result<(), E>) {
     if let Err(error) = result {
         eprintln!("xwayland: {error}");
@@ -173,6 +184,9 @@ impl Lume {
                                     Ok(wm) => {
                                         state.xwm = Some(wm);
                                         state.x11_display = Some(display_number);
+                                        state.x11_state = Reader::start(display_number)
+                                            .inspect_err(|error| eprintln!("xwayland: {error}"))
+                                            .ok();
                                         state.share_display();
                                     }
                                     Err(error) => eprintln!("xwayland: {error}"),
@@ -213,6 +227,17 @@ impl Lume {
             .cloned()
     }
 
+    /// Takes the keyboard back from an X11 window that grabbed it: until then
+    /// every change of focus is ignored, even once that window is gone.
+    pub fn end_x11_grab(&mut self) {
+        if let Some(keyboard) = self.seat.get_keyboard()
+            && keyboard.is_grabbed()
+            && matches!(keyboard.current_focus(), Some(Focus::X11(_)))
+        {
+            keyboard.unset_grab(self);
+        }
+    }
+
     fn remove_x11(&mut self, surface: &X11Surface) {
         if let Some(window) = self.x11_window(surface) {
             self.forget_window(&window);
@@ -246,6 +271,20 @@ impl XWaylandShellHandler for Lume {
 
 delegate_xwayland_shell!(Lume);
 
+/// Games and overlays that take the whole keyboard.
+impl XWaylandKeyboardGrabHandler for Lume {
+    fn keyboard_focus_for_xsurface(&self, surface: &WlSurface) -> Option<Focus> {
+        self.space
+            .elements()
+            .filter_map(Window::x11_surface)
+            .find(|window| window.wl_surface().as_ref() == Some(surface))
+            .cloned()
+            .map(Focus::X11)
+    }
+}
+
+delegate_xwayland_keyboard_grab!(Lume);
+
 impl XwmHandler for Lume {
     fn xwm_state(&mut self, _xwm: XwmId) -> &mut X11Wm {
         self.xwm.as_mut().expect("X11 window manager missing")
@@ -260,9 +299,28 @@ impl XwmHandler for Lume {
         if self.x11_window(&surface).is_some() {
             return;
         }
+        // After `set_mapped`, which sends what Smithay still held back and so
+        // lets XWayland answer others. The focus below replaces the property.
+        let wanted = self
+            .x11_state
+            .as_ref()
+            .map(|reader| reader.wanted(surface.window_id()));
+        if let Some(wanted) = wanted {
+            if wanted.fullscreen {
+                report(surface.set_fullscreen(true));
+            }
+            if wanted.maximized {
+                report(surface.set_maximized(true));
+            }
+        }
         self.window_arrived();
         let geometry = surface.geometry();
         let window = Window::new_x11_window(surface.clone());
+        let overlay = wanted.is_some_and(|wanted| wanted.overlay);
+        if overlay {
+            window.user_data().insert_if_missing(|| Overlay);
+            window.override_z_index(RenderZindex::Top as u8);
+        }
         let parent = surface.is_transient_for().and_then(|id| {
             self.space
                 .elements()
@@ -301,8 +359,11 @@ impl XwmHandler for Lume {
         }
         report(surface.configure(Rectangle::new(location, size)));
         self.space.map_element(window.clone(), location, true);
-        self.windows.open.push(window.clone());
-        self.windows.unruled.push(window.clone());
+        // The dock and the rules are for the user's windows.
+        if !overlay {
+            self.windows.open.push(window.clone());
+            self.windows.unruled.push(window.clone());
+        }
         self.animate(window.clone(), Effect::Open);
         self.focus(Some(window));
     }
@@ -310,7 +371,9 @@ impl XwmHandler for Lume {
     fn mapped_override_redirect_window(&mut self, _xwm: XwmId, surface: X11Surface) {
         let location = surface.geometry().loc;
         let window = Window::new_x11_window(surface);
-        self.space.map_element(window, location, true);
+        // Menus and overlays stay over the windows raised after them.
+        window.override_z_index(RenderZindex::Overlay as u8);
+        self.space.map_element(window, location, false);
     }
 
     fn unmapped_window(&mut self, _xwm: XwmId, surface: X11Surface) {
@@ -356,7 +419,7 @@ impl XwmHandler for Lume {
         if surface.is_override_redirect()
             && let Some(window) = self.x11_window(&surface)
         {
-            self.space.map_element(window, geometry.loc, true);
+            self.space.map_element(window, geometry.loc, false);
         }
     }
 
@@ -394,6 +457,10 @@ impl XwmHandler for Lume {
     }
 
     fn minimize_request(&mut self, _xwm: XwmId, surface: X11Surface) {
+        // Without a dock icon nothing would bring an overlay back.
+        if self.x11_window(&surface).is_some_and(|w| is_overlay(&w)) {
+            return;
+        }
         if let Some(surface) = surface.wl_surface() {
             self.minimize(&surface);
         }

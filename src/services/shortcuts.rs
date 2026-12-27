@@ -360,8 +360,12 @@ pub fn names(mods: u32, sym: u32) -> Vec<String> {
         "Return" => "Enter".into(),
         "Escape" => "Esc".into(),
         "period" => ".".into(),
-        "Tab" | "Left" | "Right" | "Up" | "Down" => name.clone(),
-        other => other.to_uppercase(),
+        other if other.chars().count() == 1 => other.to_uppercase(),
+        other => {
+            let mut letters = other.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            first.unwrap_or_default() + letters.as_str()
+        }
     });
     parts
 }

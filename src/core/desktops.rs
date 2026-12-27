@@ -6,7 +6,7 @@ use smithay::{
 use crate::{
     core::{
         render::Effect,
-        xwayland::{surface_of, unmanaged},
+        xwayland::{is_overlay, surface_of, unmanaged},
     },
     services::settings,
     state::Lume,
@@ -31,7 +31,7 @@ impl Lume {
         if desktop == self.windows.current {
             self.space
                 .elements()
-                .filter(|window| !unmanaged(window))
+                .filter(|window| !unmanaged(window) && !is_overlay(window))
                 .filter_map(|window| Some((window.clone(), self.space.element_location(window)?)))
                 .collect()
         } else {

@@ -34,6 +34,13 @@ pub struct Preview {
     left: Option<Instant>,
 }
 
+impl Preview {
+    /// The panel it stands on, once it shows.
+    pub fn over(&self) -> Option<u32> {
+        self.shown.then_some(self.panel)
+    }
+}
+
 struct Card {
     window: Window,
     area: Rectangle<i32, Logical>,

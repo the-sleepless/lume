@@ -22,6 +22,7 @@ use smithay::{
 use crate::{
     core::{
         clipboard::Clipboard, globals::Globals, input::Taken, outputs::Outputs, windows::Windows,
+        x11_state::Reader,
     },
     services::{Services, settings},
     shell::Shell,
@@ -36,6 +37,7 @@ pub struct Lume {
     pub handle: LoopHandle<'static, Lume>,
     pub xwm: Option<X11Wm>,
     pub x11_display: Option<u32>,
+    pub x11_state: Option<Reader>,
     pub environment_watcher: Option<std::process::Child>,
     pub clipboard: Clipboard,
     pub last_input: Instant,
@@ -115,6 +117,7 @@ impl Lume {
             handle: event_loop.handle(),
             xwm: None,
             x11_display: None,
+            x11_state: None,
             environment_watcher: None,
             clipboard: Clipboard::new(),
             last_input: Instant::now(),

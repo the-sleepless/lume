@@ -235,7 +235,7 @@ fn desktop_rows(prefs: &Prefs) -> Vec<Row> {
     vec![
         heading("Wallpaper"),
         row(
-            "Wallpaper",
+            "Drawn by Lume",
             WALLPAPER.options[prefs.value(&WALLPAPER)],
             Control::Wallpapers(&WALLPAPER),
         ),
@@ -1537,7 +1537,7 @@ impl View<'_> {
             }
             Control::Picture(key, name) => {
                 let shown = if name.is_empty() {
-                    "None"
+                    "No picture"
                 } else {
                     name.as_str()
                 };

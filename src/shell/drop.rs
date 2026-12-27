@@ -192,7 +192,9 @@ impl Lume {
             && self.preview_area().is_none();
         let position = self.seat.get_pointer()?.current_location();
         let hovered = idle.then(|| self.spot_at(position)).flatten();
-        let Some((spot, cell)) = hovered.filter(|(_, cell)| cell.id.ends_with(".desktop")) else {
+        let Some((spot, cell)) =
+            hovered.filter(|(_, cell)| cell.id == "menu" || self.app_of_item(&cell.id).is_some())
+        else {
             self.shell.drops.tooltip = None;
             return None;
         };
@@ -206,7 +208,11 @@ impl Lume {
         if since.elapsed().as_secs_f32() < DELAY {
             return None;
         }
-        let description = self.shell.menu.description_of(&cell.id)?.to_string();
+        let described = self
+            .app_of_item(&cell.id)
+            .and_then(|app| self.shell.menu.id_for(&app))
+            .and_then(|id| self.shell.menu.description_of(&id).map(str::to_string));
+        let description = described.unwrap_or_else(|| crate::shell::edit::item_name(&cell.id));
         let width = (theme::text_width(self.shell.art.font.as_ref(), &description) + 24).min(420);
         let size = Size::from((width, 30));
         let buffer = self.shell.art.cached(
