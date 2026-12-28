@@ -1,0 +1,62 @@
+#!/bin/bash
+# Writes what the Development page of the settings allows. Run by Lume through
+# pkexec: the file belongs to root because any program can write to the user's
+# own settings.
+set -euo pipefail
+export PATH=/usr/bin
+
+folder=/etc/lume/development
+user=${PKEXEC_UID:-}
+[[ $EUID -eq 0 && $user =~ ^[0-9]+$ ]] || { echo "started by Lume, with pkexec" >&2; exit 2; }
+file=$folder/$user
+
+refuse() {
+    echo "refused: $1" >&2
+    exit 2
+}
+
+declare -A values=()
+if [[ -f $file ]]; then
+    while IFS='=' read -r key value; do
+        [[ $key =~ ^[a-z-]+$ && $value =~ ^[0-9]$ ]] && values[$key]=$value
+    done <"$file"
+fi
+
+case ${1:-} in
+set)
+    shift
+    for entry in "$@"; do
+        [[ $entry =~ ^(on|server|time|injection-time|logs|state|screen|applications|elements|input|settings|commands|administrator)=([0-9])$ ]] || refuse "$entry"
+        key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
+        case $key in
+        time | injection-time) most=4 ;;
+        on | server | administrator) most=1 ;;
+        *) most=2 ;;
+        esac
+        ((value <= most)) || refuse "$entry"
+        values[$key]=$value
+    done
+    ;;
+inject)
+    [[ $# -eq 1 ]] || refuse "$*"
+    values[injection]=1
+    ;;
+stop)
+    [[ $# -eq 2 && $2 == @(server|injection) ]] || refuse "$*"
+    values[$2]=0
+    ;;
+*) refuse "${1:-nothing}" ;;
+esac
+
+install -d -m755 /etc/lume "$folder"
+if [[ ${values[on]:-0} == 0 ]]; then
+    rm -f "$file"
+    exit 0
+fi
+new=$(mktemp "$folder/.new.XXXXXX")
+trap 'rm -f "$new"' EXIT
+for key in "${!values[@]}"; do
+    echo "$key=${values[$key]}"
+done | sort >"$new"
+chmod 644 "$new"
+mv "$new" "$file"

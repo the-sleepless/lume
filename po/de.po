@@ -675,11 +675,8 @@ msgstr "Bluetooth"
 msgid "Sound"
 msgstr "Klang"
 
-msgid "Power and session"
-msgstr "Energie und Sitzung"
-
-msgid "Startup"
-msgstr "Autostart"
+msgid "Account and power"
+msgstr "Konto und Energie"
 
 msgid "Language and region"
 msgstr "Sprache und Region"
@@ -687,8 +684,7 @@ msgstr "Sprache und Region"
 msgid "Accessibility"
 msgstr "Barrierefreiheit"
 
-msgid "About and updates"
-msgstr "Info und Updates"
+
 
 msgid "Effects & Animations"
 msgstr "Effekte und Animationen"
@@ -2030,3 +2026,504 @@ msgstr "Kein Bild"
 
 msgid "Drawn by Lume"
 msgstr "Von Lume gezeichnet"
+
+msgid "Screenshot and clipboard"
+msgstr "Foto und Ablage"
+
+msgid "Windows and tools"
+msgstr "Fenster und Werkzeuge"
+
+msgid "Default applications"
+msgstr "Standardanwendungen"
+
+msgid "Desktops and tiling"
+msgstr "Arbeitsflächen und Kacheln"
+
+msgid "Frame generation"
+msgstr "Bildgenerierung"
+
+msgid "Frame generation is off"
+msgstr "Bildgenerierung ist aus"
+
+msgid "lume-framegen is not installed"
+msgstr "lume-framegen ist nicht installiert"
+
+msgid "it did not start"
+msgstr "Sie ist nicht gestartet"
+
+msgid "the graphics card cannot keep up"
+msgstr "Die Grafikkarte kommt nicht mit"
+
+msgid "its program ended"
+msgstr "Ihr Programm wurde beendet"
+
+msgid "it sent something unexpected"
+msgstr "Ihr Programm hat unerwartet geantwortet"
+
+msgid "this card cannot share frames"
+msgstr "Diese Karte kann keine Bilder teilen"
+
+msgid "Only works in the direct hardware session."
+msgstr "Funktioniert nur in der direkten Hardware-Sitzung."
+
+msgid "Creates frames between those of a game, for smoother motion"
+msgstr "Erzeugt Bilder zwischen denen des Spiels, für flüssigere Bewegung"
+
+msgid "Works while one of these applications fills the screen."
+msgstr "Wirkt, solange eine dieser Anwendungen den Bildschirm füllt."
+
+msgid "Frame rate"
+msgstr "Bildrate"
+
+msgid "Mode"
+msgstr "Modus"
+
+msgid "Fixed multiplies the frames; adaptive aims at a number"
+msgstr "Fest vervielfacht die Bilder; adaptiv strebt eine Zahl an"
+
+msgid "Multiplier"
+msgstr "Multiplikator"
+
+msgid "Target"
+msgstr "Ziel"
+
+msgid "Frames per second on the screen"
+msgstr "Bilder pro Sekunde auf dem Bildschirm"
+
+msgid "FPS limit"
+msgstr "FPS-Grenze"
+
+msgid "The most the game itself draws"
+msgstr "Das Höchste, was das Spiel selbst zeichnet"
+
+msgid "VSync"
+msgstr "VSync"
+
+msgid "On this screen"
+msgstr "Auf diesem Bildschirm"
+
+msgid "Quality"
+msgstr "Qualität"
+
+msgid "Scale"
+msgstr "Skalierung"
+
+msgid "Lower is lighter; above 100% is better and much heavier"
+msgstr "Niedriger ist leichter; über 100 % besser, aber schwer"
+
+msgid "Frames shown for each one of the game"
+msgstr "Gezeigte Bilder für jedes Bild des Spiels"
+
+msgid "Limit the game"
+msgstr "Spiel begrenzen"
+
+msgid "Off uses the limit of the game itself"
+msgstr "Aus nutzt die Grenze des Spiels selbst"
+
+msgid "Each game starts with it off, showing only the FPS. The shortcut turns it on."
+msgstr "Jedes Spiel startet ohne sie und zeigt nur die FPS. Das Tastenkürzel schaltet sie ein."
+
+msgid "Options for your computer"
+msgstr "Optionen für deinen Computer"
+
+msgid "Measures the graphics card and picks the options below"
+msgstr "Misst die Grafikkarte und wählt die Optionen unten"
+
+msgid "Use recommended"
+msgstr "Empfohlene nutzen"
+
+msgid "Measuring…"
+msgstr "Messung läuft…"
+
+msgid "Options picked for your card. Apply to use them."
+msgstr "Optionen für deine Karte gewählt. Zum Nutzen anwenden."
+
+msgid "You already use what is recommended."
+msgstr "Du nutzt bereits die empfohlenen Optionen."
+
+msgid "This card cannot generate frames"
+msgstr "Diese Karte kann keine Bilder erzeugen"
+
+msgid "Applied to the open game. Restarting it gives a better result."
+msgstr "Auf das offene Spiel angewendet. Ein Neustart des Spiels bringt ein besseres Ergebnis."
+
+msgid "The refresh rate of the screen holds the frames back. Turn VSync off to go over it."
+msgstr "Die Bildwiederholrate begrenzt die Bilder. Schalte VSync aus, um darüber zu gehen."
+
+msgid "Less delay (experimental)"
+msgstr "Weniger Verzögerung (experimentell)"
+
+msgid "Holds the game before it draws. If it stutters, turn it off"
+msgstr "Hält das Spiel vor dem Zeichnen an. Bei Rucklern ausschalten"
+
+msgid "Zzzyra and Lume"
+msgstr "Zzzyra und Lume"
+
+msgid "System version"
+msgstr "Systemversion"
+
+msgid "Checking…"
+msgstr "Suche läuft…"
+
+msgid "Everything is up to date"
+msgstr "Alles ist aktuell"
+
+msgid "There is a new version"
+msgstr "Es gibt eine neue Version"
+
+msgid "What is new"
+msgstr "Neuigkeiten"
+
+msgid "Update"
+msgstr "Aktualisieren"
+
+msgid "Updated. Sign out to start the new version."
+msgstr "Aktualisiert. Melde dich ab, um die neue Version zu starten."
+
+msgid "Update programs and kernel first"
+msgstr "Aktualisiere zuerst Programme und Kernel"
+
+msgid "New versions"
+msgstr "Neue Versionen"
+
+msgid "When I check"
+msgstr "Wenn ich suche"
+
+msgid "Remind me"
+msgstr "Erinnern"
+
+msgid "Waits when programs have to be updated first, and tells you."
+msgstr "Wartet, wenn zuerst Programme aktualisiert werden müssen, und sagt es dir."
+
+msgid "{}. Install it in Settings > Updates."
+msgstr "{}. Installiere sie unter Einstellungen > Aktualisierungen."
+
+msgid "Zzzyra was updated"
+msgstr "Zzzyra wurde aktualisiert"
+
+msgid "Sign out to start the new version of Lume."
+msgstr "Melde dich ab, um die neue Version von Lume zu starten."
+
+msgid "Everything is ready."
+msgstr "Alles ist bereit."
+
+msgid "Update programs and kernel first, in Settings > Updates."
+msgstr "Aktualisiere zuerst Programme und Kernel unter Einstellungen > Aktualisierungen."
+
+msgid "Automatic updates did not change"
+msgstr "Automatische Aktualisierung unverändert"
+
+msgid "The administrator password is needed."
+msgstr "Das Administratorpasswort wird benötigt."
+
+msgid "Could not check. Is there an internet connection?"
+msgstr "Suche nicht möglich. Besteht eine Internetverbindung?"
+
+msgid "The update failed. Nothing may have changed."
+msgstr "Aktualisierung fehlgeschlagen. Vielleicht wurde nichts geändert."
+
+msgid "The update could not start"
+msgstr "Die Aktualisierung konnte nicht starten"
+
+msgid "Programs"
+msgstr "Programme"
+
+msgid "Updating… Do not turn the computer off"
+msgstr "Aktualisierung läuft… Computer nicht ausschalten"
+
+msgid "Updated"
+msgstr "Aktualisiert"
+
+msgid "Updated. Restart the computer to finish."
+msgstr "Aktualisiert. Starte den Computer neu, um abzuschließen."
+
+msgid "Everything that comes from Arch"
+msgstr "Alles, was von Arch kommt"
+
+msgid "Open in terminal"
+msgstr "Im Terminal öffnen"
+
+msgid "Programs were updated"
+msgstr "Programme wurden aktualisiert"
+
+msgid "Restart the computer to finish."
+msgstr "Starte den Computer neu, um abzuschließen."
+
+msgid "The update did not finish"
+msgstr "Die Aktualisierung wurde nicht abgeschlossen"
+
+msgid "The last two look once a day"
+msgstr "Die letzten beiden suchen einmal am Tag"
+
+msgid "Waiting for the password"
+msgstr "Wartet auf das Passwort"
+
+msgid "Counter"
+msgstr "Zähler"
+
+msgid "Show FPS"
+msgstr "FPS anzeigen"
+
+msgid "Over the game, at the top left"
+msgstr "Über dem Spiel, oben links"
+
+msgid "FPS shown"
+msgstr "Angezeigte FPS"
+
+msgid "Generated counts all the frames on the screen"
+msgstr "Generiert zählt alle Bilder auf dem Bildschirm"
+
+msgid "Real | Generated"
+msgstr "Echte FPS | generierte FPS"
+
+msgid "Real"
+msgstr "Echte FPS"
+
+msgid "Generated"
+msgstr "Generierte FPS"
+
+msgid "Generate frames for this app"
+msgstr "Bilder für diese App erzeugen"
+
+msgid "Stop generating frames"
+msgstr "Keine Bilder mehr erzeugen"
+
+msgid "Fixed rate"
+msgstr "Fest"
+
+msgid "Adaptive rate"
+msgstr "Adaptiv"
+
+msgid "Performance mode"
+msgstr "Leistungsmodus"
+
+msgid "A lighter search: less load, a little less quality"
+msgstr "Leichtere Suche: weniger Last, etwas weniger Qualität"
+
+msgid "Off goes over the refresh rate, and the picture can tear"
+msgstr "Aus geht über die Hz hinaus, und das Bild kann reißen"
+
+msgid "Frames of the game that are used, and frames shown"
+msgstr "Verwendete Bilder des Spiels und gezeigte Bilder"
+
+msgid "Shortcut"
+msgstr "Kurzbefehl"
+
+msgid "Works with the game in full screen, in front."
+msgstr "Wirkt mit dem Spiel im Vollbild, im Vordergrund."
+
+msgid "Frame generation on or off"
+msgstr "Bildgenerierung ein oder aus"
+
+msgid "Frame generation on"
+msgstr "Bildgenerierung an"
+
+msgid "Frame generation off"
+msgstr "Bildgenerierung aus"
+
+msgid "Suggested: {}"
+msgstr "Vorschlag: {}"
+
+msgid "Accept"
+msgstr "Annehmen"
+
+msgid "This page needs Lume installed as a package."
+msgstr "Diese Seite braucht Lume als installiertes Paket."
+
+msgid "Lets an assistant, such as Claude, see and use this computer."
+msgstr "Lässt einen Assistenten wie Claude diesen Computer sehen und benutzen."
+
+msgid "It can make mistakes or be tricked by what it reads. Turn it on only if you need it."
+msgstr "Er kann Fehler machen oder getäuscht werden. Nur einschalten, wenn nötig."
+
+msgid "Each change here asks for the administrator password"
+msgstr "Jede Änderung hier verlangt das Administratorpasswort"
+
+msgid "MCP server"
+msgstr "MCP-Server"
+
+msgid "Server"
+msgstr "Server"
+
+msgid "Assistants connect through lume-mcp, never from the network"
+msgstr "Assistenten verbinden sich über lume-mcp, nie über das Netzwerk"
+
+msgid "Turns itself off"
+msgstr "Schaltet sich ab"
+
+msgid "The shortcut in Shortcuts cuts it at any time"
+msgstr "Das Tastenkürzel trennt jederzeit"
+
+msgid "4 hours"
+msgstr "4 Stunden"
+
+msgid "With the session"
+msgstr "Mit der Sitzung"
+
+msgid "Connected now"
+msgstr "Jetzt verbunden"
+
+msgid "Show"
+msgstr "Anzeigen"
+
+msgid "Permissions"
+msgstr "Berechtigungen"
+
+msgid "Ask comes once for each connection. Commands ask every time."
+msgstr "Gefragt wird einmal je Verbindung, bei Befehlen jedes Mal."
+
+msgid "Ask"
+msgstr "Fragen"
+
+msgid "Allow"
+msgstr "Erlauben"
+
+msgid "Logs"
+msgstr "Protokolle"
+
+msgid "The journal, the log of Lume and crashes"
+msgstr "Systemjournal, Lume-Protokoll und Abstürze"
+
+msgid "State"
+msgstr "Zustand"
+
+msgid "Windows, screens, settings and usage"
+msgstr "Fenster, Bildschirme, Einstellungen und Auslastung"
+
+msgid "Pictures of a screen or window"
+msgstr "Bilder eines Bildschirms oder Fensters"
+
+msgid "Open, focus, move and close windows"
+msgstr "Fenster öffnen, fokussieren, verschieben und schließen"
+
+msgid "Elements"
+msgstr "Elemente"
+
+msgid "Read the buttons, fields and texts of windows"
+msgstr "Schaltflächen, Felder und Texte von Fenstern lesen"
+
+msgid "Keys, text and pointer: all you can do with them"
+msgstr "Tasten, Text und Zeiger: alles, was du damit kannst"
+
+msgid "Change the settings, except this page"
+msgstr "Einstellungen ändern, außer dieser Seite"
+
+msgid "Commands"
+msgstr "Befehle"
+
+msgid "Run any program as you"
+msgstr "Jedes Programm als du ausführen"
+
+msgid "Dangerous"
+msgstr "Gefährlich"
+
+msgid "Code injection can ban game accounts, steal logins and lose work."
+msgstr "Code-Injektion kann Spielkonten sperren, Zugänge stehlen und Arbeit vernichten."
+
+msgid "Code injection"
+msgstr "Code-Injektion"
+
+msgid "Runs code inside another program. Always asks"
+msgstr "Führt Code in einem anderen Programm aus. Fragt immer"
+
+msgid "Injection turns itself off"
+msgstr "Injektion schaltet sich ab"
+
+msgid "Administrator"
+msgstr "Administrator"
+
+msgid "One command as root. Always asks for the password"
+msgstr "Ein Befehl als root. Fragt immer nach dem Passwort"
+
+msgid "What was done"
+msgstr "Was getan wurde"
+
+msgid "Nothing in this session"
+msgstr "Nichts in dieser Sitzung"
+
+msgid "Whole log"
+msgstr "Ganzes Protokoll"
+
+msgid "Every request and its answer"
+msgstr "Jede Anfrage und ihre Antwort"
+
+msgid "Disconnect assistants"
+msgstr "Assistenten trennen"
+
+msgid "Assistants"
+msgstr "Assistenten"
+
+msgid "Nothing is connected"
+msgstr "Nichts verbunden"
+
+msgid "The server is on and waits."
+msgstr "Der Server ist an und wartet."
+
+msgid "Waiting for your answer"
+msgstr "Wartet auf deine Antwort"
+
+msgid "Last: {}"
+msgstr "Zuletzt: {}"
+
+msgid "Turn code injection off"
+msgstr "Code-Injektion ausschalten"
+
+msgid "Turn the server off"
+msgstr "Server ausschalten"
+
+msgid "Assistants can connect"
+msgstr "Assistenten können verbinden"
+
+msgid "Assistant connected: {}"
+msgstr "Assistent verbunden: {}"
+
+msgid "{} assistants connected"
+msgstr "{} Assistenten verbunden"
+
+msgid "Let an assistant connect?"
+msgstr "Einen Assistenten verbinden lassen?"
+
+msgid "\"{}\" wants to use this computer, within the permissions you gave."
+msgstr "\"{}\" möchte diesen Computer nutzen, mit den erteilten Berechtigungen."
+
+msgid "Allow this to the assistant?"
+msgstr "Dem Assistenten das erlauben?"
+
+msgid "\"{}\" asks for: {}. It holds until it disconnects."
+msgstr "\"{}\" bittet um: {}. Gilt bis zur Trennung."
+
+msgid "Without an answer it is refused. Esc refuses."
+msgstr "Ohne Antwort wird abgelehnt. Esc lehnt ab."
+
+msgid "Developer"
+msgstr "Entwickler"
+
+msgid "done"
+msgstr "erledigt"
+
+msgid "allowed"
+msgstr "erlaubt"
+
+msgid "refused"
+msgstr "abgelehnt"
+
+msgid "refused, something private is open"
+msgstr "abgelehnt, etwas Privates ist offen"
+
+msgid "its time ended"
+msgstr "Zeit abgelaufen"
+
+msgid "connect"
+msgstr "verbinden"
+
+msgid "Run this command?"
+msgstr "Diesen Befehl ausführen?"
+
+msgid "Run this as administrator?"
+msgstr "Das als Administrator ausführen?"
+
+msgid "Put this code inside a program?"
+msgstr "Diesen Code einschleusen?"
+
+msgid "\"{}\" asks for this, only once:"
+msgstr "\"{}\" bittet einmalig darum:"

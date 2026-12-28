@@ -10,7 +10,7 @@ use smithay::{
     backend::session::Session,
     desktop::Window,
     input::{
-        keyboard::{FilterResult, KeyboardHandle, Keysym},
+        keyboard::{FilterResult, KeyboardHandle, Keysym, xkb},
         pointer::{AxisFrame, ButtonEvent, GrabStartData, MotionEvent},
     },
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
@@ -29,9 +29,13 @@ use crate::{
 };
 
 enum Shortcut {
+    /// Ends the connections of assistants.
+    Cut,
     Trash,
     Run(Command),
     Launch(usize),
+    /// An action of an application, with its command.
+    Action(usize, String),
     Global(u32, u32),
     Key(Keysym, Keysym, u32),
     Switch(i32),
@@ -48,6 +52,62 @@ pub struct Taken {
     keys: HashSet<Keycode>,
     /// The focus, away until the modifiers of a shortcut are released.
     focus: Option<Focus>,
+    /// Accents being written in the fields of Lume.
+    accents: Accents,
+}
+
+/// Joins a dead key with the letter after it, as applications do for
+/// themselves.
+#[derive(Default)]
+pub struct Accents {
+    /// `Some(None)` when the system has no table for the language.
+    state: Option<Option<xkb::compose::State>>,
+}
+
+impl Accents {
+    fn load() -> Option<xkb::compose::State> {
+        let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+            .into_iter()
+            .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()));
+        let table = |locale: &std::ffi::OsStr| {
+            let flags = xkb::compose::COMPILE_NO_FLAGS;
+            xkb::compose::Table::new_from_locale(&context, locale, flags).ok()
+        };
+        let table = locale
+            .as_deref()
+            .and_then(table)
+            .or_else(|| table("en_US.UTF-8".as_ref()))?;
+        Some(xkb::compose::State::new(
+            &table,
+            xkb::compose::STATE_NO_FLAGS,
+        ))
+    }
+
+    /// What a key writes, or nothing while it waits for the next one.
+    fn write(&mut self, key: Keysym) -> Option<Keysym> {
+        let Some(state) = self.state.get_or_insert_with(Self::load) else {
+            return Some(key);
+        };
+        // Shift and the like, which may be pressed between the two.
+        if state.feed(key) == xkb::compose::FeedResult::Ignored {
+            return Some(key);
+        }
+        match state.status() {
+            xkb::compose::Status::Composing => None,
+            xkb::compose::Status::Composed => {
+                let written = state.keysym();
+                state.reset();
+                written
+            }
+            // A letter that takes no such accent is lost with it, as elsewhere.
+            xkb::compose::Status::Cancelled => {
+                state.reset();
+                None
+            }
+            xkb::compose::Status::Nothing => Some(key),
+        }
+    }
 }
 
 fn holding(keyboard: &KeyboardHandle<Lume>) -> bool {
@@ -66,10 +126,11 @@ impl Lume {
         if let Some(index) = self.shell.menu.shortcut_index(mods, sym) {
             return Some(Shortcut::Launch(index));
         }
-        self.services
-            .global_shortcuts
-            .bound(mods, sym)
-            .then_some(Shortcut::Global(mods, sym))
+        if self.services.global_shortcuts.bound(mods, sym) {
+            return Some(Shortcut::Global(mods, sym));
+        }
+        let (index, exec) = self.shell.menu.shortcut_action(mods, sym)?;
+        Some(Shortcut::Action(index, exec))
     }
 }
 
@@ -364,6 +425,19 @@ impl Lume {
             .into()
     }
 
+    /// Whether something open in the shell takes the keys, whatever window is in
+    /// front.
+    pub fn shell_has_keys(&self) -> bool {
+        self.shell.screenshot.open()
+            || self.shell.menu.open
+            || self.shell.context.is_some()
+            || self.shell.flyout.is_some() && !self.picking_icon()
+            || self.shell.edit.is_some()
+            || self.shell.widgets.focus.is_some()
+            || self.shell.overview.open
+            || self.shell.switcher.is_some()
+    }
+
     fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
@@ -380,15 +454,8 @@ impl Lume {
         let confirming = self.shell.confirm.is_some();
         let captured = locked
             || self.shell.confirm.is_some()
-            || self.shell.screenshot.open()
             || self.settings_focused()
-            || self.shell.menu.open
-            || self.shell.context.is_some()
-            || self.shell.flyout.is_some() && !self.picking_icon()
-            || self.shell.edit.is_some()
-            || self.shell.widgets.focus.is_some()
-            || self.shell.overview.open
-            || self.shell.switcher.is_some();
+            || self.shell_has_keys();
         let switching = self.shell.switcher.as_ref().map(|switcher| switcher.hold);
         let mut released = false;
         let trashable = keyboard.current_focus().is_none() && self.shell.desktop.has_selection();
@@ -413,6 +480,15 @@ impl Lume {
                     {
                         return FilterResult::Intercept(Shortcut::Quit);
                     }
+                }
+                // Has to work over anything, even a menu or a question.
+                if pressed
+                    && state.services.development.serving()
+                    && let Some(raw) = key.raw_syms().first()
+                    && shortcuts::find(shortcuts::mask(modifiers), raw.raw())
+                        == Some(Command::Disconnect)
+                {
+                    return FilterResult::Intercept(Shortcut::Cut);
                 }
                 if let Some(action) = media_key(key.modified_sym()) {
                     return if pressed {
@@ -495,6 +571,15 @@ impl Lume {
                 None
             }
         };
+        let shortcut = match shortcut {
+            Some(Shortcut::Key(key, raw, mods))
+                if pressed && !recording && mods & !shortcuts::SHIFT == 0 =>
+            {
+                let written = self.taken.accents.write(key);
+                written.map(|key| Shortcut::Key(key, raw, mods))
+            }
+            shortcut => shortcut,
+        };
         if std::mem::take(&mut self.super_tapped) && !locked && !confirming && !recording {
             self.run_command(Command::Menu);
         }
@@ -502,6 +587,7 @@ impl Lume {
             Some(Shortcut::Hardware(Hardware::Sound(action))) => audio::set(action),
             Some(Shortcut::Hardware(Hardware::Player(action))) => media::control(action),
             Some(Shortcut::Hardware(Hardware::Brightness { up })) => self.step_brightness(up),
+            Some(Shortcut::Cut) => self.cut_assistants(),
             Some(Shortcut::Trash) => self.trash_selected(),
             Some(Shortcut::Key(key, ..)) if locked => {
                 if pressed {
@@ -523,6 +609,9 @@ impl Lume {
             }
             Some(Shortcut::Launch(index)) => {
                 self.run_shortcut(&keyboard, |lume| lume.launch(index));
+            }
+            Some(Shortcut::Action(index, exec)) => {
+                self.run_shortcut(&keyboard, |lume| lume.launch_line(index, &exec));
             }
             Some(Shortcut::Key(key, _, mods)) if switching.is_some() => {
                 if pressed {
@@ -728,7 +817,7 @@ impl Lume {
             return;
         }
         self.shell.panels.preview = None;
-        if self.click_indicator(position) {
+        if self.click_indicator(position) || self.click_mark(position) {
             return;
         }
         if self.shell.confirm.is_some() {
@@ -891,5 +980,27 @@ impl Lume {
                 pointer.frame(self);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dead_key_joins_the_next_letter() {
+        let mut accents = Accents::default();
+        assert_eq!(accents.write(Keysym::a), Some(Keysym::a));
+        if !matches!(accents.state, Some(Some(_))) {
+            // No tables on this system.
+            return;
+        }
+        assert_eq!(accents.write(Keysym::dead_tilde), None);
+        assert_eq!(accents.write(Keysym::a), Some(Keysym::atilde));
+        assert_eq!(accents.write(Keysym::dead_acute), None);
+        // Shift between them changes nothing.
+        assert_eq!(accents.write(Keysym::Shift_L), Some(Keysym::Shift_L));
+        assert_eq!(accents.write(Keysym::E), Some(Keysym::Eacute));
+        assert_eq!(accents.write(Keysym::Return), Some(Keysym::Return));
     }
 }

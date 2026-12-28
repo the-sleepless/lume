@@ -11,11 +11,11 @@ use smithay::{
             gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
         },
         drm::{
-            DrmDevice, DrmDeviceFd, DrmEvent, DrmEventMetadata, DrmEventTime,
+            DrmDevice, DrmDeviceFd, DrmEvent, DrmEventMetadata, DrmEventTime, DrmNode, NodeType,
             compositor::{DrmCompositor, FrameFlags, PrimaryPlaneElement},
             exporter::gbm::GbmFramebufferExporter,
         },
-        egl::{EGLContext, EGLDisplay},
+        egl::{EGLContext, EGLDisplay, context::ContextPriority},
         input::InputEvent,
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{
@@ -41,6 +41,7 @@ use smithay::{
     reexports::{
         calloop::{
             EventLoop, LoopHandle,
+            ping::make_ping,
             timer::{TimeoutAction, Timer},
         },
         drm::control::{self, Device as ControlDevice, ModeTypeFlags, connector, crtc},
@@ -60,6 +61,7 @@ use crate::{
     core::outputs::DisplayInfo,
     core::pacing::{HIDDEN, Pacing, frame_time},
     core::render::{self, Element},
+    core::trace::{Step, Trace},
     core::wake,
     services::{color, settings, system},
     state::Lume,
@@ -86,6 +88,8 @@ struct Screen {
     /// When the windows on it were last told to draw.
     called: Instant,
     gamma: Option<[Vec<u16>; 3]>,
+    /// Pictures are shown at once, without waiting for the refresh.
+    tearing: bool,
 }
 
 struct Tty {
@@ -102,6 +106,9 @@ struct Tty {
     /// When the shell last moved on.
     advanced: Instant,
     gbm: GbmDevice<DrmDeviceFd>,
+    trace: Option<Trace>,
+    /// Device number of the card, for the frame generator to use the same.
+    card: Option<u64>,
 }
 
 type Shared = Rc<RefCell<Tty>>;
@@ -240,7 +247,10 @@ pub fn init(
     let (mut drm, drm_events) = DrmDevice::new(fd.clone(), true)?;
     let gbm = GbmDevice::new(fd.clone())?;
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
-    let context = EGLContext::new(&display)?;
+    // Ahead of the applications, or a heavy one slows the whole desktop down.
+    // Drivers that refuse it give a common context.
+    let context = EGLContext::new_with_priority(&display, ContextPriority::High)
+        .or_else(|_| EGLContext::new(&display))?;
     let mut renderer = unsafe { GlesRenderer::new(context)? };
 
     let mut screens = Vec::new();
@@ -258,6 +268,13 @@ pub fn init(
         apply_profile(&drm, screen, wanted_tint());
     }
 
+    let card =
+        DrmNode::from_file(&fd)
+            .ok()
+            .map(|node| match node.node_with_type(NodeType::Render) {
+                Some(Ok(render)) => render.dev_id(),
+                _ => node.dev_id(),
+            });
     let program = render::programs(&mut renderer)?;
     state
         .globals
@@ -287,6 +304,8 @@ pub fn init(
         owed: false,
         advanced: Instant::now(),
         gbm,
+        trace: Trace::from_environment(),
+        card,
     }));
     let handle = event_loop.handle();
 
@@ -303,6 +322,7 @@ pub fn init(
                 }
                 _ => {}
             }
+            state.user_acted(&event);
             state.process_input_event(event);
         },
     )?;
@@ -356,10 +376,37 @@ pub fn init(
                 screen.shows_locked = screen.queued_locked;
             }
             tty.release_sleep(state);
+            // For a game with made frames the picture is put together late, so
+            // that it is as recent as it can be.
+            let wait = tty.screens.iter().find(|screen| screen.crtc == crtc);
+            let wait = wait.and_then(|screen| {
+                let refresh = frame_time([screen.output.current_mode()?.refresh].into_iter());
+                let pace = state
+                    .framegen
+                    .pace(screen.output.current_location(), refresh);
+                (!pace.tearing && pace.ahead < refresh).then(|| refresh - pace.ahead)
+            });
             drop(tty);
-            draw(&shared, &loop_handle, state);
+            match wait {
+                Some(wait) => schedule(&shared, &loop_handle, wait),
+                None => draw(&shared, &loop_handle, state),
+            }
         }
         DrmEvent::Error(error) => eprintln!("video error: {error}"),
+    })?;
+
+    // Copied as soon as it arrives: its time counts for the pace, and what makes
+    // frames has to start early.
+    let (ping, source) = make_ping()?;
+    state.framegen.arrival = Some(ping);
+    state.framegen.card = tty.borrow().card;
+    let shared = tty.clone();
+    handle.insert_source(source, move |(), _, state| {
+        let mut tty = shared.borrow_mut();
+        if tty.active {
+            let tty = &mut *tty;
+            state.framegen_capture(&mut tty.renderer, &tty.gbm);
+        }
     })?;
 
     let shared = tty.clone();
@@ -440,6 +487,7 @@ fn open_screen(
         global,
         crtc,
         gamma: gamma(drm, crtc),
+        tearing: false,
         modes,
         compositor,
         output,
@@ -638,8 +686,33 @@ fn draw(tty: &Shared, handle: &LoopHandle<'static, Lume>, state: &mut Lume) {
                 .filter_map(|screen| screen.output.current_mode())
                 .map(|mode| mode.refresh),
         );
+        let mut frame = tty.pacing.frame;
+        for screen in &mut tty.screens {
+            let Some(mode) = screen.output.current_mode() else {
+                continue;
+            };
+            let refresh = frame_time([mode.refresh].into_iter());
+            let pace = state
+                .framegen
+                .pace(screen.output.current_location(), refresh);
+            screen.compositor.surface().use_async_flips(pace.tearing);
+            if screen.tearing && !pace.tearing {
+                let (shown, refused) = screen.compositor.surface().async_flips();
+                eprintln!("without VSync: {shown} frames shown at once, {refused} refused so far");
+            }
+            screen.tearing = pace.tearing;
+            if pace.tearing {
+                // Twice as often as needed: the clock of the frames is not this one.
+                frame = frame.min(pace.period / 2);
+            }
+        }
+        tty.pacing.frame = frame;
         tty.pacing.drawn = Instant::now();
         tty.render(state);
+        let shown = tty.screens.iter().any(|screen| screen.waiting);
+        if let Some(trace) = &mut tty.trace {
+            trace.finish(shown);
+        }
         tty.release_sleep(state);
         tty.screens.iter().any(|screen| screen.waiting)
     };
@@ -652,6 +725,10 @@ fn draw(tty: &Shared, handle: &LoopHandle<'static, Lume>, state: &mut Lume) {
             } else {
                 tty.pacing.pause()
             }
+        };
+        let delay = match state.framegen.next_due() {
+            Some(due) => delay.min(due.saturating_duration_since(Instant::now())),
+            None => delay,
         };
         schedule(tty, handle, delay);
     }
@@ -692,7 +769,9 @@ impl Tty {
         {
             self.advanced = now;
             state.advance();
+            self.timed(Step::Advance, now);
         }
+        self.drive_framegen(state);
         state.globals.protocols.import_pending(&mut self.renderer);
         if state.blanked {
             self.turn_off();
@@ -714,7 +793,9 @@ impl Tty {
         let mut due = Vec::new();
         self.owed = false;
         for screen in &mut self.screens {
-            let period = frame_time(screen.output.current_mode().map(|m| m.refresh).into_iter());
+            let refresh = frame_time(screen.output.current_mode().map(|m| m.refresh).into_iter());
+            let place = screen.output.current_location();
+            let period = state.framegen.pace(place, refresh).period;
             // A little early, so the jitter of the page flip skips nothing.
             if now.duration_since(screen.called) >= period * 3 / 4 {
                 screen.called = now;
@@ -723,12 +804,38 @@ impl Tty {
                 self.owed = true;
             }
         }
-        send_frames(state, &due);
+        self.owed |= !send_frames(state, &due);
         state.space.refresh();
         state.popups.cleanup();
         if let Err(error) = state.display_handle.flush_clients() {
             eprintln!("failed to send to clients: {error}");
         }
+    }
+
+    fn timed(&mut self, step: Step, since: Instant) {
+        if let Some(trace) = &mut self.trace {
+            trace.add(step, since);
+        }
+    }
+
+    /// Frame generation has buffers to make or a frame of the game to copy.
+    fn drive_framegen(&mut self, state: &mut Lume) {
+        if !state.framegen.busy() && !state.framegen_wanted() {
+            return;
+        }
+        let screens: Vec<_> = self
+            .screens
+            .iter()
+            .filter_map(|screen| {
+                let mode = screen.output.current_mode()?;
+                let size = screen.output.current_transform().transform_size(mode.size);
+                let place = screen.output.current_location();
+                Some((place, size, f64::from(mode.refresh) / 1000.0))
+            })
+            .collect();
+        let card = self.card;
+        state.framegen_update(&screens, card);
+        state.framegen_capture(&mut self.renderer, &self.gbm);
     }
 
     fn turn_off(&mut self) {
@@ -761,9 +868,13 @@ impl Tty {
         };
         let size = output.current_transform().transform_size(mode.size);
         let origin = output.current_location();
+        let start = Instant::now();
+        let refresh = frame_time([mode.refresh].into_iter());
+        state.framegen_choose(origin, refresh);
         let mut elements = self.cursor_elements(state, origin);
         let pointer = elements.len();
         state.capture_screenshot(&mut self.renderer, &self.program, size, origin);
+        state.take_shots(&mut self.renderer, &self.program, size, origin, index == 0);
         let scene = state.elements(&mut self.renderer, &self.program, size, origin, index == 0);
         match scene {
             Ok(scene) => elements.extend(scene),
@@ -780,14 +891,24 @@ impl Tty {
         if let Some(indicator) = state.share_indicator(&mut self.renderer, origin) {
             elements.insert(pointer, indicator);
         }
+        if let Some(mark) = state.assistant_mark(&mut self.renderer, origin) {
+            elements.insert(pointer, mark);
+        }
+        self.timed(Step::Scene, start);
+        let start = Instant::now();
         let screen = &mut self.screens[index];
-        match screen.compositor.render_frame(
+        let result = screen.compositor.render_frame(
             &mut self.renderer,
             &elements,
             render::BACKGROUND,
             FrameFlags::DEFAULT,
-        ) {
+        );
+        if let Some(trace) = &mut self.trace {
+            trace.add(Step::Draw, start);
+        }
+        match result {
             Ok(frame) if !frame.is_empty => {
+                let start = Instant::now();
                 if frame.needs_sync()
                     && let PrimaryPlaneElement::Swapchain(element) = &frame.primary_element
                     && let Err(error) = element.sync.wait()
@@ -795,8 +916,16 @@ impl Tty {
                     eprintln!("failed to wait for the frame: {error}");
                 }
                 drop(frame);
+                if let Some(trace) = &mut self.trace {
+                    trace.add(Step::Wait, start);
+                }
                 let feedback = presentation_feedback(state, &output);
-                match screen.compositor.queue_frame(feedback) {
+                let start = Instant::now();
+                let queued = screen.compositor.queue_frame(feedback);
+                if let Some(trace) = &mut self.trace {
+                    trace.add(Step::Queue, start);
+                }
+                match queued {
                     Ok(()) => {
                         self.pacing.stir();
                         screen.waiting = true;
@@ -903,11 +1032,22 @@ fn presented(
 }
 
 /// Frame callbacks, from the monitor each window is on. Windows that cannot be
-/// seen get one a second.
-fn send_frames(state: &Lume, due: &[Output]) {
+/// seen get one a second. Returns whether all that were due could be sent.
+fn send_frames(state: &mut Lume, due: &[Output]) -> bool {
+    let mut sent = true;
+    // Asked only when the game would be told, because asking takes its turn.
+    let turn = state.space.elements().any(|window| {
+        state.framegen.is_on(window)
+            && state
+                .space
+                .outputs_for_element(window)
+                .first()
+                .is_some_and(|output| due.contains(output))
+    });
+    let held = turn && !state.framegen.may_draw();
     let time = state.start_time.elapsed();
     let Some(primary) = state.space.outputs().next().cloned() else {
-        return;
+        return sent;
     };
     let locked = state.shell.lock.is_some();
     let mut covered: Vec<Output> = Vec::new();
@@ -929,6 +1069,9 @@ fn send_frames(state: &Lume, due: &[Output]) {
             .next()
             .unwrap_or_else(|| primary.clone());
         if !due.contains(&output) {
+        } else if held && state.framegen.is_on(window) {
+            // The game reached its limit: its turn comes later.
+            sent = false;
         } else if locked || (covered.contains(&output) && !shared.contains(window)) {
             window.send_frame(&output, time, Some(HIDDEN), |_, _| None);
         } else {
@@ -952,4 +1095,5 @@ fn send_frames(state: &Lume, due: &[Output]) {
             Some(primary.clone())
         });
     }
+    sent
 }

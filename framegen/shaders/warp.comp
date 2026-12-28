@@ -1,0 +1,212 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// These are differences of a pixel between the two moved frames, added over the 3 channels.
+// Up to this one, something in front of a still pixel is really there.
+const float AGREE = 24.0;
+// What a pixel seen in only one of the frames counts as: where the other left the picture, and where
+// the other has something still, which a motion that meets another one rarely crosses.
+const float OUT = 40.0;
+const float ALONE = 200.0;
+// From this one no motion explains the pixel, and the range until it is certain.
+const vec2 UNEXPLAINED = vec2(110.0, 80.0);
+// Differences much smaller than this one count as the same.
+const float SOFT = 12.0;
+// What a motion counts at the far end of its block.
+const float LITTLE = 0.02;
+// Share of each of two motions that meet.
+const float MEETS = 0.5;
+// Distance up to which the vectors around a pixel are one motion.
+const float ALIKE = 3.0;
+// Added to a motion that is not what was found where it comes from, and where it goes to: two dark
+// things look alike without being the same.
+const float ODD = 30.0;
+// How near what was found has to be, in pixels and as a part of the motion.
+const vec2 NEAR = vec2(3.0, 0.15);
+// Added to what does not move, and its share.
+const float STILL = 6.0;
+const float STAYS = 0.25;
+// Doubt from which nothing covers what is still.
+const float SURE = 0.2;
+
+struct Moved {
+    vec3 previous;
+    vec3 next;
+    bool previous_usable;
+    bool next_usable;
+    // Whether it leaves the frame in one of them.
+    bool leaves;
+};
+
+// Usable: moves, is inside the frame and has no still text in it. The filter of the sampler covers
+// every pixel that contributes.
+Moved move(vec2 position, vec2 size, vec2 vector) {
+    float before = float(at) / 256.0;
+    vec2 a = (position - vector * before) / size;
+    vec2 b = (position + vector * (1.0 - before)) / size;
+    return Moved(
+        textureLod(full[0], a, 0.0).rgb,
+        textureLod(full[1], b, 0.0).rgb,
+        textureLod(moving, a, 0.0).r > 0.999,
+        textureLod(moving, b, 0.0).r > 0.999,
+        any(greaterThan(abs(vec4(a, b) - 0.5), 0.5 - 0.51 / size.xyxy))
+    );
+}
+
+// Doubt about the vectors around a pixel. The doubts are at the centres of the blocks.
+float doubt_at(vec2 centre) {
+    ivec2 grid = level_grid(0);
+    vec2 place = centre / BLOCK + 0.5;
+    ivec2 before = ivec2(place) - 1;
+    vec2 part = fract(place);
+    float near[4];
+    for (int i = 0; i < 4; i++) {
+        ivec2 block = clamp(before + ivec2(i % 2, i / 2), ivec2(0), grid - 1);
+        near[i] = doubts[index_in(grid, block)].faded;
+    }
+    return mix(mix(near[0], near[1], part.x), mix(near[2], near[3], part.x), part.y);
+}
+
+// What turns the brightness of each frame into that of the new one, while the picture fades.
+vec2 lit() {
+    float change = light.x / light.y;
+    float here = 1.0 + (change - 1.0) * float(at) / 256.0;
+    return vec2(here, here / change);
+}
+
+// What several motions show for a pixel, and the least difference among them.
+struct Mixed {
+    vec3 sum;
+    float total;
+    float least;
+};
+
+// How far a motion is from what was found around a place of a real frame, beyond what is usual.
+float unlike(int from, vec2 position, vec2 vector) {
+    ivec2 grid = level_grid(PROJECTED);
+    int start = field_start(from, PROJECTED);
+    vec2 place = position / float(BLOCK << PROJECTED) - 0.5;
+    ivec2 before = ivec2(floor(place));
+    float least = 1e9;
+    for (int i = 0; i < 4; i++) {
+        ivec2 block = clamp(before + ivec2(i % 2, i / 2), ivec2(0), grid - 1);
+        vec2 found = vec2(steps[start + index_in(grid, block)] << PROJECTED);
+        least = min(least, distance(found, vector));
+    }
+    return clamp(least / (NEAR.x + NEAR.y * length(vector)) - 1.0, 0.0, 1.0);
+}
+
+void add(inout Mixed mixed, Moved moved, float near, float weight, bool meets, float extra) {
+    float error;
+    vec3 shown;
+    if (moved.previous_usable && moved.next_usable) {
+        error = dot(unlike_light(moved.previous, moved.next), vec3(255.0));
+        shown = mix(moved.previous, moved.next, weight);
+    } else if (moved.previous_usable || moved.next_usable) {
+        error = moved.leaves || !meets ? OUT : ALONE;
+        shown = moved.previous_usable ? moved.previous * lit().x : moved.next * lit().y;
+    } else {
+        return;
+    }
+    error += extra;
+    mixed.least = min(mixed.least, error);
+    float trust = (near + LITTLE) / ((error + SOFT) * (error + SOFT));
+    mixed.sum += shown * trust;
+    mixed.total += trust;
+}
+
+// `check` compares the motion with what was found in the real frames.
+void consider(inout Mixed mixed, vec2 centre, vec2 size, vec2 vector, float near, float weight, bool meets, float bias, bool check) {
+    float before = float(at) / 256.0;
+    float odd = 0.0;
+    if (check) {
+        odd = ODD * (unlike(0, centre - vector * before, vector) + unlike(1, centre + vector * (1.0 - before), vector));
+    }
+    add(mixed, move(centre, size, vector), near, weight, meets, bias + odd);
+}
+
+// The result has the size of the frames as they came; `centre` is the same place in the copies.
+void main() {
+    ivec2 position = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = textureSize(frames[0], 0);
+    ivec2 whole = textureSize(full[0], 0);
+    vec2 centre = (vec2(position) + 0.5) * vec2(size) / vec2(whole);
+    ivec2 grid = level_grid(0);
+    int index = index_in(grid, min(ivec2(centre) / BLOCK, grid - 1));
+    float weight = float(at) / 256.0;
+    Meeting meeting = meetings[index];
+
+    vec3 previous = texelFetch(full[0], min(position, whole - 1), 0).rgb;
+    vec3 next = texelFetch(full[1], min(position, whole - 1), 0).rgb;
+    vec3 unmoved = mix(previous, next, weight);
+
+    // The motions of the nearest blocks, and the two that meet here. Those that explain the pixel
+    // better count more, so that no edge follows the blocks.
+    vec2 place = centre / BLOCK - 0.5;
+    ivec2 before = ivec2(floor(place));
+    vec2 part = place - vec2(before);
+    Mixed mixed = Mixed(vec3(0.0), 0.0, 765.0);
+    vec2 near[4];
+    vec2 between = vec2(0.0);
+    float share[4];
+    for (int i = 0; i < 4; i++) {
+        ivec2 corner = ivec2(i % 2, i / 2);
+        near[i] = field[index_in(grid, clamp(before + corner, ivec2(0), grid - 1))].xy;
+        vec2 side = mix(1.0 - part, part, vec2(corner));
+        share[i] = side.x * side.y;
+        between += near[i] * share[i];
+    }
+    float apart = max(distance(near[0], near[3]), distance(near[1], near[2]));
+    // Where only one motion is possible there is nothing to tell apart.
+    bool rivals = apart >= ALIKE || meeting.kind != 0;
+    if (apart < ALIKE) {
+        // One motion that changes little by little: mixing several copies would blur it.
+        consider(mixed, centre, size, between, 1.0, weight, meeting.kind != 0, 0.0, rivals);
+    } else {
+        for (int i = 0; i < 4; i++) {
+            consider(mixed, centre, size, near[i], share[i], weight, meeting.kind != 0, 0.0, rivals);
+        }
+    }
+    if (rivals) {
+        // What the camera follows, and the interface.
+        consider(mixed, centre, size, vec2(0.0), STAYS, weight, meeting.kind != 0, STILL, true);
+    }
+    vec3 behind = unmoved;
+    if (meeting.kind != 0) {
+        Moved back = move(centre, size, meeting.back);
+        consider(mixed, centre, size, meeting.back, MEETS, weight, true, 0.0, rivals);
+        consider(mixed, centre, size, meeting.front, MEETS, weight, true, 0.0, rivals);
+        // Between motions that move apart, what shows up is only in the next frame.
+        bool use_next = meeting.kind == 2 ? back.next_usable || !back.previous_usable : !back.previous_usable;
+        if (back.previous_usable || back.next_usable) {
+            behind = use_next ? back.next * lit().y : back.previous * lit().x;
+        }
+    }
+    vec3 color = mixed.total > 0.0 ? mixed.sum / mixed.total : unmoved;
+    // What no motion explains is being covered or uncovered.
+    color = mix(color, behind, ramp(mixed.least, UNEXPLAINED));
+    bool confirmed = mixed.least <= AGREE;
+
+    if (!inside(position, whole)) {
+        return;
+    }
+    // A double image is less visible than blocks out of place.
+    float doubt = doubt_at(centre);
+    color = mix(color, unmoved, doubt);
+    confirmed = confirmed && doubt < SURE;
+    // Only an object that crosses a still background covers a still pixel; over a moving one, what
+    // is still is text.
+    uint marks = blocks[index].marks;
+    bool still = marks != 0 && is_still(previous, next, centre / size);
+    bool background = (marks & BACKGROUND) != 0;
+    if (still && !(background && confirmed) || is_kept(previous, next)) {
+        color = unmoved;
+    }
+    if (frame > 0) {
+        color = mix(texelFetch(earlier, position, 0).rgb, color, 1.0 / float(frame + 1));
+    }
+    imageStore(result, position, vec4(color, 1.0));
+}

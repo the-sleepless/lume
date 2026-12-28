@@ -1,0 +1,82 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int REACH = 5;
+
+ivec2 grid;
+ivec2 block;
+
+bool read(ivec2 offset, out vec2 vector) {
+    ivec2 position = block + offset;
+    if (!inside(position, grid)) {
+        return false;
+    }
+    vec4 found = field[index_in(grid, position)];
+    vector = found.xy;
+    return found.z <= RELIABLE;
+}
+
+// Distance of the nearest reliable vector in a direction, or -1.
+int nearest(ivec2 direction, out vec2 vector) {
+    for (int i = 0; i <= REACH; i++) {
+        if (read(direction * i, vector)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Finds two motions that meet near the block, such as an object and what is behind it.
+void main() {
+    grid = level_grid(0);
+    block = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(block, grid)) {
+        return;
+    }
+    const ivec2 directions[4] = {ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, -1)};
+    float largest = 0.0;
+    vec2 a, b;
+    bool apart = false;
+    for (int i = 0; i < 4; i++) {
+        vec2 from[2], to[2];
+        ivec2 before = ivec2(nearest(-directions[i], from[0]), read(-directions[i] * REACH, from[1]) ? REACH : -1);
+        ivec2 after = ivec2(nearest(directions[i], to[0]), read(directions[i] * REACH, to[1]) ? REACH : -1);
+        for (int j = 0; j < 3; j++) {
+            int first = int(j == 1);
+            int last = int(j == 2);
+            if (before[first] < 0 || after[last] < 0) {
+                continue;
+            }
+            vec2 change = to[last] - from[first];
+            float size = length(change);
+            // Perspective also changes the motion, but little by little.
+            float gradual = 2.0 + 0.2 * float((before[first] + after[last]) * BLOCK);
+            if (size > gradual && size > largest) {
+                largest = size;
+                a = from[first];
+                b = to[last];
+                apart = dot(change, vec2(directions[i])) > 0.0;
+            }
+        }
+    }
+    int index = index_in(grid, block);
+    if (largest == 0.0) {
+        meetings[index].kind = 0;
+        return;
+    }
+
+    // Seen from the edge of an object, the surroundings are mostly what is behind it.
+    int votes = 0;
+    for (int y = -REACH; y <= REACH; y++) {
+        for (int x = -REACH; x <= REACH; x++) {
+            vec2 vector;
+            if (read(ivec2(x, y), vector)) {
+                votes += distance(vector, a) < distance(vector, b) ? 1 : -1;
+            }
+        }
+    }
+    meetings[index] = Meeting(votes > 0 ? b : a, votes > 0 ? a : b, apart ? 2 : 1);
+}

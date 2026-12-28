@@ -1,0 +1,47 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const vec2 DOUBTFUL = vec2(16.0, 16.0);
+const vec2 DISORDER = vec2(0.55, 0.25);
+const uint MOSTLY = 60;
+// Part of the speed that perspective may change from one of the places compared to the next.
+const float SPEEDY = 0.05;
+// A reduced level where one pixel is about a block, and the difference there that shows fully.
+const int SEEN = 3;
+const float SHOWS = 12.0;
+
+// How little each vector is to be trusted: the frames differ under it, or it has nothing to do with
+// those around it.
+void main() {
+    ivec2 grid = level_grid(0);
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(block, grid)) {
+        return;
+    }
+    int index = index_in(grid, block);
+    vec4 own = field[index];
+    int others = 0;
+    int count = 0;
+    for (int y = -2; y <= 2; y++) {
+        for (int x = -2; x <= 2; x++) {
+            ivec2 position = block + 2 * ivec2(x, y);
+            if (inside(position, grid)) {
+                // Perspective also changes the motion, but little by little.
+                float gradual = 4.0 + (3.2 + SPEEDY * length(own.xy)) * float(max(abs(x), abs(y)));
+                others += int(distance(field[index_in(grid, position)].xy, own.xy) > gradual);
+                count++;
+            }
+        }
+    }
+    float disorder = ramp(float(others) / float(count), DISORDER);
+    float doubt = max(disorder, ramp(own.z, DOUBTFUL));
+    doubts[index].single = doubt;
+    vec2 centre = (vec2(block) + 0.5) * BLOCK / vec2(textureSize(luma[0], 0));
+    float change = abs(textureLod(luma[SEEN], centre, 0.0).r - textureLod(luma[LEVELS + SEEN], centre, 0.0).r);
+    // What leaves the frame was compared with nothing: those around tell about it.
+    bool compared = !moves_out(textureSize(luma[0], 0), block * BLOCK, ivec2(round(own.xy)));
+    doubts[index].weight = compared && blocks[index].still < MOSTLY ? clamp(change * 255.0 / SHOWS, 0.05, 1.0) : 0.0;
+}

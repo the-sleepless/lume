@@ -1,0 +1,24 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Writes the copy of a frame that is compared, whose size is not that of the frame.
+void main() {
+    ivec2 position = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = textureSize(frames[0], 0);
+    if (!inside(position, size)) {
+        return;
+    }
+    // The sampler averages 2x2 pixels, and every pixel under this one has to count.
+    ivec2 taps = max((textureSize(full[0], 0) + size) / (2 * size), ivec2(1));
+    vec3 sum = vec3(0.0);
+    for (int y = 0; y < taps.y; y++) {
+        for (int x = 0; x < taps.x; x++) {
+            vec2 part = (vec2(x, y) + 0.5) / vec2(taps);
+            sum += textureLod(full[frame], (vec2(position) + part) / vec2(size), 0.0).rgb;
+        }
+    }
+    imageStore(frames_out[frame], position, vec4(sum / float(taps.x * taps.y), 1.0));
+}

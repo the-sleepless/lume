@@ -8,7 +8,10 @@ use smithay::{
 };
 
 use crate::{
-    core::xwayland::{surface_of, unmanaged},
+    core::{
+        windows::fills_screen,
+        xwayland::{surface_of, unmanaged},
+    },
     state::Lume,
 };
 
@@ -18,6 +21,7 @@ impl Lume {
     }
 
     /// Whether the front window of this monitor, or an X11 overlay, takes all of it.
+    /// Some games only cover it, without asking for full screen.
     pub fn covered(&self, screen: Rectangle<i32, Logical>) -> bool {
         let here: Vec<_> = self
             .space
@@ -25,15 +29,16 @@ impl Lume {
             .rev()
             .filter(|window| self.output_of(window) == Some(screen))
             .collect();
+        let fills = |window: &Window| {
+            self.space.element_location(window).is_some_and(|location| {
+                Rectangle::new(location, window.geometry().size).contains_rect(screen)
+            })
+        };
         let front = here.iter().find(|window| !unmanaged(window));
         front.is_some_and(|window| {
             surface_of(window).is_some_and(|surface| self.is_fullscreen(&surface))
-        }) || here.iter().any(|window| {
-            unmanaged(window)
-                && self.space.element_location(window).is_some_and(|location| {
-                    Rectangle::new(location, window.geometry().size).contains_rect(screen)
-                })
-        })
+                || (self.bar_height(window) == 0 && !fills_screen(window) && fills(window))
+        }) || here.iter().any(|window| unmanaged(window) && fills(window))
     }
 
     pub fn enter_fullscreen(&mut self, window: &Window) {

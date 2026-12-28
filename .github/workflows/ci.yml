@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: |
           pacman -Syu --noconfirm --needed rust cargo-audit \
-            seatd libinput libxkbcommon mesa libdrm systemd-libs libpipewire clang pkgconf
+            seatd libinput libxkbcommon mesa libdrm systemd-libs libpipewire clang pkgconf shaderc
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -32,5 +32,19 @@ jobs:
         run: cargo test --locked
       - name: Lint
         run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Frame generator
+        working-directory: framegen
+        run: |
+          cargo fmt --check
+          cargo test --locked
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo audit
+      - name: Server for assistants
+        working-directory: mcp
+        run: |
+          cargo fmt --check
+          cargo test --locked
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo audit
       - name: Audit
         run: cargo audit

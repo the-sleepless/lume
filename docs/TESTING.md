@@ -9,13 +9,13 @@ cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
 
-CI (`.github/workflows/ci.yml`) runs these and `cargo audit` on Arch.
+CI (`.github/workflows/ci.yml`) runs these and `cargo audit` on Arch, for `framegen/` and `mcp/` too.
 
 ## Running
 
 `cargo run` opens Lume in a window inside the current session. The direct session and screen sharing need a virtual machine or a spare computer.
 
-The package is built with the `dist` profile (LTO, one codegen unit, without debug information but with function names for crash reports): the binary is smaller, but a build takes about four times longer than `release`.
+The package uses the `dist` profile: a smaller binary with function names for crash reports, about four times slower to build than `release`.
 
 ## Screen sharing
 
@@ -48,3 +48,13 @@ Nothing here can be tested in a virtual machine. Install the package, log in fro
 | Shortcuts and switching | With an Electron application focused, a shortcut and Alt+Tab do not open its menu; windows that are minimized, from X11 or many at once show in Alt+Tab; an image copied in a browser enters the history and pastes |
 | Screen sharing | A browser and Discord show the pointer |
 | Games and input | Mouse stays locked in a game (native and XWayland); an input method such as fcitx5 types |
+| Frame generation | A marked game in full screen: it starts with only the counter; with the shortcut the counter shows the multiplied frames, and after turning it off the real ones; options changed while the game is open; adaptive to 240 with VSync off; compare the delay of the controls with "Less delay" on and off; `pkill lume-framegen` during the game leaves it running, with a notice |
+| Assistants | From Claude Code: open an application, read its elements, fill a field and type with accents, in Qt, GTK, Electron and X11 applications, at 100% and 125%; move the mouse in the middle; a password window opens in the middle; Ctrl+Alt+Escape |
+| Heavy game | The pointer and panels stay smooth, and the system is normal again soon after it closes |
+
+The exchange of frames with the generator has a test that needs a graphics card, not a session:
+
+```bash
+(cd framegen && cargo build --release)
+LUME_FRAMEGEN=$PWD/framegen/target/release/lume-framegen cargo test a_frame_goes -- --ignored
+```

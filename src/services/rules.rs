@@ -9,6 +9,7 @@ pub struct Rule {
     pub desktop: Option<usize>,
     pub maximized: bool,
     pub floating: bool,
+    pub framegen: bool,
 }
 
 impl Rule {
@@ -23,6 +24,9 @@ impl Rule {
         if self.floating {
             parts.push("floating".to_string());
         }
+        if self.framegen {
+            parts.push("framegen".to_string());
+        }
         parts.join(";")
     }
 
@@ -33,6 +37,7 @@ impl Rule {
                 Some(("desktop", value)) => rule.desktop = value.parse().ok(),
                 _ if part == "maximized" => rule.maximized = true,
                 _ if part == "floating" => rule.floating = true,
+                _ if part == "framegen" => rule.framegen = true,
                 _ => {}
             }
         }
@@ -52,6 +57,9 @@ impl Rule {
         }
         if self.floating {
             parts.push("Never tiled".to_string());
+        }
+        if self.framegen {
+            parts.push("Frame generation".to_string());
         }
         parts.join(", ")
     }
@@ -100,6 +108,7 @@ mod tests {
             desktop: Some(2),
             maximized: true,
             floating: true,
+            framegen: true,
         };
         assert_eq!(Rule::decode(&rule.encode()), rule);
         assert_eq!(Rule::decode("junk;desktop=x"), Rule::default());

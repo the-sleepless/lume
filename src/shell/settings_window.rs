@@ -12,7 +12,7 @@ use smithay::{
 
 use crate::{
     core::{
-        appwindow::{self, Event, Handle},
+        appwindow::{self, Event, Handle, Picture},
         xwayland::surface_of,
     },
     services::settings,
@@ -29,10 +29,13 @@ pub struct SettingsWindow {
     client: ClientId,
     handle: Option<Handle>,
     size: (i32, i32),
+    /// Of a size that no picture was sent for yet.
+    serial: Option<u32>,
     hover: Option<Act>,
     hits: Vec<(Area, Act)>,
     tracks: Vec<(Knob, i32, i32)>,
     drawn: Option<String>,
+    /// Kept only while a toast moves over it.
     page: Option<Canvas>,
     toast: Option<(f32, i32)>,
 }
@@ -115,6 +118,7 @@ impl Lume {
                     client,
                     handle: None,
                     size: (0, 0),
+                    serial: None,
                     hover: None,
                     hits: Vec::new(),
                     page: None,
@@ -133,8 +137,17 @@ impl Lume {
         };
         match event {
             Event::Ready(handle) => window.handle = Some(handle),
-            Event::Resize(width, height) => {
+            // Focus and the like: the picture already fits.
+            Event::Resize(width, height, serial)
+                if window.size == (width, height) && window.drawn.is_some() =>
+            {
+                if let Some(handle) = &window.handle {
+                    handle.accept(serial);
+                }
+            }
+            Event::Resize(width, height, serial) => {
                 window.size = (width, height);
+                window.serial = Some(serial);
                 window.drawn = None;
             }
             Event::Closed => self.shell.settings = None,
@@ -280,17 +293,23 @@ impl Lume {
             window.drawn = Some(key);
         }
         window.toast = toast;
-        let Some(mut frame) = window.page.clone() else {
+        let page = if toast.is_some() {
+            window.page.clone()
+        } else {
+            window.page.take()
+        };
+        let Some(mut frame) = page else {
             return;
         };
         if let (Some(phase), Some((message, ok, _))) = (toast, &window.prefs.toast) {
             let font = self.shell.art.font.as_ref();
             prefs_view::paint_toast(&mut frame, font, window.size, (message, *ok), phase);
         }
-        let pixels = frame.pixel_size();
-        if let Err(error) = handle.present(frame.into_pixels(), pixels, window.size) {
-            eprintln!("settings window: {error}");
-            window.drawn = None;
-        }
+        let picture = Picture {
+            dense: frame.pixel_size(),
+            size: window.size,
+            pixels: frame.into_pixels(),
+        };
+        handle.present(picture, window.serial.take());
     }
 }

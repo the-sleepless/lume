@@ -1,0 +1,54 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const vec2 FAILURE = vec2(0.2, 0.2);
+const int FADE = 2;
+// How far, in steps of blocks, a part of the frame that is lost takes what is around it.
+const int REGION = 6;
+const int STEP = 3;
+const float NARROW = 0.009;
+// Change of brightness, in doublings, from which a fade is not followed, and the range until it is not
+// at all.
+const vec2 STRONG = vec2(0.45, 0.25);
+
+// Spreads the doubts, so that their edges do not show. Where most of what moves is lost, as in a
+// flash, a cut or the near side of a fast turn, all that is around is.
+void main() {
+    ivec2 grid = level_grid(0);
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(block, grid)) {
+        return;
+    }
+    ivec2 first = max(block - FADE, ivec2(0));
+    ivec2 last = min(block + FADE, grid - 1);
+    float sum = 0.0;
+    for (int y = first.y; y <= last.y; y++) {
+        for (int x = first.x; x <= last.x; x++) {
+            sum += doubts[index_in(grid, ivec2(x, y))].single;
+        }
+    }
+    ivec2 count = last - first + 1;
+    // The same places for every block around, or their pattern would show.
+    ivec2 middle = block / STEP * STEP;
+    float gone = 0.0;
+    float weights = 1e-6;
+    for (int y = -REGION; y <= REGION; y++) {
+        for (int x = -REGION; x <= REGION; x++) {
+            ivec2 near = middle + STEP * ivec2(x, y);
+            if (inside(near, grid)) {
+                ivec2 away = near - block;
+                Doubt found = doubts[index_in(grid, near)];
+                float weight = found.weight * exp(-NARROW * float(away.x * away.x + away.y * away.y));
+                gone += weight * found.single;
+                weights += weight;
+            }
+        }
+    }
+    float failure = ramp(gone / weights, FAILURE);
+    // A fade this strong lasts a few frames, and too little is left to follow: the average is clean.
+    float strong = ramp(abs(log2(light.x / light.y)), STRONG);
+    doubts[index_in(grid, block)].faded = max(max(sum / float(count.x * count.y), failure), strong);
+}

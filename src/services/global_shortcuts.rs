@@ -3,7 +3,7 @@
 //! actions; the user chooses the keys, so none can watch what is typed.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -41,6 +41,8 @@ pub struct Action {
     pub app: String,
     pub id: String,
     pub description: String,
+    /// The keys the application would like, only shown for the user to accept.
+    pub suggested: Option<(u32, u32)>,
 }
 
 impl Action {
@@ -294,10 +296,36 @@ fn clean(text: &str) -> String {
         .collect()
 }
 
+/// Applications the user was already told about: once for ever, since they ask
+/// again every time they open.
+const TOLD: &str = "global-shortcuts-told";
+
+fn with_told(list: &str, app: &str) -> Option<String> {
+    // The commas separate the names.
+    let app = app.replace([',', '='], "_");
+    if list.split(',').any(|other| other == app) {
+        return None;
+    }
+    Some(if list.is_empty() {
+        app
+    } else {
+        format!("{list},{app}")
+    })
+}
+
+fn first_time(app: &str) -> bool {
+    let Some(list) = with_told(&settings::text(TOLD), app) else {
+        return false;
+    };
+    settings::set_text(TOLD, &list);
+    if let Err(error) = settings::save() {
+        eprintln!("global shortcuts: could not save: {error}");
+    }
+    true
+}
+
 pub struct Portal {
     notices: Poster,
-    /// Applications already told about, so each is told once a session.
-    told: Mutex<HashSet<String>>,
     sessions: Mutex<HashMap<String, String>>,
 }
 
@@ -305,7 +333,6 @@ impl Portal {
     pub fn new(notices: Poster) -> Self {
         Self {
             notices,
-            told: Mutex::default(),
             sessions: Mutex::default(),
         }
     }
@@ -369,7 +396,12 @@ impl Portal {
                     .get("description")
                     .and_then(|value| value.downcast_ref::<&str>().ok())
                     .map_or_else(|| clean(&id), clean);
+                let suggested = properties
+                    .get("preferred_trigger")
+                    .and_then(|value| value.downcast_ref::<&str>().ok())
+                    .and_then(shortcuts::from_portal);
                 Action {
+                    suggested,
                     session: session.clone(),
                     app: app.clone(),
                     id,
@@ -382,12 +414,7 @@ impl Portal {
             actions.retain(|action| action.session != session);
             actions.extend(bound);
         });
-        if unassigned
-            && self
-                .told
-                .lock()
-                .is_ok_and(|mut told| told.insert(app.clone()))
-        {
+        if unassigned && first_time(&app) {
             self.notices.post(
                 "warning",
                 &i18n::fill("\"{}\" wants global shortcuts", &[&apps::name(&app)]),
@@ -436,12 +463,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_application_is_announced_once() {
+        let list = with_told("", "com.anthropic.Claude").unwrap();
+        let list = with_told(&list, "a,b").unwrap();
+        assert_eq!(list, "com.anthropic.Claude,a_b");
+        assert!(with_told(&list, "com.anthropic.Claude").is_none());
+        assert!(with_told(&list, "a,b").is_none());
+    }
+
+    #[test]
     fn a_settings_key_cannot_be_broken_by_the_application() {
         let action = Action {
             session: "s".into(),
             app: "a=b".into(),
             id: "talk\nx".into(),
             description: String::new(),
+            suggested: None,
         };
         assert_eq!(action.key(), "global-shortcut-a_b/talk_x");
     }

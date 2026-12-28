@@ -1,6 +1,10 @@
+use crate::core::framegen;
 use crate::core::wake::wake;
 use crate::i18n;
+use crate::services::development;
 use crate::services::process::Detach;
+use crate::services::updates;
+use crate::shell::flyout::Kind;
 use std::{collections::BTreeMap, process::Command, sync::mpsc, thread, time::Instant};
 
 use smithay::{
@@ -26,6 +30,7 @@ use crate::{
     services::system,
     services::themes,
     shell::confirm::risky,
+    shell::decor::title_and_app,
     shell::input::{Edit, Input, Style},
     shell::wallpaper,
     state::Lume,
@@ -44,15 +49,18 @@ pub mod page {
     pub const BLUETOOTH: usize = 9;
     pub const SOUND: usize = 10;
     pub const POWER: usize = 11;
-    pub const STARTUP: usize = 12;
+    pub const APPLICATIONS: usize = 12;
     pub const LANGUAGE: usize = 13;
     pub const ACCESSIBILITY: usize = 14;
     pub const ABOUT: usize = 15;
     pub const EFFECTS: usize = 16;
     pub const SCREENSHOT: usize = 17;
+    pub const FRAMEGEN: usize = 18;
+    pub const UPDATES: usize = 19;
+    pub const DEVELOPMENT: usize = 20;
 }
 
-pub const PAGES: [(&str, &str); 18] = [
+pub const PAGES: [(&str, &str); 21] = [
     ("Appearance", "contrast"),
     ("Desktop", "desktop"),
     ("Display", "display"),
@@ -64,13 +72,16 @@ pub const PAGES: [(&str, &str); 18] = [
     ("Network", "network"),
     ("Bluetooth", "bluetooth"),
     ("Sound", "volume"),
-    ("Power and session", "bolt"),
-    ("Startup", "flag"),
+    ("Account and power", "bolt"),
+    ("Applications", "flag"),
     ("Language and region", "globe"),
     ("Accessibility", "access"),
-    ("About and updates", "info"),
+    ("About", "info"),
     ("Effects & Animations", "sparkle"),
-    ("Screenshot", "capture"),
+    ("Screenshot and clipboard", "capture"),
+    ("Frame generation", "frames"),
+    ("Updates", "update"),
+    ("Developer", "assistant"),
 ];
 
 pub enum Loaded {
@@ -121,6 +132,9 @@ pub enum Menu {
     Layout,
     Program,
     Shortcut,
+    /// An application to generate frames for.
+    Framegen,
+    FramegenFps,
     Mode(usize),
     Profile(usize),
     Output,
@@ -164,8 +178,14 @@ pub enum Act {
     /// The settings key of an action of a running application.
     RecordGlobal(String),
     ClearGlobal(String),
+    /// Gives an action the keys its application suggested.
+    AcceptGlobal(String, (u32, u32)),
     ClearApp(String),
     ForgetRule(usize),
+    /// Stops generating frames for an application.
+    ForgetFramegen(String),
+    /// Measures the card and picks the options of frame generation for it.
+    Recommend,
     PrimaryLayout(usize),
     RemoveLayout(usize),
     ResetPage(usize),
@@ -187,7 +207,14 @@ pub enum Act {
     BluetoothScan,
     BluetoothPair(String),
     BluetoothForget(String),
+    /// Updates programs in the terminal, or the system on older versions.
     Update(bool),
+    CheckUpdates,
+    InstallUpdates,
+    InstallPrograms,
+    UpdateNews,
+    AssistantLog,
+    ShowAssistants,
     IconPack(usize),
     Rotate(usize, usize),
     Primary(usize),
@@ -207,6 +234,8 @@ pub enum Knob {
     Setting(usize),
     Level(Target),
 }
+
+type Recommended = Result<Vec<(&'static Setting, usize)>, String>;
 
 pub struct Dropdown {
     pub menu: Menu,
@@ -272,6 +301,11 @@ pub struct Prefs {
     pub dropdown: Option<Dropdown>,
     pub face: Option<mpsc::Receiver<Result<(), String>>>,
     pub staged: BTreeMap<String, String>,
+    /// The connections and the log of assistants, when they last changed.
+    pub assistants: (usize, Vec<development::Entry>, u64),
+    pub update: (updates::State, updates::State, u64),
+    /// The options for this card, while it is measured.
+    pub recommending: Option<mpsc::Receiver<Recommended>>,
     pub picking: Option<(&'static str, picker::Choice)>,
     pub custom: Input,
     pub thumbnails: std::collections::HashMap<String, Vec<u8>>,
@@ -355,7 +389,7 @@ impl Prefs {
         let searching = !self.search.is_empty();
         self.staged
             .keys()
-            .filter(|key| searching || on_page(self.page, key))
+            .filter(|key| searching || applies(self.page, key))
             .count()
     }
 
@@ -442,7 +476,7 @@ impl Prefs {
             }
             page::KEYBOARD => self.preview(),
             page::LANGUAGE => system::prefetch_lists(),
-            page::STARTUP => self.job = Some(job(|| (startup(None), None))),
+            page::APPLICATIONS => self.job = Some(job(|| (startup(None), None))),
             page::ABOUT => {
                 self.job = Some(job(|| {
                     let about = Loaded::About {
@@ -552,6 +586,16 @@ impl Prefs {
                 .iter()
                 .map(|app| (app.name.clone(), app.id.clone()))
                 .collect(),
+            Menu::Framegen => apps::list()
+                .iter()
+                .map(|app| (app.name.clone(), framegen::key_of(app)))
+                .collect(),
+            Menu::FramegenFps => settings::FRAMEGEN_FPS_KIND
+                .options
+                .iter()
+                .enumerate()
+                .map(|(index, label)| (i18n::tr(label).to_string(), index.to_string()))
+                .collect(),
         }
     }
 }
@@ -573,10 +617,11 @@ pub fn index_of(setting: &'static Setting) -> usize {
         .unwrap_or(0)
 }
 
+/// Each setting has a single page; others may link to it.
 fn page_settings(page: usize) -> Vec<&'static Setting> {
     use settings::*;
     match page {
-        page::APPEARANCE => vec![&THEME, &ACCENT, &HUE, &CURSOR_SIZE, &TEXT_SCALE],
+        page::APPEARANCE => vec![&THEME, &ACCENT, &HUE, &TEXT_SCALE],
         page::DESKTOP => vec![
             &WALLPAPER,
             &DESKTOP_ICONS,
@@ -585,10 +630,17 @@ fn page_settings(page: usize) -> Vec<&'static Setting> {
             &MENU_VIEW,
             &MENU_PLACE,
             &MENU_NEW,
+            &TRAY_NETWORK,
+            &TRAY_BATTERY,
+            &TRAY_CLIPBOARD,
+            &TRAY_NOTIFICATIONS,
+            &TRAY_VOLUME,
+            &TRAY_POWER,
+            &TRAY_MICROPHONE,
         ],
         page::SCREEN => vec![&SCALE, &NIGHT, &WARMTH, &settings::BRIGHTNESS],
         page::KEYBOARD => vec![&REPEAT_RATE, &REPEAT_DELAY, &SWITCH],
-        page::MOUSE => vec![&SCROLL, &SPEED, &ACCEL, &LEFT_HANDED, &TAP],
+        page::MOUSE => vec![&SCROLL, &SPEED, &ACCEL, &LEFT_HANDED, &TAP, &CURSOR_SIZE],
         page::WINDOWS => vec![
             &FOCUS,
             &TITLE_DOUBLE,
@@ -596,28 +648,60 @@ fn page_settings(page: usize) -> Vec<&'static Setting> {
             &TILING_FEATURE,
             &TILING,
             &OVERVIEW,
-            &TERMINAL,
         ],
-        page::NOTIFICATIONS => vec![&DISTURB, &SOUNDS, &HISTORY],
+        page::APPLICATIONS => vec![&TERMINAL],
+        page::SOUND => vec![&SOUNDS],
+        page::FRAMEGEN => vec![
+            &FRAMEGEN,
+            &FRAMEGEN_MODE,
+            &FRAMEGEN_TARGET,
+            &FRAMEGEN_LIMIT,
+            &FRAMEGEN_LIMITED,
+            &FRAMEGEN_EARLY,
+            &FRAMEGEN_TIMES,
+            &FRAMEGEN_SCALE,
+            &FRAMEGEN_LIGHT,
+            &FRAMEGEN_VSYNC,
+            &FRAMEGEN_FPS,
+            &FRAMEGEN_FPS_KIND,
+        ],
+        page::NOTIFICATIONS => vec![&DISTURB],
+        page::UPDATES => vec![&UPDATES],
+        page::DEVELOPMENT => vec![
+            &DEVELOPMENT,
+            &DEV_SERVER,
+            &DEV_TIME,
+            &DEV_INJECTION_TIME,
+            &DEV_LOGS,
+            &DEV_STATE,
+            &DEV_SCREEN,
+            &DEV_APPLICATIONS,
+            &DEV_ELEMENTS,
+            &DEV_INPUT,
+            &DEV_SETTINGS,
+            &DEV_COMMANDS,
+            &DEV_INJECTION,
+            &DEV_ADMINISTRATOR,
+        ],
         page::POWER => vec![&BLANK, &SUSPEND, &LOCK, &LOCK_SLEEP],
         page::LANGUAGE => vec![&CLOCK, &DATE],
-        page::SCREENSHOT => vec![&SHOT_SAVE, &SHOT_COPY, &SHOT_DELAY],
+        page::SCREENSHOT => vec![&SHOT_SAVE, &SHOT_COPY, &SHOT_DELAY, &HISTORY],
         page::EFFECTS => vec![&MOTION, &MOTION_SPEED, &ANIMATION, &BLUR, &GLASS],
-        page::ACCESSIBILITY => vec![&CONTRAST, &SCALE, &TEXT_SCALE, &CURSOR_SIZE, &MOTION],
+        page::ACCESSIBILITY => vec![&CONTRAST],
         _ => Vec::new(),
     }
 }
+
+/// Some games only take a new pace well from the start.
+const RESTART: &str = "Applied to the open game. Restarting it gives a better result.";
 
 const FACE: &str = "face";
 
 fn page_texts(page: usize) -> &'static [&'static str] {
     match page {
-        page::APPEARANCE => &[
-            settings::ICON_THEME,
-            settings::CURSOR_THEME,
-            settings::GTK_THEME,
-            FACE,
-        ],
+        page::APPEARANCE => &[settings::ICON_THEME, settings::GTK_THEME],
+        page::MOUSE => &[settings::CURSOR_THEME],
+        page::POWER => &[FACE],
         page::DESKTOP => &[settings::PICTURE],
         page::LANGUAGE => &[
             settings::LANGUAGE,
@@ -649,11 +733,22 @@ fn on_page(page: usize, key: &str) -> bool {
         }
 }
 
+/// What the Apply button of a page saves. A theme, picked in Appearance, also
+/// changes settings that live elsewhere.
+fn applies(page: usize, key: &str) -> bool {
+    on_page(page, key)
+        || (page == page::APPEARANCE && themes::holds(key))
+        // Its shortcut is also there.
+        || (page == page::FRAMEGEN
+            && shortcuts::index_of(shortcuts::Command::Framegen)
+                .is_some_and(|index| key == shortcuts::key(index)))
+}
+
 fn input_only(key: &str) -> bool {
     page_settings(page::KEYBOARD)
         .iter()
         .chain(&page_settings(page::MOUSE))
-        .any(|setting| setting.key == key)
+        .any(|setting| setting.key == key && key != settings::CURSOR_SIZE.key)
         || key == settings::LAYOUTS
         || key.starts_with("shortcut-")
         || key.starts_with(shortcuts::APP_PREFIX)
@@ -742,14 +837,28 @@ impl Lume {
         let keys: Vec<String> = prefs
             .staged
             .keys()
-            .filter(|key| searching || on_page(page, key))
+            .filter(|key| searching || applies(page, key))
             .cloned()
             .collect();
         let values: Vec<(String, String)> = keys
             .iter()
             .filter_map(|key| prefs.staged.remove(key).map(|value| (key.clone(), value)))
             .collect();
+        let (guarded, values): (Vec<_>, Vec<_>) = values
+            .into_iter()
+            .partition(|(key, _)| development::guarded(key));
+        if !guarded.is_empty() {
+            let wanted = guarded
+                .into_iter()
+                .filter_map(|(key, value)| Some((key, value.parse().ok()?)));
+            self.services.development.save(wanted.collect());
+        }
+        // Says so itself, once the password was given.
+        if values.is_empty() {
+            return;
+        }
         let mut undo = Vec::new();
+        let updating = settings::UPDATES.get();
         for (key, value) in &values {
             if key == FACE {
                 self.change_face(value.clone());
@@ -771,11 +880,20 @@ impl Lume {
             }
             settings::write(key, value);
         }
+        if settings::UPDATES.get() != updating {
+            self.services
+                .updates
+                .choose(updating, settings::UPDATES.get());
+        }
         self.apply_keys(&keys);
         if undo.is_empty() {
             self.persist();
+            let framegen = keys.iter().any(|key| {
+                key.starts_with("framegen-") && !key.starts_with(settings::FRAMEGEN_FPS.key)
+            });
+            let playing = framegen && self.open_apps().iter().any(|app| self.framegen_marked(app));
             if let Some(prefs) = self.prefs() {
-                prefs.notify("Applied", true);
+                prefs.notify(if playing { RESTART } else { "Applied" }, true);
             }
         } else {
             self.start_confirm(undo);
@@ -879,8 +997,82 @@ impl Lume {
         }
     }
 
+    /// Measured away from the compositor: it takes some seconds.
+    fn recommend_framegen(&mut self) {
+        let place = self.active_screen().map(|screen| screen.loc);
+        let output = self
+            .space
+            .outputs()
+            .find(|output| place == Some(output.current_location()))
+            .or_else(|| self.space.outputs().next());
+        let mode = output.and_then(|output| {
+            let mode = output.current_mode()?;
+            let size = output.current_transform().transform_size(mode.size);
+            Some(((size.w, size.h), f64::from(mode.refresh) / 1000.0))
+        });
+        let Some((size, refresh)) = mode else {
+            return;
+        };
+        let card = self.framegen.card;
+        let Some(prefs) = self.prefs().filter(|prefs| prefs.recommending.is_none()) else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        prefs.recommending = Some(receiver);
+        thread::spawn(move || {
+            let _ = sender.send(framegen::recommend(size, refresh, card));
+            wake();
+        });
+    }
+
+    fn advance_recommended(&mut self) {
+        let Some(prefs) = self.prefs() else {
+            return;
+        };
+        let Some(Ok(result)) = prefs.recommending.as_ref().map(mpsc::Receiver::try_recv) else {
+            return;
+        };
+        prefs.recommending = None;
+        match result {
+            Ok(values) => {
+                for (setting, value) in values {
+                    prefs.stage_value(setting, value);
+                }
+                let message = if prefs.pending() > 0 {
+                    "Options picked for your card. Apply to use them."
+                } else {
+                    "You already use what is recommended."
+                };
+                prefs.notify(message, true);
+            }
+            Err(error) => prefs.notify(error, false),
+        }
+    }
+
     pub fn advance_installed(&mut self) {
         self.advance_face();
+        self.advance_recommended();
+        let revision = self.services.development.revision();
+        if self
+            .shell
+            .settings
+            .as_ref()
+            .is_some_and(|window| window.prefs.assistants.2 != revision)
+        {
+            let development = &self.services.development;
+            let shown = (self.accepted().len(), development.log(), revision);
+            if let Some(prefs) = self.prefs() {
+                prefs.assistants = shown;
+                prefs.revision += 1;
+            }
+        }
+        let update = self.services.updates.all();
+        if let Some(prefs) = self.prefs()
+            && prefs.update.2 != update.2
+        {
+            prefs.update = update;
+            prefs.revision += 1;
+        }
         if self.services.installed.changed() {
             self.shell.art.icons.rescan();
             apps::refresh();
@@ -942,6 +1134,17 @@ impl Lume {
             Menu::Output => return audio::set(Action::Default(Target::Speaker, value)),
             Menu::Input => return audio::set(Action::Default(Target::Microphone, value)),
             Menu::Program => return self.add_start(&value),
+            Menu::Framegen => {
+                self.framegen_mark(&value, true);
+                let open = self.open_apps().iter().any(|app| self.framegen_marked(app));
+                if let Some(prefs) = self.prefs() {
+                    prefs.revision += 1;
+                    if open {
+                        prefs.notify(RESTART, true);
+                    }
+                }
+                return;
+            }
             Menu::Shortcut => {
                 if let Some(prefs) = self.prefs() {
                     prefs.recording_app = Some(value);
@@ -985,7 +1188,8 @@ impl Lume {
                 }
                 return;
             }
-            Menu::Output | Menu::Input | Menu::Program | Menu::Shortcut => None,
+            Menu::FramegenFps => Some(settings::FRAMEGEN_FPS_KIND.key.into()),
+            Menu::Output | Menu::Input | Menu::Program | Menu::Shortcut | Menu::Framegen => None,
         };
         if let Some(key) = key {
             prefs.stage(&key, value);
@@ -1011,7 +1215,26 @@ impl Lume {
         }
     }
 
+    /// Applications with a window, by the name their windows give.
+    fn open_apps(&self) -> Vec<String> {
+        let mut apps: Vec<String> = self
+            .windows
+            .open
+            .iter()
+            .filter(|window| !self.owns_settings(window))
+            .map(|window| title_and_app(window).1)
+            .filter(|app| !app.is_empty())
+            .collect();
+        apps.sort();
+        apps.dedup();
+        apps
+    }
+
     pub fn click_prefs(&mut self, act: Act, position: Point<f64, Logical>) {
+        let open = match act {
+            Act::Open(Menu::Framegen) => self.open_apps(),
+            _ => Vec::new(),
+        };
         let Some(prefs) = self.prefs() else {
             return;
         };
@@ -1031,7 +1254,7 @@ impl Lume {
                 let page = prefs.page;
                 prefs
                     .staged
-                    .retain(|key, _| !searching && !on_page(page, key));
+                    .retain(|key, _| !searching && !applies(page, key));
                 prefs.open(page);
             }
             Act::Choose(key, value) => prefs.stage(key, value),
@@ -1048,12 +1271,21 @@ impl Lume {
             Act::Set(index, value) => self.set_setting(index, value),
             Act::Slide(knob) => self.begin_drag(knob, position),
             Act::Open(menu) => {
-                let items = prefs.items(menu);
-                let icons = match menu {
+                let mut items = prefs.items(menu);
+                let mut icons = match menu {
                     Menu::Program => programs().into_iter().map(|(.., icon)| icon).collect(),
-                    Menu::Shortcut => apps::list().iter().map(|app| app.icon.clone()).collect(),
+                    Menu::Shortcut | Menu::Framegen => {
+                        apps::list().iter().map(|app| app.icon.clone()).collect()
+                    }
                     _ => Vec::new(),
                 };
+                if menu == Menu::Framegen {
+                    // Games often are in no list of applications, so what is open goes first.
+                    for app in open {
+                        items.insert(0, (apps::name(&app), app));
+                        icons.insert(0, "application-x-executable".to_string());
+                    }
+                }
                 prefs.dropdown = Some(Dropdown {
                     menu,
                     items,
@@ -1133,6 +1365,7 @@ impl Lume {
                 prefs.recording_global = Some(key);
             }
             Act::ClearGlobal(key) => prefs.stage(&key, ""),
+            Act::AcceptGlobal(key, (mods, sym)) => prefs.record_global(key, mods, sym),
             Act::ClearApp(app) => {
                 let declared = apps::list()
                     .iter()
@@ -1145,6 +1378,10 @@ impl Lume {
                     rules::set(app, &Default::default());
                 }
             }
+            Act::ForgetFramegen(app) => {
+                self.framegen_mark(&app, false);
+            }
+            Act::Recommend => self.recommend_framegen(),
             Act::RestoreShortcut(index) => {
                 match shortcuts::restore(index, &|key| prefs.read(key)) {
                     Ok((key, value)) => prefs.stage(&key, value),
@@ -1294,6 +1531,26 @@ impl Lume {
                     let error = network::bluetooth_forget(&address).err();
                     (Loaded::Bluetooth(network::bluetooth()), error)
                 }));
+            }
+            Act::CheckUpdates => self.services.updates.check(),
+            Act::InstallUpdates => self.services.updates.install(updates::Kind::Zzzyra),
+            Act::InstallPrograms => self.services.updates.install(updates::Kind::Programs),
+            Act::AssistantLog => {
+                let mut command = self.client_command("xdg-open");
+                command.arg(development::log_path());
+                match command.detach() {
+                    Ok(_) => self.expect_window(),
+                    Err(error) => eprintln!("cannot open the log: {error}"),
+                }
+            }
+            Act::ShowAssistants => self.toggle_flyout(Kind::Assistants, None),
+            Act::UpdateNews => {
+                let mut command = self.client_command("xdg-open");
+                command.arg(updates::NEWS);
+                match command.detach() {
+                    Ok(_) => self.expect_window(),
+                    Err(error) => eprintln!("cannot open the news: {error}"),
+                }
             }
             Act::Update(system) => {
                 let command = if system {
@@ -1845,6 +2102,8 @@ impl Lume {
             Action::SendPrevious => self.send_focused(-1),
             Action::Overview => self.toggle_overview(),
             Action::ShowDesktop => self.show_desktop(),
+            Action::Framegen => self.toggle_framegen(),
+            Action::Disconnect => self.cut_assistants(),
             Action::Tiling if settings::TILING_FEATURE.get() == 0 => {}
             Action::Tiling => {
                 settings::TILING.set(1 - settings::TILING.get());
@@ -1884,6 +2143,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_setting_has_one_page() {
+        let shown = |key: &str| (0..PAGES.len()).filter(|&page| on_page(page, key)).count();
+        for setting in settings::ALL {
+            // Chosen in the screenshot tool itself.
+            let expected = usize::from(setting.key != settings::SHOT_EDIT.key);
+            assert_eq!(shown(setting.key), expected, "{}", setting.key);
+        }
+        for key in (0..PAGES.len()).flat_map(page_texts) {
+            assert_eq!(shown(key), 1, "{key}");
+        }
+    }
+
+    #[test]
+    fn a_theme_applies_whole_from_its_page() {
+        for key in [settings::WALLPAPER.key, settings::CURSOR_THEME] {
+            assert!(applies(page::APPEARANCE, key), "{key}");
+            assert!(!applies(page::KEYBOARD, key), "{key}");
+        }
+    }
+
+    #[test]
     fn only_keyboard_and_pointer_settings_keep_the_painted_art() {
         for key in [
             settings::LAYOUTS,
@@ -1897,6 +2177,7 @@ mod tests {
             settings::THEME.key,
             settings::ACCENT.key,
             settings::ICON_THEME,
+            settings::CURSOR_SIZE.key,
             settings::PICTURE,
         ] {
             assert!(!input_only(key), "{key}");

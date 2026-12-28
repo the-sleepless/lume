@@ -1,0 +1,74 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "match.glsl"
+
+const float CLEAR = 4.0;
+// Cost of each pixel between a vector and those around it, and the most that count for each.
+const float AGREEMENT = 16.0;
+const int LIMIT = 16;
+
+float apart(ivec2 vector, ivec2 around[9]) {
+    int sum = 0;
+    for (int i = 1; i < 9; i++) {
+        ivec2 change = abs(vector - around[i]);
+        sum += min(change.x + change.y, LIMIT);
+    }
+    return float(sum);
+}
+
+float lowest(float before, float centre, float after) {
+    float curve = before + after - 2.0 * centre;
+    if (centre <= 0.0 || curve <= 0.0) {
+        return 0.0;
+    }
+    return clamp((before - after) / (2.0 * curve), -0.5, 0.5);
+}
+
+// Takes the vector of a neighbour if it fits those around better, for almost the same difference.
+// Then places it between whole pixels, at the lowest point of a parabola through the differences.
+void main() {
+    ivec2 grid = level_grid(0);
+    ivec2 block = match_block();
+    if (!inside(block, grid)) {
+        return;
+    }
+    int index = index_in(grid, block);
+    ivec2 origin = block * BLOCK;
+    int start = field_start(GENERATED, 0);
+    ivec2 around[9];
+    for (int i = 0; i < 9; i++) {
+        // The block itself comes first.
+        int j = (i + 4) % 9;
+        around[i] = steps[start + index_in(grid, clamp(block + ivec2(j % 3, j / 3) - 1, ivec2(0), grid - 1))];
+    }
+    ivec2 vector = around[0];
+    float centre = difference(origin, vector);
+    float best_cost = centre + AGREEMENT * apart(vector, around);
+    for (int i = 1; i < 9; i++) {
+        bool seen = false;
+        for (int j = 0; j < i; j++) {
+            seen = seen || around[j] == around[i];
+        }
+        if (!seen) {
+            float found = difference(origin, around[i]);
+            float cost = found + AGREEMENT * apart(around[i], around);
+            if (cost < best_cost) {
+                vector = around[i];
+                centre = found;
+                best_cost = cost;
+            }
+        }
+    }
+    vec2 part = vec2(
+        lowest(difference(origin, vector - ivec2(1, 0)), centre, difference(origin, vector + ivec2(1, 0))),
+        lowest(difference(origin, vector - ivec2(0, 1)), centre, difference(origin, vector + ivec2(0, 1)))
+    );
+    float mean = centre / float(WINDOW * WINDOW);
+    // Text hides the motion behind it only when no vector fits both.
+    bool hidden = (blocks[index].marks & COVERED) != 0 && mean > CLEAR;
+    if (!match_writes()) {
+        return;
+    }
+    measured[index] = vec4(vector + part, hidden ? 0.0 : mean, float(hidden));
+}

@@ -381,6 +381,7 @@ fn serve(server: Server, signals: mpsc::Receiver<Signal>) -> zbus::Result<()> {
     Ok(())
 }
 
+#[derive(Clone)]
 pub struct Poster(Server);
 
 impl Poster {

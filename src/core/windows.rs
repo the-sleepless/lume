@@ -21,6 +21,7 @@ use crate::core::grab::WindowGrab;
 use crate::core::xwayland::{Focus, surface_of, unmanaged};
 use crate::{
     core::{
+        farewell::Farewell,
         grab::Resize,
         render::{Effect, Transition},
     },
@@ -580,6 +581,7 @@ impl Lume {
         self.windows.set_aside.retain(|other| other != window);
         let mapped = self.space.elements().any(|other| other == window);
         if mapped {
+            self.window_left(window);
             self.space.unmap_elem(window);
             if !unmanaged(window) {
                 self.focus_top();
@@ -649,7 +651,7 @@ impl Lume {
 }
 
 /// Whether it was told to be maximized.
-fn fills_screen(window: &Window) -> bool {
+pub fn fills_screen(window: &Window) -> bool {
     window.toplevel().is_some_and(|toplevel| {
         toplevel.with_pending_state(|state| state.states.contains(xdg_toplevel::State::Maximized))
     }) || window.x11_surface().is_some_and(X11Surface::is_maximized)
@@ -672,6 +674,7 @@ pub struct Windows {
     pub fullscreen: Vec<(WlSurface, Rectangle<i32, Logical>)>,
     pub decorated: Vec<WlSurface>,
     pub transitions: Vec<Transition>,
+    pub farewells: Vec<Farewell>,
     pub resize: Option<Resize>,
     pub last_click: Option<(WlSurface, Instant, Point<f64, Logical>)>,
 }

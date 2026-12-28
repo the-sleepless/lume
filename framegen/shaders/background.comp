@@ -1,0 +1,26 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int SURROUNDINGS = 4;
+
+// Marks the blocks whose surroundings are mostly still.
+void main() {
+    ivec2 grid = level_grid(0);
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(block, grid)) {
+        return;
+    }
+    ivec2 first = max(block - SURROUNDINGS, ivec2(0));
+    ivec2 last = min(block + SURROUNDINGS, grid - 1);
+    uint count = 0;
+    for (int y = first.y; y <= last.y; y++) {
+        for (int x = first.x; x <= last.x; x++) {
+            count += blocks[index_in(grid, ivec2(x, y))].still;
+        }
+    }
+    ivec2 area = (last - first + 1) * BLOCK;
+    blocks[index_in(grid, block)].background = uint(count * 2 > area.x * area.y);
+}

@@ -521,7 +521,25 @@ impl Canvas {
         let start = ((y * self.width + x) * 4) as usize;
         let keep = 1.0 - source[3] / 255.0;
         for (target, value) in self.pixels[start..start + 4].iter_mut().zip(source) {
-            *target = (value + *target as f32 * keep).round().min(255.0) as u8;
+            // Rounds, and stops at 255: `round` is a call for each value.
+            *target = (value + *target as f32 * keep + 0.5) as u8;
+        }
+    }
+
+    /// A light that is strongest at one edge and fades away from it and towards
+    /// both ends. `place` turns a position, from 0 to 1 across and down, into
+    /// how far it is along that edge and away from it.
+    pub fn shine(&mut self, color: [u8; 4], place: impl Fn(f32, f32) -> (f32, f32)) {
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let (along, away) = place(
+                    (x as f32 + 0.5) / self.width as f32,
+                    (y as f32 + 0.5) / self.height as f32,
+                );
+                let ends = (along.min(1.0 - along) * 4.0).clamp(0.0, 1.0);
+                let ends = ends * ends * (3.0 - 2.0 * ends);
+                self.blend(x, y, color, (1.0 - away).powi(3) * ends * 0.85);
+            }
         }
     }
 
@@ -599,9 +617,7 @@ impl Canvas {
         let row = (y * self.width) as usize;
         let pixels = &mut self.pixels[(row + from as usize) * 4..(row + to as usize) * 4];
         if a == 255 {
-            for pixel in pixels.as_chunks_mut::<4>().0 {
-                pixel.copy_from_slice(&[r, g, b, a]);
-            }
+            pixels.as_chunks_mut::<4>().0.fill([r, g, b, a]);
             return;
         }
         let alpha = a as f32 / 255.0;
@@ -676,7 +692,12 @@ impl Canvas {
                 }
                 let dx = (column as f32 + 0.5 - half_w).abs() - half_w + radius;
                 let dy = (row as f32 + 0.5 - half_h).abs() - half_h + radius;
-                let distance = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
+                // Only the corners are round.
+                let distance = if dx > 0.0 && dy > 0.0 {
+                    dx.hypot(dy)
+                } else {
+                    dx.max(dy)
+                } - radius;
                 self.blend(left + column, top + row, color, coverage(distance));
                 column += 1;
             }
@@ -832,6 +853,14 @@ impl Canvas {
             self.rounded((center - 13, y - 13, 26, 26), 13, soft());
         }
         self.knob((center - 8, y - 8, 16, 16));
+    }
+
+    pub fn progress(&mut self, (x, y, width): (i32, i32, i32), fraction: f32) {
+        let filled = (width as f32 * fraction.clamp(0.0, 1.0)).round() as i32;
+        self.rounded((x, y - 3, width, 6), 3, groove());
+        if filled >= 6 {
+            self.rounded((x, y - 3, filled, 6), 3, fill());
+        }
     }
 
     /// A switch of 42 by 24, `on` from 0 to 1 while it moves.

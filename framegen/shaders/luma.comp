@@ -1,0 +1,15 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+    ivec2 position = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(position, textureSize(frames[0], 0))) {
+        return;
+    }
+    vec3 color = min(texelFetch(frames[frame], position, 0).rgb * (frame == 0 ? light.x : light.y), vec3(1.0));
+    float value = dot(color, vec3(64.0, 128.0, 64.0) / 256.0);
+    imageStore(luma_out[frame * LEVELS], position, vec4(value));
+}

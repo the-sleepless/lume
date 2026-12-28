@@ -102,6 +102,7 @@ impl Lume {
                     .then(|| self.preview_cursor(position))?
             })
             .or_else(|| self.indicator_cursor(position))
+            .or_else(|| self.mark_cursor(position))
             .or_else(|| {
                 self.shell
                     .confirm

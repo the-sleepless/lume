@@ -88,7 +88,7 @@ impl Item {
             Item::Minimize | Item::Maximize => 1,
             Item::SendNext | Item::SendPrevious | Item::MoveLeft | Item::MoveRight => 2,
             Item::Pin | Item::Unpin | Item::Favorite | Item::EditLauncher => 3,
-            Item::RuleDesktop | Item::RuleMaximized | Item::RuleFloating => 4,
+            Item::RuleDesktop | Item::RuleMaximized | Item::RuleFloating | Item::RuleFramegen => 4,
             Item::NewLauncher => 5,
             Item::EditPanels
             | Item::ConfigureTray
@@ -146,6 +146,7 @@ impl Item {
             Item::DeleteLauncher | Item::Trash | Item::RemoveWidget => "trash",
             Item::Overview => "overview",
             Item::RuleFloating => "window",
+            Item::RuleFramegen => "frames",
             Item::Close | Item::CloseAll => "close",
             Item::Tray(_) => return Symbol::Theme(String::new()),
         })
@@ -195,6 +196,7 @@ pub enum Item {
     RuleDesktop,
     RuleMaximized,
     RuleFloating,
+    RuleFramegen,
 }
 
 #[derive(Clone)]
@@ -305,6 +307,14 @@ impl Lume {
             items.push((Item::RuleMaximized, maximized));
             if settings::TILING_FEATURE.get() == 1 {
                 items.push((Item::RuleFloating, floating));
+            }
+            if settings::FRAMEGEN.get() == 1 {
+                let framegen = if self.framegen_marked(&app_id) {
+                    "Stop generating frames"
+                } else {
+                    "Generate frames for this app"
+                };
+                items.push((Item::RuleFramegen, framegen));
             }
         }
         items.push((Item::Close, "Close"));
@@ -811,8 +821,12 @@ impl Lume {
                     }
                 }
             }
-            Item::RuleDesktop | Item::RuleMaximized | Item::RuleFloating => {
+            Item::RuleDesktop | Item::RuleMaximized | Item::RuleFloating | Item::RuleFramegen => {
                 let (_, app_id) = title_and_app(&window);
+                if matches!(item, Item::RuleFramegen) {
+                    self.framegen_mark(&app_id, !self.framegen_marked(&app_id));
+                    return;
+                }
                 let mut rule = rules::get(&app_id);
                 match item {
                     Item::RuleDesktop => {

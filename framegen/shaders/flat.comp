@@ -1,0 +1,36 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const uint FLAT = 2;
+
+shared uint sum;
+shared uint contrast;
+
+// Marks the vectors of flat blocks, which match almost anywhere, as unknown. One group is one block
+// and each invocation reads 2x2 pixels of its window.
+void main() {
+    ivec2 grid = level_grid(level);
+    ivec2 block = ivec2(gl_WorkGroupID.xy);
+    int index = index_in(grid, block);
+    if (gl_LocalInvocationIndex == 0) {
+        sum = 0;
+        contrast = 0;
+    }
+    barrier();
+    ivec2 corner = block * BLOCK - (WINDOW - BLOCK) / 2 + 2 * ivec2(gl_LocalInvocationID.xy);
+    vec2 place = vec2(corner + 1) / vec2(textureSize(luma[level], 0));
+    vec4 read = frame == 0 ? textureGather(luma[level], place) : textureGather(luma[LEVELS + level], place);
+    ivec4 values = ivec4(read * 255.0 + 0.5);
+    atomicAdd(sum, uint(values.x + values.y + values.z + values.w));
+    barrier();
+    ivec4 apart = abs(values - int(sum) / (WINDOW * WINDOW));
+    atomicAdd(contrast, uint(apart.x + apart.y + apart.z + apart.w));
+    barrier();
+    if (gl_LocalInvocationIndex == 0) {
+        bool unknown = contrast < FLAT * WINDOW * WINDOW;
+        measured[frame * cells(level) + index] = vec4(steps[field_start(frame, level) + index], 0.0, float(unknown));
+    }
+}

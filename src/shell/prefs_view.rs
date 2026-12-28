@@ -1,4 +1,8 @@
+use crate::core::framegen;
 use crate::i18n;
+use crate::services::development::{self, INJECTION, PERMISSIONS};
+use crate::services::updates;
+use crate::shell::development::always_asks;
 use crate::shell::theme::Font;
 
 use crate::{
@@ -33,21 +37,29 @@ const PAGE_ROW: i32 = 27;
 /// Height of the search field above the pages.
 const SEARCH: i32 = 48;
 
-const SECTIONS: [(&str, &[usize]); 4] = [
+const SECTIONS: [(&str, &[usize]); 5] = [
     (
         "Personalization",
+        &[page::APPEARANCE, page::DESKTOP, page::EFFECTS],
+    ),
+    (
+        "Windows and tools",
         &[
-            page::APPEARANCE,
-            page::EFFECTS,
-            page::DESKTOP,
             page::WINDOWS,
             page::SHORTCUTS,
             page::SCREENSHOT,
+            page::APPLICATIONS,
         ],
     ),
     (
         "Devices",
-        &[page::SCREEN, page::SOUND, page::KEYBOARD, page::MOUSE],
+        &[
+            page::SCREEN,
+            page::FRAMEGEN,
+            page::SOUND,
+            page::KEYBOARD,
+            page::MOUSE,
+        ],
     ),
     ("Connections", &[page::NETWORK, page::BLUETOOTH]),
     (
@@ -55,14 +67,16 @@ const SECTIONS: [(&str, &[usize]); 4] = [
         &[
             page::NOTIFICATIONS,
             page::POWER,
-            page::STARTUP,
             page::LANGUAGE,
             page::ACCESSIBILITY,
+            page::UPDATES,
+            page::DEVELOPMENT,
             page::ABOUT,
         ],
     ),
 ];
 const HEADER: i32 = 29;
+const PROGRESS: i32 = 240;
 
 /// Height of a section heading and of a page row. A low window trades the
 /// headings for thin separators, so that every page stays reachable.
@@ -72,7 +86,7 @@ fn sidebar_rows(height: i32) -> (i32, i32) {
     if step(HEADER) >= 22 {
         (HEADER, step(HEADER).min(PAGE_ROW))
     } else {
-        (7, step(7).clamp(18, PAGE_ROW))
+        (7, step(7).clamp(16, PAGE_ROW))
     }
 }
 
@@ -91,6 +105,8 @@ enum Control {
     Buttons(Vec<(String, Act)>),
     Toggle(bool, Act, Option<Act>),
     Value(String),
+    /// How far something is, from 0 to 100, if that is known.
+    Progress(Option<u32>),
     Field(Input, &'static str, Field, Option<(&'static str, Act)>),
     Accents(&'static Setting, &'static Setting),
     Wallpapers(&'static Setting),
@@ -186,6 +202,11 @@ fn select(prefs: &Prefs, title: &str, detail: &str, key: &str, menu: Menu) -> Ro
     row(title, detail, Control::Select(value, menu))
 }
 
+/// A row for a setting that lives in another page.
+fn link(title: &str, page: usize) -> Row {
+    action(title, i18n::tr(PAGES[page].0), "Open", Act::Page(page))
+}
+
 fn percent(prefs: &Prefs, setting: &'static Setting) -> String {
     format!("{}%", prefs.value(setting))
 }
@@ -266,6 +287,15 @@ fn desktop_rows(prefs: &Prefs) -> Vec<Row> {
             "Edit panels",
             Act::EditPanels,
         ),
+        heading("System tray"),
+        switch(prefs, "Network", "", &TRAY_NETWORK),
+        switch(prefs, "Battery", "", &TRAY_BATTERY),
+        switch(prefs, "Clipboard history", "", &TRAY_CLIPBOARD),
+        switch(prefs, "Notifications", "", &TRAY_NOTIFICATIONS),
+        switch(prefs, "Volume", "", &TRAY_VOLUME),
+        switch(prefs, "Power", "", &TRAY_POWER),
+        switch(prefs, "Microphone in use", "", &TRAY_MICROPHONE),
+        note("Running apps always show."),
     ]
 }
 
@@ -411,34 +441,315 @@ fn notification_rows(prefs: &Prefs) -> Vec<Row> {
             "Keeps notifications without showing them",
             &DISTURB,
         ),
-        switch(prefs, "System sounds", "", &SOUNDS),
-        action("Test the sound", "", "Play", Act::TestSound),
         action(
             "Notification history",
             i18n::fill("{} stored", &[&prefs.cache.notifications.to_string()]),
             "Clear",
             Act::ClearNotifications,
         ),
-        heading("Clipboard"),
-        switch(
-            prefs,
-            "Clipboard history",
-            "Text only, erased on exit",
-            &HISTORY,
-        ),
-        action(
-            "Stored items",
-            i18n::fill("{} texts", &[&prefs.cache.history.to_string()]),
-            "Clear",
-            Act::ClearHistory,
-        ),
     ]);
     list
 }
 
-fn update_rows() -> Vec<Row> {
-    let mut list = vec![heading("Updates")];
-    if std::path::Path::new("/usr/bin/zzzyra-update").exists() {
+fn framegen_rows(prefs: &Prefs, screen: &str) -> Vec<Row> {
+    use settings::*;
+    let mut list = vec![heading("Frame generation")];
+    if !prefs.cache.capabilities.hardware {
+        list.push(note("Only works in the direct hardware session."));
+    }
+    list.push(switch(
+        prefs,
+        "Frame generation",
+        "Creates frames between those of a game, for smoother motion",
+        &FRAMEGEN,
+    ));
+    list.push(note(
+        "Each game starts with it off, showing only the FPS. The shortcut turns it on.",
+    ));
+    list.push(if prefs.recommending.is_some() {
+        row(
+            "Options for your computer",
+            "",
+            Control::Value("Measuring…".into()),
+        )
+    } else {
+        action(
+            "Options for your computer",
+            "Measures the graphics card and picks the options below",
+            "Use recommended",
+            Act::Recommend,
+        )
+    });
+    list.push(heading("Applications"));
+    list.push(note(
+        "Works while one of these applications fills the screen.",
+    ));
+    for app in rules::apps() {
+        if rules::get(&app).framegen {
+            let act = Act::ForgetFramegen(app.clone());
+            list.push(action(apps::name(&app), app, "Remove", act));
+        }
+    }
+    list.push(row(
+        "Add application",
+        "",
+        Control::Select("Choose".into(), Menu::Framegen),
+    ));
+    list.push(heading("Frame rate"));
+    list.push(segments(
+        "Mode",
+        "Fixed multiplies the frames; adaptive aims at a number",
+        &FRAMEGEN_MODE,
+    ));
+    if prefs.value(&FRAMEGEN_MODE) == 0 {
+        list.push(segments(
+            "Multiplier",
+            "Frames shown for each one of the game",
+            &FRAMEGEN_TIMES,
+        ));
+    } else {
+        list.push(slider(
+            "Target",
+            "Frames per second on the screen",
+            &FRAMEGEN_TARGET,
+            format!("{} FPS", prefs.value(&FRAMEGEN_TARGET)),
+        ));
+    }
+    list.push(switch(
+        prefs,
+        "Limit the game",
+        "Off uses the limit of the game itself",
+        &FRAMEGEN_LIMITED,
+    ));
+    if prefs.value(&FRAMEGEN_LIMITED) == 1 {
+        list.push(slider(
+            "FPS limit",
+            "The most the game itself draws",
+            &FRAMEGEN_LIMIT,
+            format!("{} FPS", prefs.value(&FRAMEGEN_LIMIT)),
+        ));
+        list.push(switch(
+            prefs,
+            "Less delay (experimental)",
+            "Holds the game before it draws. If it stutters, turn it off",
+            &FRAMEGEN_EARLY,
+        ));
+    }
+    list.push(switch(
+        prefs,
+        "VSync",
+        "Off goes over the refresh rate, and the picture can tear",
+        &FRAMEGEN_VSYNC,
+    ));
+    if let Some(refresh) = refresh_of(screen) {
+        let (real, output) = framegen::rates(|setting| prefs.value(setting), refresh);
+        list.push(row(
+            "On this screen",
+            "Frames of the game that are used, and frames shown",
+            Control::Value(if output.is_finite() {
+                format!("{real:.0} → {output:.0} FPS")
+            } else {
+                FRAMEGEN_TIMES.options[prefs.value(&FRAMEGEN_TIMES)].into()
+            }),
+        ));
+        let target = if prefs.value(&FRAMEGEN_MODE) == 1 {
+            prefs.value(&FRAMEGEN_TARGET) as f64
+        } else if prefs.value(&FRAMEGEN_LIMITED) == 1 {
+            (prefs.value(&FRAMEGEN_LIMIT) * (prefs.value(&FRAMEGEN_TIMES) + 2)) as f64
+        } else {
+            0.0
+        };
+        if prefs.value(&FRAMEGEN_VSYNC) == 1 && target > refresh + 1.0 {
+            list.push(note(
+                "The refresh rate of the screen holds the frames back. Turn VSync off to go over it.",
+            ));
+        }
+    }
+    list.push(heading("Quality"));
+    list.push(slider(
+        "Scale",
+        "Lower is lighter; above 100% is better and much heavier",
+        &FRAMEGEN_SCALE,
+        percent(prefs, &FRAMEGEN_SCALE),
+    ));
+    list.push(switch(
+        prefs,
+        "Performance mode",
+        "A lighter search: less load, a little less quality",
+        &FRAMEGEN_LIGHT,
+    ));
+    if let Some(index) = shortcuts::index_of(shortcuts::Command::Framegen) {
+        list.push(heading("Shortcut"));
+        list.push(note("Works with the game in full screen, in front."));
+        let mut item = row(
+            shortcuts::LIST[index].1,
+            "",
+            Control::Shortcut(index, prefs.recording == Some(index)),
+        );
+        item.detail = shortcuts::keys(index, &|key| prefs.read(key)).join(" + ");
+        list.push(item);
+    }
+    list.push(heading("Counter"));
+    list.push(switch(
+        prefs,
+        "Show FPS",
+        "Over the game, at the top left",
+        &FRAMEGEN_FPS,
+    ));
+    if prefs.value(&FRAMEGEN_FPS) == 1 {
+        let kind = FRAMEGEN_FPS_KIND.options[prefs.value(&FRAMEGEN_FPS_KIND)];
+        list.push(row(
+            "FPS shown",
+            "Generated counts all the frames on the screen",
+            Control::Select(kind.into(), Menu::FramegenFps),
+        ));
+    }
+    list
+}
+
+/// The refresh rate in a mode such as `1920 × 1080 at 60 Hz`: its last number,
+/// in every language.
+fn refresh_of(screen: &str) -> Option<f64> {
+    screen
+        .rsplit(|c: char| !c.is_ascii_digit())
+        .find(|number| !number.is_empty())?
+        .parse()
+        .ok()
+        .filter(|&rate: &f64| rate > 0.0)
+}
+
+fn development_rows(prefs: &Prefs) -> Vec<Row> {
+    use settings::*;
+    let mut list = vec![heading("Developer")];
+    if !development::supported() {
+        list.push(note("This page needs Lume installed as a package."));
+        return list;
+    }
+    list.push(note(
+        "Lets an assistant, such as Claude, see and use this computer.",
+    ));
+    list.push(note(
+        "It can make mistakes or be tricked by what it reads. Turn it on only if you need it.",
+    ));
+    list.push(switch(
+        prefs,
+        "Developer",
+        "Each change here asks for the administrator password",
+        &DEVELOPMENT,
+    ));
+    // Nothing below means anything before the password.
+    if prefs.value(&DEVELOPMENT) == 0 || DEVELOPMENT.get() == 0 {
+        return list;
+    }
+    list.push(heading("MCP server"));
+    list.push(switch(
+        prefs,
+        "Server",
+        "Assistants connect through lume-mcp, never from the network",
+        &DEV_SERVER,
+    ));
+    list.push(segments(
+        "Turns itself off",
+        "The shortcut in Shortcuts cuts it at any time",
+        &DEV_TIME,
+    ));
+    if DEV_SERVER.get() == 1 {
+        let count = prefs.assistants.0.to_string();
+        list.push(action("Connected now", count, "Show", Act::ShowAssistants));
+    }
+    list.push(heading("Permissions"));
+    list.push(note(
+        "Ask comes once for each connection. Commands ask every time.",
+    ));
+    for (index, (_, _, setting, title, detail)) in PERMISSIONS.iter().enumerate() {
+        if !always_asks(index) {
+            list.push(segments(title, detail, setting));
+        }
+    }
+    list.push(heading("Dangerous"));
+    list.push(note(
+        "Code injection can ban game accounts, steal logins and lose work.",
+    ));
+    for (index, (_, _, setting, title, detail)) in PERMISSIONS.iter().enumerate() {
+        if always_asks(index) {
+            list.push(segments(title, detail, setting));
+        }
+        if index == INJECTION && prefs.value(setting) == 1 {
+            list.push(segments(
+                "Injection turns itself off",
+                "",
+                &DEV_INJECTION_TIME,
+            ));
+        }
+    }
+    list.push(heading("What was done"));
+    if prefs.assistants.1.is_empty() {
+        list.push(note("Nothing in this session"));
+    }
+    for entry in &prefs.assistants.1 {
+        let action = i18n::tr(&entry.action);
+        let line = format!("{} · {action}", entry.program);
+        list.push(note(format!("{line} · {}", i18n::tr(entry.result))));
+    }
+    list.push(action(
+        "Whole log",
+        "Every request and its answer",
+        "Open",
+        Act::AssistantLog,
+    ));
+    list
+}
+
+fn update_rows(prefs: &Prefs) -> Vec<Row> {
+    use updates::State;
+    let mut list = vec![heading("Zzzyra and Lume")];
+    if updates::supported() {
+        let state = &prefs.update.0;
+        let check = || vec![("Check".into(), Act::CheckUpdates)];
+        let (detail, control) = match state {
+            State::Unknown => ("", Control::Buttons(check())),
+            State::Checking => ("", Control::Value("Checking…".into())),
+            State::Current => ("Everything is up to date", Control::Buttons(check())),
+            State::Available(_) => (
+                "There is a new version",
+                Control::Buttons(vec![
+                    ("What is new".into(), Act::UpdateNews),
+                    ("Update".into(), Act::InstallUpdates),
+                ]),
+            ),
+            State::Installing(None) => ("Waiting for the password", Control::Progress(None)),
+            State::Installing(percent) => (
+                "Updating… Do not turn the computer off",
+                Control::Progress(*percent),
+            ),
+            State::Installed { .. } => (
+                "Updated. Sign out to start the new version.",
+                Control::Buttons(check()),
+            ),
+            State::Waiting => (
+                "Update programs and kernel first",
+                Control::Buttons(vec![("Try again".into(), Act::InstallUpdates)]),
+            ),
+            State::Failed(error) => (*error, Control::Buttons(check())),
+        };
+        list.push(row("System version", detail, control));
+        if let State::Available(packages) = state {
+            for package in packages {
+                let versions = format!("{} → {}", package.current, package.new);
+                list.push(row(package.name.clone(), "", Control::Value(versions)));
+            }
+        }
+        list.push(segments(
+            "New versions",
+            "The last two look once a day",
+            &settings::UPDATES,
+        ));
+        if prefs.value(&settings::UPDATES) == updates::AUTOMATIC {
+            list.push(note(
+                "Waits when programs have to be updated first, and tells you.",
+            ));
+        }
+    } else if updates::old() {
         list.push(action(
             "Zzzyra system",
             "Opens zzzyra-update in the terminal",
@@ -450,12 +761,36 @@ fn update_rows() -> Vec<Row> {
             "zzzyra-update only exists on systems installed by Zzzyra.",
         ));
     }
-    list.push(action(
-        "Programs and kernel",
-        "Opens pacman -Syu in the terminal",
-        "Refresh",
-        Act::Update(false),
-    ));
+    list.push(heading("Programs"));
+    if !updates::supported() {
+        list.push(action(
+            "Programs and kernel",
+            "Opens pacman -Syu in the terminal",
+            "Refresh",
+            Act::Update(false),
+        ));
+        return list;
+    }
+    let update = || Control::Buttons(vec![("Update".into(), Act::InstallPrograms)]);
+    let (detail, control) = match &prefs.update.1 {
+        State::Installing(None) => ("Waiting for the password", Control::Progress(None)),
+        State::Installing(percent) => (
+            "Updating… Do not turn the computer off",
+            Control::Progress(*percent),
+        ),
+        State::Current => ("Everything is up to date", update()),
+        State::Installed { restart: true } => {
+            ("Updated. Restart the computer to finish.", update())
+        }
+        State::Installed { .. } => ("Updated", update()),
+        // Someone has to read what pacman says and answer it.
+        State::Failed(error) => (
+            *error,
+            Control::Buttons(vec![("Open in terminal".into(), Act::Update(false))]),
+        ),
+        _ => ("Everything that comes from Arch", update()),
+    };
+    list.push(row("Programs and kernel", detail, control));
     list
 }
 
@@ -484,6 +819,9 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
         page::NETWORK => network_rows(prefs),
         page::BLUETOOTH => bluetooth_rows(prefs),
         page::NOTIFICATIONS => notification_rows(prefs),
+        page::FRAMEGEN => framegen_rows(prefs, screen),
+        page::UPDATES => update_rows(prefs),
+        page::DEVELOPMENT => development_rows(prefs),
         page::ACCESSIBILITY => vec![
             heading("Vision"),
             segments(
@@ -491,26 +829,11 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                 "High makes panels solid and text strong",
                 &CONTRAST,
             ),
-            scale_row(prefs),
-            slider(
-                "Application font size",
-                "",
-                &TEXT_SCALE,
-                percent(prefs, &TEXT_SCALE),
-            ),
-            slider(
-                "Cursor size",
-                "",
-                &CURSOR_SIZE,
-                format!("{} px", prefs.value(&CURSOR_SIZE)),
-            ),
+            link("Interface scale", page::SCREEN),
+            link("Application font size", page::APPEARANCE),
+            link("Cursor size", page::MOUSE),
             heading("Motion"),
-            switch(
-                prefs,
-                "Animations",
-                "Turning off avoids movement on screen",
-                &MOTION,
-            ),
+            link("Animations", page::EFFECTS),
             heading("Keyboard"),
             note("In settings: Tab and Shift+Tab move focus, Enter or Space activate."),
             note("Left and right arrows adjust sliders."),
@@ -537,6 +860,19 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                 },
                 heading("Before capturing"),
                 segments("Delay", "Time to open a menu first", &SHOT_DELAY),
+                heading("Clipboard"),
+                switch(
+                    prefs,
+                    "Clipboard history",
+                    "Text only, erased on exit",
+                    &HISTORY,
+                ),
+                action(
+                    "Stored items",
+                    i18n::fill("{} texts", &[&prefs.cache.history.to_string()]),
+                    "Clear",
+                    Act::ClearHistory,
+                ),
             ]
         }
         page::EFFECTS => {
@@ -585,8 +921,6 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
         }
         page::APPEARANCE => {
             let mut list = vec![
-                heading("Your account"),
-                picture("Profile picture", "Shown when you sign in", "face", prefs),
                 heading("Colors"),
                 segments("Theme", "Automatic uses light from 7:00 to 19:00", &THEME),
                 row(
@@ -611,19 +945,6 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                     "Used in the bar, dock and menu",
                     ICON_THEME,
                     Menu::Icons,
-                ),
-                select(
-                    prefs,
-                    "Cursor",
-                    "Applications and hardware session",
-                    CURSOR_THEME,
-                    Menu::Cursors,
-                ),
-                slider(
-                    "Cursor size",
-                    "",
-                    &CURSOR_SIZE,
-                    format!("{} px", prefs.value(&CURSOR_SIZE)),
                 ),
                 select(
                     prefs,
@@ -810,6 +1131,19 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                 heading("Scrolling"),
                 segments("Scroll direction", "Wheel and touchpad", &SCROLL),
                 heading("Pointer"),
+                select(
+                    prefs,
+                    "Cursor",
+                    "Applications and hardware session",
+                    CURSOR_THEME,
+                    Menu::Cursors,
+                ),
+                slider(
+                    "Cursor size",
+                    "",
+                    &CURSOR_SIZE,
+                    format!("{} px", prefs.value(&CURSOR_SIZE)),
+                ),
                 gate(
                     slider(
                         "Cursor speed",
@@ -905,19 +1239,35 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
             if !actions.is_empty() {
                 list.push(heading("Shortcuts of running applications"));
             }
-            for action in actions {
-                let key = action.key();
+            for wanted in actions {
+                let key = wanted.key();
                 let recording = prefs.recording_global.as_ref() == Some(&key);
                 let detail = shortcuts::decode(&prefs.read(&key))
                     .map(|(mods, sym)| shortcuts::names(mods, sym).join(" + "))
                     .unwrap_or_default();
+                let suggested = wanted
+                    .suggested
+                    .filter(|_| detail.is_empty() && !recording)
+                    .map(|keys| {
+                        let names = shortcuts::names(keys.0, keys.1);
+                        let names: Vec<&str> = names.iter().map(|name| i18n::tr(name)).collect();
+                        (names.join(" + "), keys)
+                    });
                 let mut item = row(
-                    format!("{}: {}", apps::name(&action.app), action.description),
+                    format!("{}: {}", apps::name(&wanted.app), wanted.description),
                     "",
-                    Control::GlobalShortcut(key, recording),
+                    Control::GlobalShortcut(key.clone(), recording),
                 );
                 item.detail = detail;
                 list.push(item);
+                if let Some((names, keys)) = suggested {
+                    list.push(action(
+                        i18n::fill("Suggested: {}", &[&names]),
+                        "",
+                        "Accept",
+                        Act::AcceptGlobal(key, keys),
+                    ));
+                }
             }
             list.push(heading("Defaults"));
             list.push(row(
@@ -932,7 +1282,7 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                 heading("Windows"),
                 segments("Focus", "Which window receives the keyboard", &FOCUS),
                 segments("Title bar double-click", "", &TITLE_DOUBLE),
-                heading("Desktop"),
+                heading("Desktops and tiling"),
                 slider(
                     "Virtual desktops",
                     "Off keeps a single desktop",
@@ -947,11 +1297,6 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                     "Overview",
                     "Super+W shows desktops and windows",
                     &OVERVIEW,
-                ),
-                segments(
-                    "Default terminal",
-                    "Used by the terminal launcher and the shortcut",
-                    &TERMINAL,
                 ),
                 switch(
                     prefs,
@@ -984,8 +1329,14 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
             }
             list
         }
-        page::STARTUP => {
+        page::APPLICATIONS => {
             let mut list = vec![
+                heading("Default applications"),
+                segments(
+                    "Default terminal",
+                    "Used by the terminal launcher and the shortcut",
+                    &TERMINAL,
+                ),
                 heading("Open with Lume"),
                 note("Nothing opens by itself: only what you turn on here."),
                 row(
@@ -1073,10 +1424,17 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
                 let control = Control::Level(Target::App(stream.index), stream.level);
                 list.push(row(stream.name.clone(), "", control));
             }
+            list.extend([
+                heading("Alerts"),
+                switch(prefs, "System sounds", "", &SOUNDS),
+                action("Test the sound", "", "Play", Act::TestSound),
+            ]);
             list
         }
         page::POWER => {
             let mut list = vec![
+                heading("Your account"),
+                picture("Profile picture", "Shown when you sign in", "face", prefs),
                 heading("When idle"),
                 segments(
                     "Turn off the screen",
@@ -1152,7 +1510,6 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
             }
             list.push(heading("USB devices"));
             list.extend(prefs.cache.devices.iter().map(|name| note(name.clone())));
-            list.extend(update_rows());
             list.push(heading("Legal"));
             list.push(row(
                 "License, terms and privacy",
@@ -1329,6 +1686,7 @@ impl View<'_> {
             Control::Slider(_, value) => CONTROL + self.width(value) + 16,
             Control::Level(..) => CONTROL + 104,
             Control::Value(value) => self.width(value).min(width - 230),
+            Control::Progress(_) => PROGRESS,
             Control::Switch(..) => 42,
             Control::Toggle(_, _, remove) => 42 + if remove.is_some() { 112 } else { 0 },
             Control::Field(..) => 360,
@@ -1486,7 +1844,9 @@ impl View<'_> {
                     .find(|((option, _), _)| *option == picked)
                 {
                     let key = setting.key;
-                    let x = self.slides.at(&format!("{key}-x"), (left + at_x) as f32);
+                    // From the start of the track: a place in the window would slide,
+                    // and repaint the page each frame, whenever the window is resized.
+                    let x = left as f32 + self.slides.at(&format!("{key}-x"), *at_x as f32);
                     let wide = self.slides.at(&format!("{key}-w"), *span as f32);
                     self.canvas.chosen((x as i32, top + at_y, wide as i32, 28));
                 }
@@ -1597,6 +1957,19 @@ impl View<'_> {
                     (start, middle, CONTROL),
                     !level.muted,
                 );
+            }
+            Control::Progress(percent) => {
+                let label = percent.map_or("…".to_string(), |percent| format!("{percent}%"));
+                self.write(
+                    &label,
+                    right - self.width(&label),
+                    middle + 5,
+                    right + 1,
+                    dim(),
+                );
+                let fraction = percent.unwrap_or(0) as f32 / 100.0;
+                self.canvas
+                    .progress((left, middle, PROGRESS - 52), fraction);
             }
             Control::Value(value) => {
                 self.write(&value, left, middle + 5, right + 1, dim());
@@ -2168,7 +2541,8 @@ pub fn paint(
             Menu::Language => vec![prefs.read(settings::LANGUAGE)],
             Menu::Region => vec![prefs.read(settings::REGION)],
             Menu::Timezone => vec![prefs.read(settings::TIMEZONE)],
-            Menu::Program | Menu::Shortcut => Vec::new(),
+            Menu::Program | Menu::Shortcut | Menu::Framegen => Vec::new(),
+            Menu::FramegenFps => vec![prefs.read(settings::FRAMEGEN_FPS_KIND.key)],
             Menu::Output => vec![status.sound.output.clone()],
             Menu::Input => vec![status.sound.input.clone()],
             Menu::Profile(index) => display(index, "profile").into_iter().collect(),
@@ -2255,6 +2629,14 @@ pub fn paint(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_refresh_rate_of_a_mode() {
+        let mode = |form: &str| i18n::fill(form, &["1366", "768", "60"]);
+        let shown = format!("HDMI-A-1|{}", mode("{} × {} at {} Hz"));
+        assert_eq!(refresh_of(&shown), Some(60.0));
+        assert_eq!(refresh_of("none"), None);
+    }
 
     #[test]
     fn every_page_has_an_icon() {

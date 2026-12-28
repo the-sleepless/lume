@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::os::unix::io::AsRawFd;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex, RwLock,
 };
 
@@ -171,6 +171,9 @@ pub struct AtomicDrmSurface {
     prop_mapping: Arc<RwLock<PropMapping>>,
     state: RwLock<State>,
     pending: RwLock<State>,
+    pub(super) async_flip: AtomicBool,
+    /// How many were shown at once and how many were refused.
+    pub(super) async_flips: [AtomicU64; 2],
     pub(super) span: tracing::Span,
 }
 
@@ -218,6 +221,8 @@ impl AtomicDrmSurface {
             prop_mapping,
             state: RwLock::new(state),
             pending: RwLock::new(pending),
+            async_flip: AtomicBool::new(false),
+            async_flips: Default::default(),
             span,
         };
 
@@ -881,16 +886,24 @@ impl AtomicDrmSurface {
         // If we would set anything here, that would require a modeset, this would fail,
         // indicating a problem in our assumptions.
         trace!(?planes, "Queueing page flip: {:?}", req);
-        let res = self
-            .fd
-            .atomic_commit(
-                if event {
-                    AtomicCommitFlags::PAGE_FLIP_EVENT | AtomicCommitFlags::NONBLOCK
-                } else {
-                    AtomicCommitFlags::NONBLOCK
-                },
-                req.build()?,
-            )
+        let flags = if event {
+            AtomicCommitFlags::PAGE_FLIP_EVENT | AtomicCommitFlags::NONBLOCK
+        } else {
+            AtomicCommitFlags::NONBLOCK
+        };
+        let mut res = Err(std::io::ErrorKind::Unsupported.into());
+        if self.async_flip.load(Ordering::SeqCst) {
+            // Refused when more than the picture of the primary plane changes, as when the
+            // pointer moves: then this one waits for the refresh.
+            res = self
+                .fd
+                .atomic_commit(flags | AtomicCommitFlags::PAGE_FLIP_ASYNC, req.build()?);
+            self.async_flips[usize::from(res.is_err())].fetch_add(1, Ordering::SeqCst);
+        }
+        if res.is_err() {
+            res = self.fd.atomic_commit(flags, req.build()?);
+        }
+        let res = res
             .map_err(|source| {
                 Error::Access(AccessError {
                     errmsg: "Page flip commit failed",

@@ -7,6 +7,8 @@ pub mod cast_stream;
 pub mod color;
 pub mod crashes;
 pub mod desktop;
+pub mod development;
+pub mod elements;
 pub mod face;
 pub mod global_shortcuts;
 pub mod launchers;
@@ -26,13 +28,15 @@ pub mod status;
 pub mod system;
 pub mod themes;
 pub mod tray;
+pub mod updates;
 pub mod userdirs;
 pub mod users;
 pub mod widgets;
 
 use crate::services::{
-    apps::Installed, global_shortcuts::GlobalShortcuts, media::Media, notify::Notifications,
-    screencast::Screencast, status::Monitor, tray::Tray,
+    apps::Installed, development::Development, elements::Elements,
+    global_shortcuts::GlobalShortcuts, media::Media, notify::Notifications, screencast::Screencast,
+    status::Monitor, tray::Tray, updates::Updates,
 };
 
 pub struct Services {
@@ -43,6 +47,9 @@ pub struct Services {
     pub installed: Installed,
     pub screencast: Screencast,
     pub global_shortcuts: GlobalShortcuts,
+    pub updates: Updates,
+    pub development: Development,
+    pub elements: Elements,
 }
 
 impl Services {
@@ -53,6 +60,9 @@ impl Services {
         Self {
             global_shortcuts: GlobalShortcuts::new(screencast.connection()),
             monitor: Monitor::start(notifications.poster()),
+            development: Development::new(),
+            elements: Elements::default(),
+            updates: Updates::start(notifications.poster()),
             notifications,
             installed: Installed::new(),
             screencast,

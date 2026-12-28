@@ -1,0 +1,51 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "match.glsl"
+
+const ivec2 DISAGREEMENT = ivec2(60, 16);
+const ivec2 SPEED = ivec2(20, 2000);
+
+ivec2 block_at(ivec2 position) {
+    // Negative positions round down too.
+    return position >> 3;
+}
+
+// Moves the blocks of a real frame to where they are in the generated one. Where several land, the
+// one that matches best stays.
+void main() {
+    ivec2 grid = level_grid(level);
+    ivec2 block = match_block();
+    if (!inside(block, grid)) {
+        return;
+    }
+    int source = frame * cells(level) + index_in(grid, block);
+    ivec2 origin = block * BLOCK;
+    ivec2 vector = steps[field_start(frame, level) + index_in(grid, block)];
+
+    ivec2 back = block_at(origin + (frame == 0 ? vector : -vector) + BLOCK / 2);
+    int disagreement = DISAGREEMENT.y / 2;
+    if (inside(back, grid)) {
+        ivec2 apart = abs(vector - steps[field_start(1 - frame, level) + index_in(grid, back)]);
+        disagreement = min(apart.x + apart.y, DISAGREEMENT.y);
+    }
+    int speed = min((abs(vector.x) + abs(vector.y)) * SPEED.x, SPEED.y);
+    // Never negative.
+    int penalty = disagreement * DISAGREEMENT.x + SPEED.y - speed;
+
+    ivec2 moved = origin + (frame == 0 ? covered_before(vector) : -(vector * (256 - at) + 128 >> 8));
+    ivec2 first = block_at(moved);
+    ivec2 last = block_at(moved + BLOCK - 1);
+    for (int y = first.y; y <= last.y; y++) {
+        for (int x = first.x; x <= last.x; x++) {
+            ivec2 target = ivec2(x, y);
+            if (!inside(target, grid)) {
+                continue;
+            }
+            uint cost = min(uint(difference(target * BLOCK, vector) + 0.5) + penalty, 65535u) / 4;
+            if (match_writes()) {
+                atomicMin(landed[index_in(grid, target)], cost << SOURCE_BITS | uint(source));
+            }
+        }
+    }
+}

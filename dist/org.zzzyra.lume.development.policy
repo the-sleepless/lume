@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Lume</vendor>
+  <vendor_url>https://github.com/the-sleepless/lume</vendor_url>
+  <action id="org.zzzyra.lume.development.set">
+    <description>Development settings of Lume: set</description>
+    <message>The administrator password is needed to change what assistants may do on this computer</message>
+    <message xml:lang="pt_BR">A senha de administrador é necessária para mudar o que assistentes podem fazer neste computador</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para cambiar lo que los asistentes pueden hacer en este equipo</message>
+    <message xml:lang="fr">Le mot de passe administrateur est nécessaire pour changer ce que les assistants peuvent faire sur cet ordinateur</message>
+    <message xml:lang="de">Das Administratorpasswort wird benötigt, um zu ändern, was Assistenten auf diesem Computer dürfen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">set</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.inject">
+    <description>Development settings of Lume: inject</description>
+    <message>Code injection lets an assistant run code inside other programs. It can ban game accounts, steal logins and lose work</message>
+    <message xml:lang="pt_BR">A injeção de código deixa um assistente rodar código dentro de outros programas. Pode banir contas de jogos, roubar logins e perder trabalho</message>
+    <message xml:lang="es">La inyección de código permite a un asistente ejecutar código dentro de otros programas. Puede bloquear cuentas de juegos, robar accesos y perder trabajo</message>
+    <message xml:lang="fr">L'injection de code permet à un assistant d'exécuter du code dans d'autres programmes. Elle peut bannir des comptes de jeu, voler des identifiants et faire perdre du travail</message>
+    <message xml:lang="de">Code-Injektion lässt einen Assistenten Code in anderen Programmen ausführen. Das kann Spielkonten sperren, Zugangsdaten stehlen und Arbeit vernichten</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">inject</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.stop">
+    <description>Development settings of Lume: stop</description>
+    <message>Turning something off needs no password</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">stop</annotate>
+  </action>
+</policyconfig>

@@ -2,7 +2,8 @@ use std::time::{Duration, Instant};
 
 use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 use smithay::wayland::{
-    compositor::{add_blocker, add_pre_commit_hook},
+    compositor::{Blocker, BufferAssignment, SurfaceAttributes, add_blocker, add_pre_commit_hook},
+    dmabuf::get_dmabuf,
     drm_syncobj::DrmSyncobjCachedState,
 };
 use smithay::{
@@ -19,6 +20,7 @@ use smithay::{
     },
     output::Output,
     reexports::{
+        calloop::{EventSource, Interest},
         wayland_protocols::xdg::{
             decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode, shell::server::xdg_toplevel,
         },
@@ -55,6 +57,35 @@ use smithay::{
     },
 };
 
+impl Lume {
+    /// The commit applies when `source` says that `blocker` is clear.
+    pub fn hold_commit<S>(
+        &mut self,
+        surface: &WlSurface,
+        client: Client,
+        blocker: impl Blocker + Send + 'static,
+        source: S,
+    ) where
+        S: EventSource<Event = (), Ret = Result<(), std::io::Error>> + 'static,
+    {
+        let waiting = self.handle.insert_source(source, move |(), _, state| {
+            state.commit_released(&client);
+            Ok(())
+        });
+        if waiting.is_ok() {
+            add_blocker(surface, blocker);
+        }
+    }
+
+    /// Applies the commits of a client that have nothing left to wait for.
+    pub fn commit_released(&mut self, client: &Client) {
+        let display = self.display_handle.clone();
+        self.client_compositor_state(client)
+            .blocker_cleared(self, &display);
+        crate::core::wake::poke();
+    }
+}
+
 use crate::core::xwayland::surface_of;
 use crate::{
     core::grab::{Action, Edges, Resize, WindowGrab},
@@ -80,35 +111,35 @@ impl CompositorHandler for Lume {
         self.expire_activation_tokens();
     }
 
-    /// Holds a commit back until the client's GPU work is done, for clients
-    /// that use explicit synchronization.
+    /// Holds a commit back until the client's GPU work is done. Otherwise the
+    /// frame that shows it waits, and with it the whole desktop.
     fn new_surface(&mut self, surface: &WlSurface) {
         add_pre_commit_hook::<Self, _>(surface, |state, _, surface| {
-            let acquire = with_states(surface, |states| {
-                states
+            let (acquire, dmabuf) = with_states(surface, |states| {
+                let acquire = states
                     .cached_state
                     .get::<DrmSyncobjCachedState>()
                     .pending()
                     .acquire_point
-                    .clone()
+                    .clone();
+                let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+                let dmabuf = match &attributes.pending().buffer {
+                    Some(BufferAssignment::NewBuffer(buffer)) => get_dmabuf(buffer).cloned().ok(),
+                    _ => None,
+                };
+                (acquire, dmabuf)
             });
-            let (Some(point), Some(client)) = (acquire, surface.client()) else {
+            let Some(client) = surface.client() else {
                 return;
             };
-            let Ok((blocker, source)) = point.generate_blocker() else {
-                return;
-            };
-            let waiting = state.handle.insert_source(source, move |(), _, state| {
-                let display = state.display_handle.clone();
-                state
-                    .client_compositor_state(&client)
-                    .blocker_cleared(state, &display);
-                // The commit held back applies only now.
-                crate::core::wake::poke();
-                Ok(())
-            });
-            if waiting.is_ok() {
-                add_blocker(surface, blocker);
+            if let Some(point) = acquire {
+                if let Ok((blocker, source)) = point.generate_blocker() {
+                    state.hold_commit(surface, client, blocker, source);
+                }
+            } else if let Some(dmabuf) = dmabuf
+                && let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ)
+            {
+                state.hold_commit(surface, client, blocker, source);
             }
         });
     }
@@ -126,8 +157,10 @@ impl CompositorHandler for Lume {
                 .elements()
                 .find(|window| surface_of(window).as_ref() == Some(&root))
                 .cloned();
+            self.assistants_saw(found.as_ref());
             if let Some(window) = found {
                 window.on_commit();
+                self.framegen_committed(&window);
                 if let Some(toplevel) = window.toplevel()
                     && !toplevel.is_initial_configure_sent()
                 {

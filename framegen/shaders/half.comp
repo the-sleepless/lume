@@ -1,0 +1,16 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Writes `level` from the larger one before it.
+void main() {
+    ivec2 position = ivec2(gl_GlobalInvocationID.xy);
+    int target = frame * LEVELS + level;
+    if (!inside(position, textureSize(luma[target], 0))) {
+        return;
+    }
+    vec2 centre = vec2(position * 2 + 1) / vec2(textureSize(luma[target - 1], 0));
+    imageStore(luma_out[target], position, textureLod(luma[target - 1], centre, 0.0));
+}

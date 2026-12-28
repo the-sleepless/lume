@@ -89,7 +89,10 @@ pub fn init(
                 );
                 state.refit_maximized();
             }
-            WinitEvent::Input(event) => state.process_input_event(event),
+            WinitEvent::Input(event) => {
+                state.user_acted(&event);
+                state.process_input_event(event);
+            }
             WinitEvent::Redraw => {
                 let shared = backend.clone();
                 let mut backend = backend.borrow_mut();

@@ -112,6 +112,8 @@ fn wanted(types: &[String]) -> Option<String> {
 
 pub struct Clipboard {
     pub history: Vec<Copied>,
+    /// What is there now is only to be pasted once.
+    lent: bool,
     pending: Option<String>,
     mime: Option<String>,
     pasted: (mpsc::Sender<String>, mpsc::Receiver<String>),
@@ -124,6 +126,7 @@ impl Clipboard {
         let (sender, receiver) = mpsc::channel();
         Self {
             history: Vec::new(),
+            lent: false,
             pending: None,
             mime: None,
             pasted: mpsc::channel(),
@@ -177,6 +180,19 @@ impl Lume {
         self.clipboard.mime = None;
         self.clipboard.pending = None;
         self.xwayland_selection(SelectionTarget::Clipboard, Some(types));
+    }
+
+    /// Something to paste once. It stays out of the history.
+    pub fn lend_clipboard(&mut self, value: String) {
+        self.offer(&TYPES, value.as_bytes().into());
+        self.clipboard.lent = true;
+    }
+
+    /// The last copy comes back, when the history keeps it.
+    pub fn return_clipboard(&mut self) {
+        if std::mem::take(&mut self.clipboard.lent) {
+            self.copy(0);
+        }
     }
 
     pub fn set_clipboard(&mut self, value: String) {

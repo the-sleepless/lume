@@ -510,6 +510,17 @@ impl Menu {
         self.apps.iter().position(|app| app.id == id)
     }
 
+    /// The application and command of the action that declares this shortcut.
+    pub fn shortcut_action(&self, mods: u32, sym: u32) -> Option<(usize, String)> {
+        self.apps.iter().enumerate().find_map(|(index, app)| {
+            let action = app.actions.iter().find(|action| {
+                let mut keys = action.shortcuts.iter();
+                keys.any(|text| crate::services::shortcuts::declares(text, mods, sym))
+            })?;
+            Some((index, action.exec.clone()))
+        })
+    }
+
     fn mark_seen(&mut self, index: usize) {
         if self.seen.insert(self.apps[index].id.clone()) {
             if let Err(error) = apps::save_seen(&self.seen) {
@@ -530,6 +541,11 @@ impl Menu {
 
     pub fn id_for(&self, app_id: &str) -> Option<String> {
         self.find(app_id).map(|index| self.apps[index].id.clone())
+    }
+
+    /// The application a window belongs to.
+    pub fn app_of(&self, app_id: &str) -> Option<&App> {
+        self.find(app_id).map(|index| &self.apps[index])
     }
 
     pub fn find(&self, app_id: &str) -> Option<usize> {
@@ -835,13 +851,19 @@ impl Lume {
             self.request_screenshot();
             return;
         }
+        let exec = self.shell.menu.app(index).0.to_string();
+        self.launch_line(index, &exec);
+    }
+
+    /// Runs a command of an application.
+    pub fn launch_line(&mut self, index: usize, exec: &str) {
         let id = self
             .shell
             .menu
             .id(index)
             .trim_end_matches(".desktop")
             .to_string();
-        let (exec, terminal) = self.shell.menu.app(index);
+        let terminal = self.shell.menu.app(index).1;
         let mut command = if terminal {
             let mut command = self.app_command(&id, &self.terminal());
             command.args(["-e", "sh", "-c", exec]);

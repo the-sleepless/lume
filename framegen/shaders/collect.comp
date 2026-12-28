@@ -1,0 +1,24 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Gives each block the vector of what landed there.
+void main() {
+    ivec2 grid = level_grid(level);
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(block, grid)) {
+        return;
+    }
+    int index = index_in(grid, block);
+    uint found = landed[index];
+    if (found == NOTHING) {
+        measured[index] = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    int source = int(found & (1u << SOURCE_BITS) - 1u);
+    int size = cells(level);
+    ivec2 vector = steps[field_start(source / size, level) + source % size];
+    measured[index] = vec4(vector, 0.0, 0.0);
+}

@@ -1,6 +1,6 @@
 # Privacy
 
-Lume has no telemetry, account, ads or server. It does not send data to the project or to anyone else, and it opens one kind of network connection: while the Spotify widget is on the desktop, it downloads the cover of the current album from Spotify's image server (`i.scdn.co`), which sees your IP address. Remove the widget to stop it.
+Lume has no telemetry, account, ads or server. It does not send data to the project or to anyone else, and it opens two kinds of network connection. While the Spotify widget is on the desktop, it downloads the cover of the current album from Spotify's image server (`i.scdn.co`), which sees your IP address. Remove the widget to stop it. On Zzzyra, Settings > Updates looks for new versions on GitHub, which sees your IP address: when you press the button, or once a day if you choose to be reminded or to update automatically.
 
 ## What stays on your computer
 
@@ -11,7 +11,10 @@ Lume has no telemetry, account, ads or server. It does not send data to the proj
 | Resized copy of your profile picture | `~/.cache/lume/` |
 | Count of failed unlock attempts | `~/.local/state/lume/attempts` |
 | Crash log: error messages and backtraces, never sent anywhere | `~/.local/state/lume/crash.log` |
+| Last 60 frames of a game, only if you set `LUME_FRAMEGEN_RECORD` | The folder you set |
 | Profile picture | Handed to AccountsService when you choose one |
+
+Settings > Developer, off by default, lets an assistant that you connect see what you allow: windows, pictures of the screen, logs. What it sees goes to whoever makes that assistant, under their policy. A log of its requests stays in `~/.local/state/lume/assistants.log`.
 
 To tell you when one of your programs crashes, Lume reads its name and signal from the system journal. To show the microphone icon, it asks the sound server whether a program is recording; it never records.
 

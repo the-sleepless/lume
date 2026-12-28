@@ -29,6 +29,11 @@ const TEXT_KEYS: [&str; 3] = [
 ];
 const LIMIT: usize = 12;
 
+/// Whether themes carry this setting.
+pub fn holds(key: &str) -> bool {
+    KEYS.contains(&key) || TEXT_KEYS.contains(&key)
+}
+
 fn directory() -> PathBuf {
     settings::directory().join("themes")
 }

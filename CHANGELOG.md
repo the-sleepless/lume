@@ -1,6 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 Beta 9 (2026-12-28)
+
+- Frame generation: Lume creates frames between those of a game, for the applications you mark in Settings > Frame generation, while one fills the screen. It is off by default and needs a graphics card with Vulkan 1.3. Intel cards should work, but none was tested.
+  - Two, three or four times the frames, or a target number, with a limit for the game or its own.
+  - A scale from 25% to 150%, a lighter performance mode, and VSync on or off. "Use recommended" measures the graphics card and picks the options.
+  - Changes apply to the open game. Each game starts with only the FPS counter until you press the shortcut (Ctrl+Alt+G, can be changed).
+  - It adds some delay to the controls. In turns too fast to follow, only the part of the picture that cannot be followed becomes a double image. It keeps up with a fade of the whole picture.
+- Settings > Developer: lets an assistant, such as Claude, see and use the desktop through MCP (`lume-mcp`), from logs and pictures to pointer, keyboard and commands. See `docs/ASSISTANTS.md`.
+  - Off by default. Each permission is off, asks or allows, and changing them asks for the administrator password.
+  - It writes in any language, whatever the keyboard is. It clicks by name, and an action can answer with a picture of its result.
+  - A tray icon shows when something is connected, and Ctrl+Alt+Escape cuts it.
+- Settings > Updates: looks for a new version of Zzzyra and Lume, installs it, and updates programs and the kernel, with a progress bar and a notification at the end instead of a terminal. It can remind you of new versions or install them every day; by default it only looks when you ask. Needs `zzzyra-system` 0.1.0-12: with an older one it still opens the terminal.
+- Settings reorganized: each option is in a single page. The clipboard is with screenshots, sounds with sound, the cursor with the mouse, the terminal and startup in Applications, the profile picture in Account and power, and the tray icons also in Desktop.
+- The edge of the screen lights up when the pointer gets near a hidden panel, before the panel opens.
+- Heavy applications slow the desktop down less: Lume asks the graphics card for priority and no longer waits for a frame an application has not finished.
+- Sharing the screen shows a live picture of each screen and window to choose from.
+- Accents made with dead keys work in Lume's own fields: the menu search, the lock screen, notes, settings and the text of screenshots.
+- Shortcuts that applications declare for their actions, such as a new private window, work.
+- Settings > Shortcuts offers the keys an application suggests for its global shortcuts.
+- Fixed: maximizing or resizing the Settings window was choppy, because it was painted again in every frame. Painting it is also about twice as fast.
+- Fixed: the notice that an application wants global shortcuts came back every time it opened. It now comes once for each application.
+- Fixed: the notice of a shared screen covered the buttons for picking another region to share.
+- Fixed: a hidden panel opened over a full-screen window when the pointer touched the edge.
+- Fixed: a program that takes long to close vanished and came back for a moment. It now stays until it really closes.
+- Fixed: removing the last entry of the clipboard moved its popup to the middle of the screen.
+- Fixed: a theme applied from Appearance left out the wallpaper and the effects.
 
 ## 0.1.0 Beta 8 (2026-12-27)
 
@@ -60,29 +85,16 @@
 
 ### Added
 
-- Fixed: after switching back from a text console, parts of the screen could stay with the console on them.
-- Fixed: the bell stayed lit after the notifications were read or removed.
 - A welcome dialog about the system in the first session.
-- Fixed: System Monitor did not list the applications opened from Lume.
 - A hidden panel leaves when the pointer slides away from it along the edge.
-- Fixed: Settings painted the wallpaper and theme previews again on every pointer movement.
 - The menu button's context menu switches list and grid and opens the menu settings.
-- Fixed: high processor use while moving the pointer over a long settings page.
-- Fixed: applications that draw their own title bar showed only the close button.
 - Clipboard entries and notifications can be removed one by one, and one-line clipboard entries can be edited.
 - The clock widget can show only the time or only the date.
 - Application menu settings: size, list or grid, at the button or centered, and a mark on new applications.
 - Neutral gray surfaces instead of petrol blue, stronger dividing lines, and application and tray icons in color again.
-- Fixed: typing with the menu open went to the Settings window, and fields took text without having the focus.
-- Fixed: a maximized window stretched floating panels to the whole screen edge.
-- Fixed: the menu button of a dock was taller than the icons beside it.
-- Fixed: System Monitor reported missing sensors (`networkmanager-qt` is now installed with Lume).
-- Fixed: applications set to start with the session were listed turned off.
 - Faster drawing: the blur is made only when something is shown over it, only where something changed, panels cost less with many windows, idle messages from programs no longer redraw the screen continuously, and frames follow the monitor's refresh rate instead of 60 Hz.
-- Fixed: the glass at the edge of the screen picked up colors from the opposite edge.
 - The panel's Files, System monitor and terminal items use the application's own icon, as the menu does.
 - One System tray panel item, with a popup to turn each system icon on or off.
-- Fixed: a window opening maximized with its own title bar left a gap at the top.
 - Add widgets is grouped by category.
 - Switches and selectors are animated.
 - Screenshot toolbar with icons and dividers.
@@ -113,7 +125,7 @@
 - Screenshots go to a folder, with a file name, in the interface language.
 - The menu button shows a waning moon.
 - Super+L leaves to the login screen, after a confirmation, instead of locking.
-- New look: petrol surfaces, own system icons, rounded windows, and a redrawn overview, settings window, lock screen and wallpapers, with a dawn for the light theme.
+- New look: own system icons, rounded windows, and a redrawn overview, settings window, lock screen and wallpapers, with a dawn for the light theme.
 - KDE applications use Lume's colors instead of Breeze's; Lume color schemes are offered to Konsole.
 - Slow work runs outside the compositor thread.
 - Frames are drawn on demand; the idle desktop wakes about 3 times a second instead of 67.

@@ -7,24 +7,26 @@ The graphical interface of [Zzzyra](https://github.com/the-sleepless/zzzyra): a 
 | ![Desktop](docs/screenshots/desktop.png) | ![Application menu](docs/screenshots/menu.png) |
 | ![Alt+Tab](docs/screenshots/switcher.png) | ![Settings](docs/screenshots/settings.png) |
 
-## Get it
+## Installing
 
-- **With Zzzyra:** [download the installer ISO](https://github.com/the-sleepless/zzzyra/releases/latest).
-- **On Arch Linux:** [download the package](https://github.com/the-sleepless/lume/releases/latest) and run `sudo pacman -U lume.pkg.tar.zst`, or [build it](#installing).
+- **With Zzzyra:** [download the installer ISO](https://github.com/the-sleepless/zzzyra/releases/latest), which offers Lume with a login screen.
+- **On Arch Linux** and systems with its repositories (x86_64): [download the package](https://github.com/the-sleepless/lume/releases/latest) and run `sudo pacman -U lume.pkg.tar.zst`, or build it:
+
+```bash
+sudo pacman -S --needed base-devel git
+git clone https://github.com/the-sleepless/lume
+cd lume/dist && makepkg -si
+```
+
+The package adds a "Lume" session: pick it on your login screen (SDDM, Plasma Login Manager, Ly and others list it). Lume has none of its own. Optional features (network, Bluetooth, sound server, frame generation) need the packages under `optdepends` in [dist/PKGBUILD](dist/PKGBUILD).
+
+To update a build of your own, run `git pull` and `makepkg -si` again; pacman warns when a system update leaves Lume needing one. With `CARGO_TARGET_DIR` set to a folder you keep, later builds reuse the compiled libraries. To remove it: `sudo pacman -Rns lume`.
 
 ## Status
 
 Beta. Tested in virtual machines, with little use on real hardware. Changes are in [CHANGELOG.md](CHANGELOG.md).
 
 Interface languages: English, Portuguese, Spanish, French and German.
-
-## Design
-
-- Classic: free-floating windows.
-- Glass and blur, with smooth animations. Amber accent by default, on neutral graphite.
-- Floating dock, centered at the bottom; panels attach to their edge while a window is maximized.
-- Application menu in a compact panel, with search and favorites.
-- Close and minimize buttons on the right.
 
 ## Build and run
 
@@ -41,11 +43,12 @@ cargo build --release
 timeout 120 ./target/release/lume 2> ~/lume.log
 ```
 
-Runtime dependencies are listed in [dist/PKGBUILD](dist/PKGBUILD), the optional ones (network, Bluetooth, sound server) under `optdepends`.
-
 ## Features
 
-- Floating windows with title bars, snapping, virtual desktops, overview, tiling and rules by application.
+- [Frame generation](docs/INTERFACE.md#frame-generation) for games you choose, on graphics cards with Vulkan 1.3.
+- Updates from Settings on Zzzyra, with a progress bar, by hand, with a reminder or automatic.
+- [Assistants](docs/ASSISTANTS.md) such as Claude can use the desktop through MCP, off by default and within permissions that you give.
+- Classic floating windows with title bars, glass and smooth animations, snapping, virtual desktops, overview, tiling and rules by application.
 - Panels edited on screen, application menu with search and favorites, window previews, system tray and desktop widgets.
 - Themes, wallpapers, icon packs and desktop icons. Dark by default, and applications follow it.
 - Settings window with search; risky changes revert unless confirmed.
@@ -54,7 +57,7 @@ Runtime dependencies are listed in [dist/PKGBUILD](dist/PKGBUILD), the optional 
 - Screenshot application with marking, notifications (also of crashed programs), clipboard history of texts and images, microphone switch while in use, sound per device and application, screen sharing through the portal.
 - Lock screen with limited password attempts; X11 applications through XWayland.
 - Several monitors, resolution, rotation and ICC profiles (hardware session only).
-- Files with Dolphin and system monitor from Plasma. Your autostart files run unless turned off in Startup; the system's only once turned on.
+- Files with Dolphin and system monitor from Plasma.
 
 Details: [docs/INTERFACE.md](docs/INTERFACE.md).
 
@@ -72,6 +75,8 @@ Details: [docs/INTERFACE.md](docs/INTERFACE.md).
 | Super (tap) | Menu |
 | Super+A / Super+E / Super+I | Menu, files, settings |
 | Super+L | Leave to the login screen |
+| Ctrl+Alt+G | Frame generation on or off, in a full-screen game |
+| Ctrl+Alt+Esc | Disconnect assistants |
 | Each application's own | Its `.desktop` default (e.g. Super+Esc: system monitor), editable in settings |
 | Esc | Close menu, panel or edit mode |
 | Ctrl+Alt+F1…F12 | Switch virtual terminal (on hardware) |
@@ -79,28 +84,14 @@ Details: [docs/INTERFACE.md](docs/INTERFACE.md).
 
 Settings and favorites are stored in `~/.config/lume/`.
 
-## Installing
-
-Zzzyra's installer offers Lume under "Graphical interface" when the ISO carries its package, with its own login screen on `greetd`.
-
-Lume also installs on plain Arch Linux and on systems that use its repositories (x86_64). From a clone:
-
-```bash
-sudo pacman -S --needed base-devel git
-git clone https://github.com/the-sleepless/lume
-cd lume/dist && makepkg -si
-```
-
-`makepkg` installs the dependencies, builds, runs the tests and installs the package. The optional features need the packages listed under `optdepends` in [dist/PKGBUILD](dist/PKGBUILD). Set `CARGO_TARGET_DIR` to a folder you keep and later builds reuse the compiled libraries. To update, run `git pull` and `makepkg -si` again (pacman warns when a system update leaves Lume needing a new build); to remove, `sudo pacman -Rns lume`.
-
-The package adds a "Lume" session to `/usr/share/wayland-sessions`: pick it on your login screen (SDDM, Plasma Login Manager, Ly and others list it). Lume has no login screen of its own.
-
 ## Documentation
 
 | Document | Content |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Code layout and layer rules |
 | [docs/INTERFACE.md](docs/INTERFACE.md) | How panels, menus and settings behave |
+| [docs/ASSISTANTS.md](docs/ASSISTANTS.md) | Assistants through MCP: permissions, guarantees and limits |
+| [framegen/README.md](framegen/README.md) | How frames are generated, and its tools |
 | [docs/TESTING.md](docs/TESTING.md) | Building and testing |
 | [docs/TRANSLATING.md](docs/TRANSLATING.md) | Translations |
 | [docs/SCREEN_SHARING.md](docs/SCREEN_SHARING.md) | Screen sharing through the portal |

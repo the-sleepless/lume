@@ -1,3 +1,4 @@
+use crate::shell::development::icon_color;
 use crate::shell::pointer::clickable;
 use smithay::input::pointer::CursorIcon;
 use std::{
@@ -43,8 +44,19 @@ const DRAG_THRESHOLD: f64 = 8.0;
 /// How long the pointer stays at the edge before a hidden panel comes. One that
 /// only overshoots a button there must not get a panel under its click.
 const DWELL: Duration = Duration::from_millis(180);
+/// How near the edge the pointer has to be to open a hidden panel.
+const TRIGGER: f64 = 2.0;
+/// How near it has to be for the edge to light up, announcing the panel.
+const NEAR: f64 = 24.0;
+/// How far the light reaches into the screen.
+const LIGHT: i32 = 26;
 
 type Layer = (Sprite, Point<i32, Logical>, f32);
+
+/// The strength of the light with the pointer this far from the edge.
+fn glow(distance: f64) -> f32 {
+    ((NEAR - distance) / (NEAR - TRIGGER)).clamp(0.0, 1.0) as f32
+}
 
 #[derive(Clone)]
 struct Entry {
@@ -110,6 +122,8 @@ pub struct Panels {
     pub revealed: HashSet<u32>,
     /// Hidden panels with the pointer at their edge, and since when.
     waiting: HashMap<u32, Instant>,
+    /// The light at the edge of hidden panels: how strong it is and should be.
+    glow: HashMap<u32, (f32, f32)>,
     slide: HashMap<u32, f32>,
     pub hover: Option<Spot>,
     pub lifts: HashMap<(u32, usize, usize), f32>,
@@ -126,6 +140,7 @@ impl Panels {
             list: panels::load(),
             revealed: HashSet::new(),
             waiting: HashMap::new(),
+            glow: HashMap::new(),
             slide: HashMap::new(),
             hover: None,
             lifts: HashMap::new(),
@@ -243,13 +258,22 @@ fn extent(spec: &Spec, id: &str, here: bool) -> i32 {
         "clock" => thickness.max(40),
         "menu" if !spec.vertical() && thickness < 40 => STATUS.min(thickness + 4),
         "network" | "battery" | "clipboard" | "notifications" | "volume" | "power"
-        | "microphone" | "tray" => STATUS.min(thickness + 4),
+        | "microphone" | "assistant" | "tray" => STATUS.min(thickness + 4),
         "desktops" => if here { HERE } else { ELSEWHERE }.min(thickness),
         _ => cell_size(spec),
     }
 }
 
 impl Lume {
+    /// Whether some panel shows the system's icons.
+    pub fn has_tray(&self) -> bool {
+        self.shell
+            .panels
+            .list
+            .iter()
+            .any(|spec| spec.items.iter().any(|item| item == "tray"))
+    }
+
     pub fn output_area(&self, name: &str) -> Option<Rectangle<i32, Logical>> {
         self.space
             .outputs()
@@ -425,6 +449,13 @@ impl Lume {
                                 ..plain.clone()
                             }),
                     );
+                    // Not among the icons above: it cannot be hidden.
+                    if self.services.development.serving() {
+                        entries.push(Entry {
+                            id: "assistant".to_string(),
+                            ..plain.clone()
+                        });
+                    }
                 }
                 app if app.ends_with(".desktop") && !self.shell.menu.has(app) => {}
                 item if is_launcher(item) => entries.push(Entry {
@@ -550,7 +581,9 @@ impl Lume {
             .output_area(&spec.monitor)
             .is_some_and(|screen| self.covered(screen));
         let visibility = if covered { 1 } else { spec.visibility };
-        let revealed = self.shell.panels.revealed.contains(&spec.id) || self.holds_open(spec.id);
+        // Over a full-screen window the pointer brings no panel.
+        let pointed = !covered && self.shell.panels.revealed.contains(&spec.id);
+        let revealed = pointed || self.holds_open(spec.id);
         self.tucked_away(visibility, revealed, area)
     }
 
@@ -570,6 +603,17 @@ impl Lume {
             }
             crate::core::wake::wake();
             !arrived
+        });
+        let quiet = self.shell.overview.open || self.shell.lock.is_some();
+        self.shell.panels.glow.retain(|_, (shown, target)| {
+            if quiet {
+                *target = 0.0;
+            }
+            *shown = render::approach(*shown, *target, travel);
+            if shown != target {
+                crate::core::wake::wake();
+            }
+            *shown > 0.0 || *target > 0.0
         });
         for (spec, area) in self.frames() {
             let target = if self.hidden(&spec, area) { 1.0 } else { 0.0 };
@@ -654,9 +698,8 @@ impl Lume {
                 // As a tile, the menu button lines up with the launchers beside it.
                 "menu" if is_tile(spec, &id) => cell_size(spec),
                 "menu" | "clock" | "network" | "battery" | "clipboard" | "notifications"
-                | "volume" | "power" | "microphone" | "tray" | "desktops" | SPACER => {
-                    spec.thickness as i32 - 6
-                }
+                | "volume" | "power" | "microphone" | "assistant" | "tray" | "desktops"
+                | SPACER => spec.thickness as i32 - 6,
                 _ => cell_size(spec),
             };
             let inset = (spec.thickness as i32 - across) / 2;
@@ -759,12 +802,29 @@ impl Lume {
             };
             let beside =
                 |slack: i32| along < (start - slack) as f64 || along >= (end + slack) as f64;
-            let at_edge = distance <= 2.0 && !beside(0);
+            let hidden = self.hidden(&spec, area);
+            let covered = self.covered(screen);
+            let strength = if hidden && !covered && !beside(0) {
+                glow(distance)
+            } else {
+                0.0
+            };
+            let lights = &mut self.shell.panels.glow;
+            if strength > 0.0 || lights.contains_key(&spec.id) {
+                lights.entry(spec.id).or_default().1 = strength;
+                crate::core::wake::wake();
+            }
+            if covered {
+                self.shell.panels.waiting.remove(&spec.id);
+                self.shell.panels.revealed.remove(&spec.id);
+                continue;
+            }
+            let at_edge = distance <= TRIGGER && !beside(0);
             if !at_edge {
                 self.shell.panels.waiting.remove(&spec.id);
             }
             if at_edge {
-                if self.hidden(&spec, area) {
+                if hidden {
                     let waiting = &mut self.shell.panels.waiting;
                     waiting.entry(spec.id).or_insert_with(Instant::now);
                 } else {
@@ -774,6 +834,48 @@ impl Lume {
                 self.shell.panels.revealed.remove(&spec.id);
             }
         }
+    }
+
+    /// The light at the edges the pointer is close to.
+    pub fn glow_layers(&mut self, origin: Point<i32, Logical>) -> Vec<Layer> {
+        if self.shell.panels.glow.is_empty() {
+            return Vec::new();
+        }
+        let mut layers = Vec::new();
+        for (spec, area) in self.frames() {
+            let Some(&(shown, _)) = self.shell.panels.glow.get(&spec.id) else {
+                continue;
+            };
+            let Some(screen) = self.output_area(&spec.monitor) else {
+                continue;
+            };
+            if shown <= 0.0 || screen.loc != origin {
+                continue;
+            }
+            let far = screen.loc + Point::from((screen.size.w - LIGHT, screen.size.h - LIGHT));
+            let (location, size) = match spec.edge {
+                TOP => ((area.loc.x, screen.loc.y), (area.size.w, LIGHT)),
+                BOTTOM => ((area.loc.x, far.y), (area.size.w, LIGHT)),
+                LEFT => ((screen.loc.x, area.loc.y), (LIGHT, area.size.h)),
+                _ => ((far.x, area.loc.y), (LIGHT, area.size.h)),
+            };
+            let edge = spec.edge;
+            let color = accent();
+            let picture = self.shell.art.cached(
+                format!("edge-{edge}-{size:?}-{color:?}"),
+                size,
+                |canvas, _, _| {
+                    canvas.shine(color, |across, down| match edge {
+                        TOP => (across, down),
+                        BOTTOM => (across, 1.0 - down),
+                        LEFT => (down, across),
+                        _ => (down, 1.0 - across),
+                    });
+                },
+            );
+            layers.push((picture, location.into(), shown));
+        }
+        layers
     }
 
     /// The panel the menu opens from when a key asks for it: a bottom one if any.
@@ -904,6 +1006,7 @@ impl Lume {
             "power" => self.toggle_flyout(Kind::Power, Some(panel)),
             "clipboard" => self.toggle_flyout(Kind::Clipboard, Some(panel)),
             "notifications" => self.toggle_flyout(Kind::Notifications, Some(panel)),
+            "assistant" => self.toggle_flyout(Kind::Assistants, Some(panel)),
             "battery" => self.open_page(page::POWER),
             "network" => self.open_page(page::NETWORK),
             "microphone" => {
@@ -1394,8 +1497,10 @@ impl Lume {
         let unread = self.services.notifications.unread;
         let vertical = spec.vertical();
         let muted = status.sound.microphones_muted();
+        let connected = !self.accepted().is_empty();
+        let assistants = (connected, self.injection_on());
         let key = format!(
-            "item-{id}-{width}-{height}-{vertical}-{hovered}-{}-{}-{:?}-{}-{:?}-{unread}-{muted}",
+            "item-{id}-{width}-{height}-{vertical}-{hovered}-{}-{}-{:?}-{}-{:?}-{unread}-{muted}-{assistants:?}",
             status.time, status.date, status.volume, status.network, status.battery,
         );
         let status = status.clone();
@@ -1426,6 +1531,13 @@ impl Lume {
                             canvas.glyph("bell-tongue", at, size, accent());
                         } else {
                             canvas.glyph("bell-tongue", at, size, text());
+                        }
+                    }
+                    "assistant" => {
+                        let color = icon_color(assistants.0, assistants.1);
+                        canvas.glyph("assistant", at, size, color);
+                        if assistants.0 {
+                            canvas.rounded((width / 2 + size / 4, at.1, 6, 6), 3, color);
                         }
                     }
                     "microphone" if muted => canvas.glyph("mic-off", at, size, theme::alarm()),
@@ -1578,6 +1690,13 @@ fn battery(canvas: &mut Canvas, (x, y): (i32, i32), size: i32, level: u32, charg
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_edge_lights_up_before_the_panel_opens() {
+        assert_eq!(glow(NEAR + 1.0), 0.0);
+        assert!(glow(12.0) > 0.0 && glow(12.0) < glow(6.0));
+        assert_eq!(glow(TRIGGER), 1.0);
+    }
 
     #[test]
     fn an_opening_icon_starts_whole_and_never_disappears() {

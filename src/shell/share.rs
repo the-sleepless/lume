@@ -103,7 +103,7 @@ fn fit(window: &Window, pixels: Size<i32, Physical>, zoom: f64) -> f64 {
         .min(1.0)
 }
 
-fn window_elements(
+pub fn window_elements(
     renderer: &mut GlesRenderer,
     window: &Window,
     pixels: Size<i32, Physical>,
@@ -361,8 +361,10 @@ impl Lume {
 
     fn indicator_area(&self, screen: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
         let (top, ..) = self.reserved_on(screen);
+        // Under the buttons of whoever picks a region.
+        let down = if self.shell.screenshot.open() { 72 } else { 8 };
         Rectangle::new(
-            screen.loc + Point::from(((screen.size.w - WIDTH) / 2, top + 8)),
+            screen.loc + Point::from(((screen.size.w - WIDTH) / 2, top + down)),
             (WIDTH, HEIGHT).into(),
         )
     }

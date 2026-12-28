@@ -11,6 +11,7 @@ use std::{
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
+        mpsc,
     },
     thread,
 };
@@ -38,14 +39,62 @@ const MINIMUM: (i32, i32) = (720, 480);
 
 pub enum Event {
     Ready(Handle),
-    Resize(i32, i32),
+    /// A size and the serial that `Handle` gives back with the picture of it.
+    Resize(i32, i32, u32),
     Closed,
 }
 
+pub struct Picture {
+    pub pixels: Vec<u8>,
+    /// In pixels.
+    pub dense: (i32, i32),
+    /// In logical units.
+    pub size: (i32, i32),
+}
+
+#[derive(Default)]
+struct Order {
+    picture: Option<Picture>,
+    serial: Option<u32>,
+}
+
+impl Order {
+    /// Both in one: what was not shown yet gives way to what is newer.
+    fn then(self, newer: Self) -> Self {
+        Self {
+            picture: newer.picture.or(self.picture),
+            serial: newer.serial.or(self.serial),
+        }
+    }
+}
+
+/// Hands pictures to a thread, because converting and writing one takes
+/// milliseconds that the compositor's own thread does not have.
 #[derive(Clone)]
-pub struct Handle {
+pub struct Handle(mpsc::Sender<Order>);
+
+impl Handle {
+    /// Shows a picture. `serial` is of the size it was painted for, if new.
+    pub fn present(&self, picture: Picture, serial: Option<u32>) {
+        let _ = self.0.send(Order {
+            picture: Some(picture),
+            serial,
+        });
+    }
+
+    /// Accepts a configuration that the picture on screen already fits.
+    pub fn accept(&self, serial: u32) {
+        let _ = self.0.send(Order {
+            picture: None,
+            serial: Some(serial),
+        });
+    }
+}
+
+struct Presenter {
     connection: Connection,
     queue: QueueHandle<Client>,
+    window: xdg_surface::XdgSurface,
     surface: wl_surface::WlSurface,
     shm: wl_shm::WlShm,
     viewport: wp_viewport::WpViewport,
@@ -70,15 +119,34 @@ fn scratch() -> io::Result<File> {
     Ok(file)
 }
 
-impl Handle {
-    /// Shows a frame of `width` by `height` pixels as a window of `size`
-    /// logical units.
-    pub fn present(
-        &self,
-        mut pixels: Vec<u8>,
-        (width, height): (i32, i32),
-        size: (i32, i32),
-    ) -> io::Result<()> {
+impl Presenter {
+    fn run(self, orders: mpsc::Receiver<Order>) {
+        while let Ok(first) = orders.recv() {
+            let order = orders.try_iter().fold(first, Order::then);
+            if let Err(error) = self.carry_out(order) {
+                eprintln!("settings window: {error}");
+            }
+        }
+    }
+
+    fn carry_out(&self, order: Order) -> io::Result<()> {
+        if let Some(picture) = order.picture {
+            self.attach(picture)?;
+        }
+        // With the commit of its picture, so that no older one answers for it.
+        if let Some(serial) = order.serial {
+            self.window.ack_configure(serial);
+        }
+        self.surface.commit();
+        self.connection.flush().map_err(io::Error::other)
+    }
+
+    fn attach(&self, picture: Picture) -> io::Result<()> {
+        let Picture {
+            mut pixels,
+            dense: (width, height),
+            size,
+        } = picture;
         for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
@@ -99,8 +167,7 @@ impl Handle {
         self.viewport.set_destination(size.0, size.1);
         self.surface.attach(Some(&buffer), 0, 0);
         self.surface.damage_buffer(0, 0, width, height);
-        self.surface.commit();
-        self.connection.flush().map_err(io::Error::other)
+        Ok(())
     }
 }
 
@@ -149,14 +216,19 @@ fn run(stream: UnixStream, events: Sender<Event>) -> Result<(), Box<dyn std::err
         .set_mode(zxdg_toplevel_decoration_v1::Mode::ServerSide);
     surface.commit();
 
-    let handle = Handle {
+    let presenter = Presenter {
         connection: connection.clone(),
         queue: qh.clone(),
+        window: window.clone(),
         surface,
         shm,
         viewport,
     };
-    let _ = events.send(Event::Ready(handle));
+    let (orders, received) = mpsc::channel();
+    thread::Builder::new()
+        .name("settings-picture".into())
+        .spawn(move || presenter.run(received))?;
+    let _ = events.send(Event::Ready(Handle(orders)));
     let mut client = Client {
         events,
         pending: SIZE,
@@ -189,17 +261,15 @@ impl Dispatch<xdg_wm_base::XdgWmBase, ()> for Client {
 impl Dispatch<xdg_surface::XdgSurface, ()> for Client {
     fn event(
         client: &mut Self,
-        window: &xdg_surface::XdgSurface,
+        _: &xdg_surface::XdgSurface,
         event: xdg_surface::Event,
         _: &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
-            window.ack_configure(serial);
-            let _ = client
-                .events
-                .send(Event::Resize(client.pending.0, client.pending.1));
+            let (width, height) = client.pending;
+            let _ = client.events.send(Event::Resize(width, height, serial));
         }
     }
 }
@@ -258,3 +328,32 @@ delegate_noop!(Client: wl_shm_pool::WlShmPool);
 delegate_noop!(Client: ignore wl_surface::WlSurface);
 delegate_noop!(Client: zxdg_decoration_manager_v1::ZxdgDecorationManagerV1);
 delegate_noop!(Client: ignore zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn order(width: Option<i32>, serial: Option<u32>) -> Order {
+        Order {
+            picture: width.map(|width| Picture {
+                pixels: Vec::new(),
+                dense: (width, 1),
+                size: (width, 1),
+            }),
+            serial,
+        }
+    }
+
+    #[test]
+    fn of_the_waiting_pictures_only_the_newest_is_shown() {
+        let waiting = [
+            order(Some(1), Some(7)),
+            order(Some(2), Some(8)),
+            order(Some(3), None),
+            order(None, Some(9)),
+        ];
+        let merged = waiting.into_iter().fold(Order::default(), Order::then);
+        assert_eq!(merged.picture.map(|picture| picture.size.0), Some(3));
+        assert_eq!(merged.serial, Some(9));
+    }
+}

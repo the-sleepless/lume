@@ -1,3 +1,4 @@
+use crate::services::development;
 use std::{
     collections::HashMap,
     fs,
@@ -141,6 +142,58 @@ pub static SHOT_DELAY: Setting = Setting::choice(
 pub const SHOT_DELAY_SECONDS: [u64; 5] = [0, 1, 3, 5, 10];
 
 pub static SHOT_EDIT: Setting = Setting::choice("shot-edit", 0, &["No", "Yes"]);
+pub static FRAMEGEN: Setting = Setting::choice("framegen", 0, &["Off", "On"]);
+pub static FRAMEGEN_MODE: Setting =
+    Setting::choice("framegen-mode", 0, &["Fixed rate", "Adaptive rate"]);
+pub static FRAMEGEN_TARGET: Setting = Setting::range("framegen-target", 120, 60, 240, 5);
+/// The most frames per second the game itself may draw.
+pub static FRAMEGEN_LIMIT: Setting = Setting::range("framegen-limit", 60, 30, 120, 5);
+/// Off, only the game's own limit counts.
+pub static FRAMEGEN_LIMITED: Setting = Setting::choice("framegen-limited", 1, &["Off", "On"]);
+/// Frames shown for each one of the game, with a fixed rate.
+pub static FRAMEGEN_TIMES: Setting = Setting::choice("framegen-times", 0, &["2x", "3x", "4x"]);
+pub static FRAMEGEN_SCALE: Setting = Setting::range("framegen-scale", 50, 25, 150, 25);
+/// A lighter search, for cards that the game leaves little of.
+pub static FRAMEGEN_LIGHT: Setting = Setting::choice("framegen-light", 0, &["Off", "On"]);
+/// Off, frames are shown at once, even in the middle of a refresh.
+pub static FRAMEGEN_VSYNC: Setting = Setting::choice("framegen-vsync", 1, &["Off", "On"]);
+/// The game is held before it draws a frame, not after.
+pub static FRAMEGEN_EARLY: Setting = Setting::choice("framegen-early", 0, &["Off", "On"]);
+pub static FRAMEGEN_FPS: Setting = Setting::choice("framegen-fps", 1, &["Off", "On"]);
+pub static FRAMEGEN_FPS_KIND: Setting = Setting::choice(
+    "framegen-fps-kind",
+    0,
+    &["Real | Generated", "Real", "Generated"],
+);
+const LEVELS: &[&str] = &["Off", "Ask", "Allow"];
+const ASKS: &[&str] = &["Off", "Ask"];
+const TIMES: &[&str] = &[
+    "Never",
+    "30 minutes",
+    "1 hour",
+    "4 hours",
+    "With the session",
+];
+
+// These come from a file of the administrator's: see `services::development`.
+pub static DEVELOPMENT: Setting = Setting::choice("development", 0, &["Off", "On"]);
+pub static DEV_SERVER: Setting = Setting::choice("development-server", 0, &["Off", "On"]);
+pub static DEV_TIME: Setting = Setting::choice("development-time", 0, TIMES);
+pub static DEV_INJECTION_TIME: Setting = Setting::choice("development-injection-time", 0, TIMES);
+pub static DEV_LOGS: Setting = Setting::choice("development-logs", 0, LEVELS);
+pub static DEV_STATE: Setting = Setting::choice("development-state", 0, LEVELS);
+pub static DEV_SCREEN: Setting = Setting::choice("development-screen", 0, LEVELS);
+pub static DEV_APPLICATIONS: Setting = Setting::choice("development-applications", 0, LEVELS);
+pub static DEV_ELEMENTS: Setting = Setting::choice("development-elements", 0, LEVELS);
+pub static DEV_INPUT: Setting = Setting::choice("development-input", 0, LEVELS);
+pub static DEV_SETTINGS: Setting = Setting::choice("development-settings", 0, LEVELS);
+pub static DEV_COMMANDS: Setting = Setting::choice("development-commands", 0, LEVELS);
+pub static DEV_INJECTION: Setting = Setting::choice("development-injection", 0, ASKS);
+pub static DEV_ADMINISTRATOR: Setting = Setting::choice("development-administrator", 0, ASKS);
+
+/// What is done about new versions of the system.
+pub static UPDATES: Setting =
+    Setting::choice("updates", 0, &["When I check", "Remind me", "Automatic"]);
 pub static TRAY_NETWORK: Setting = Setting::choice("tray-network", 1, &["No", "Yes"]);
 pub static TRAY_BATTERY: Setting = Setting::choice("tray-battery", 1, &["No", "Yes"]);
 pub static TRAY_CLIPBOARD: Setting = Setting::choice("tray-clipboard", 1, &["No", "Yes"]);
@@ -157,7 +210,34 @@ pub static MENU_VIEW: Setting = Setting::choice("menu-view", 0, &["List", "Grid"
 pub static MENU_PLACE: Setting = Setting::choice("menu-place", 0, &["At the button", "Centered"]);
 pub static MENU_NEW: Setting = Setting::choice("menu-new-apps", 1, &["No", "Yes"]);
 
-pub const ALL: [&Setting; 57] = [
+pub const ALL: [&Setting; 84] = [
+    &UPDATES,
+    &DEVELOPMENT,
+    &DEV_SERVER,
+    &DEV_TIME,
+    &DEV_INJECTION_TIME,
+    &DEV_LOGS,
+    &DEV_STATE,
+    &DEV_SCREEN,
+    &DEV_APPLICATIONS,
+    &DEV_ELEMENTS,
+    &DEV_INPUT,
+    &DEV_SETTINGS,
+    &DEV_COMMANDS,
+    &DEV_INJECTION,
+    &DEV_ADMINISTRATOR,
+    &FRAMEGEN_LIGHT,
+    &FRAMEGEN_VSYNC,
+    &FRAMEGEN,
+    &FRAMEGEN_MODE,
+    &FRAMEGEN_TARGET,
+    &FRAMEGEN_LIMIT,
+    &FRAMEGEN_LIMITED,
+    &FRAMEGEN_EARLY,
+    &FRAMEGEN_TIMES,
+    &FRAMEGEN_SCALE,
+    &FRAMEGEN_FPS,
+    &FRAMEGEN_FPS_KIND,
     &MENU_SIZE,
     &MENU_VIEW,
     &MENU_PLACE,
@@ -238,7 +318,62 @@ pub fn read(key: &str) -> String {
     setting_for(key).map_or_else(|| text(key), |setting| setting.get().to_string())
 }
 
+/// The settings whose keys have `filter`, by the names of their values. A
+/// single one also tells what it can be.
+pub fn told(filter: &str) -> serde_json::Value {
+    let found: Vec<_> = ALL
+        .iter()
+        .filter(|setting| !development::guarded(setting.key) && setting.key.contains(filter))
+        .collect();
+    let value = |setting: &Setting| match setting.options.get(setting.get()) {
+        Some(name) => serde_json::Value::from(*name),
+        None => setting.get().into(),
+    };
+    if let [setting] = found.as_slice() {
+        let can_be = if setting.options.is_empty() {
+            serde_json::json!([setting.min, setting.max])
+        } else {
+            serde_json::json!(setting.options)
+        };
+        return serde_json::json!({ "key": setting.key, "value": value(setting), "can_be": can_be });
+    }
+    found
+        .iter()
+        .map(|setting| (setting.key.to_string(), value(setting)))
+        .collect::<serde_json::Map<_, _>>()
+        .into()
+}
+
+/// The number of a value given by its name or number, and the one there is now.
+pub fn choice_for(key: &str, value: &serde_json::Value) -> Result<(usize, usize), String> {
+    let setting = setting_for(key)
+        // Changing how the system updates asks for a password of its own.
+        .filter(|setting| !development::guarded(key) && !std::ptr::eq(*setting, &UPDATES))
+        .ok_or("there is no such setting: call state about settings")?;
+    let number = match value {
+        serde_json::Value::String(name) => setting
+            .options
+            .iter()
+            .position(|option| option.eq_ignore_ascii_case(name))
+            .or_else(|| name.parse().ok()),
+        value => value.as_u64().and_then(|number| number.try_into().ok()),
+    };
+    number
+        .filter(|number| (setting.min..=setting.max).contains(number))
+        .map(|number| (number, setting.get()))
+        .ok_or_else(|| {
+            if setting.options.is_empty() {
+                format!("the value goes from {} to {}", setting.min, setting.max)
+            } else {
+                format!("the value is one of: {}", setting.options.join(", "))
+            }
+        })
+}
+
 pub fn write(key: &str, value: &str) {
+    if development::guarded(key) {
+        return;
+    }
     if key == WALLPAPER.key {
         set_text(WALLPAPER_PICKED, "yes");
     }
@@ -381,6 +516,10 @@ pub fn load() {
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
+        // Any program can write to this file.
+        if development::guarded(key) {
+            continue;
+        }
         if let Some(setting) = ALL.iter().find(|setting| setting.key == key) {
             if let Ok(value) = value.parse() {
                 setting.set(value);
@@ -450,10 +589,16 @@ fn default_layouts(layout: &str, variant: &str, console: &str, models: &str) -> 
 }
 
 pub fn save() -> std::io::Result<()> {
+    /// More than one thread saves, through the same temporary file.
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _saving = SAVING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let directory = directory();
     fs::create_dir_all(&directory)?;
     let mut content: String = ALL
         .iter()
+        .filter(|setting| !development::guarded(setting.key))
         .map(|setting| format!("{}={}\n", setting.key, setting.get()))
         .collect();
     let mut texts: Vec<(String, String)> = texts()

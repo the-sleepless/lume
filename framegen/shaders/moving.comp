@@ -1,0 +1,40 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const uint TEXT = 12;
+
+// Finds still text over a moving scene and writes which pixels move. One group is one block.
+void main() {
+    ivec2 grid = level_grid(0);
+    ivec2 block = ivec2(gl_WorkGroupID.xy);
+    int index = index_in(grid, block);
+    bool background = blocks[index].background != 0;
+    bool covered = false;
+    // The compared window reaches into the neighbours.
+    for (int i = 0; i < 9; i++) {
+        ivec2 near = block + ivec2(i % 3, i / 3) - 1;
+        if (inside(near, grid)) {
+            Block found = blocks[index_in(grid, near)];
+            covered = covered || found.still >= TEXT && found.background == 0;
+        }
+    }
+    if (gl_LocalInvocationIndex == 0) {
+        // Prepares the step that keeps the best.
+        landed[index] = NOTHING;
+        blocks[index].marks = (background ? BACKGROUND : 0) | (covered ? COVERED : 0);
+    }
+
+    ivec2 position = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(position, textureSize(frames[0], 0))) {
+        return;
+    }
+    vec3 before = texelFetch(frames[0], position, 0).rgb;
+    vec3 after = texelFetch(frames[1], position, 0).rgb;
+    bool still = is_still(before, after, (vec2(position) + 0.5) / vec2(textureSize(frames[0], 0)));
+    // Elsewhere, a pixel that did not change is a coincidence.
+    bool counts = background || covered || is_kept(before, after);
+    imageStore(moving_out, position, vec4(still && counts ? 0.0 : 1.0));
+}

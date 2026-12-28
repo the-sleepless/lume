@@ -3,6 +3,7 @@ pub mod confirm;
 pub mod context;
 pub mod decor;
 pub mod desktop;
+pub mod development;
 pub mod drop;
 pub mod edit;
 pub mod flyout;

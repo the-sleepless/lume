@@ -238,7 +238,8 @@ fn settings_page(id: &str) -> Option<usize> {
         "battery" => Some(page::POWER),
         "volume" => Some(page::SOUND),
         "notifications" => Some(page::NOTIFICATIONS),
-        "desktops" | "tasks" | "terminal" => Some(page::WINDOWS),
+        "desktops" | "tasks" => Some(page::WINDOWS),
+        "terminal" => Some(page::APPLICATIONS),
         _ => None,
     }
 }

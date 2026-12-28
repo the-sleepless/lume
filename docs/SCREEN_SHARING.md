@@ -1,6 +1,6 @@
 # Screen sharing
 
-Applications ask `xdg-desktop-portal` (`org.freedesktop.portal.ScreenCast`), as on other desktops. Lume is the portal's backend. There is no Wayland capture protocol, so no client can capture the screen on its own.
+Applications ask `xdg-desktop-portal` (`org.freedesktop.portal.ScreenCast`), and Lume is its backend. There is no Wayland capture protocol, so no client can capture the screen on its own.
 
 ## Flow
 
@@ -16,7 +16,7 @@ Applications ask `xdg-desktop-portal` (`org.freedesktop.portal.ScreenCast`), as 
 - Every session is approved with a click. Enter does not approve, Esc refuses, and the request expires after 30 seconds. Nothing is remembered. The question, or the area selection, closes if the application leaves or cancels it.
 - While a session runs, a "Sharing this screen" indicator with a Stop button is drawn on the monitor. It is not part of the frames.
 - Nothing is sent while the screen is locked.
-- A session covers one monitor, a region of one or a window. When the application accepts windows, the dialog also lists up to six windows of the current desktop. With several monitors each one is listed. Nothing is preselected.
+- A session covers one monitor, a region of one or a window. When the application accepts windows, the dialog also lists the windows of the current desktop: up to 20, fewer on a small screen. With several monitors each one is listed. Nothing is preselected.
 - "Part of this screen" opens the same area selection as the screenshot tool; Escape or Cancel refuses. Choosing it counts against the time the application is given to wait for an answer.
 - A monitor session ends if that monitor is disconnected, moved, rotated or changes resolution or scale. A window session ends when the window closes.
 - A shared window is sent alone, without what covers it, and keeps updating while minimized or on another desktop.

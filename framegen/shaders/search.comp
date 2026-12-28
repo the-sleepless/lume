@@ -1,0 +1,31 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "match.glsl"
+
+const int REACH = LIGHT ? 9 : 14;
+
+// Tries every motion on the smallest level.
+void main() {
+    ivec2 grid = level_grid(level);
+    ivec2 block = match_block();
+    if (!inside(block, grid)) {
+        return;
+    }
+    ivec2 origin = block * BLOCK;
+    ivec2 best = ivec2(0);
+    float best_cost = difference(origin, best);
+    for (int y = -REACH; y <= REACH; y++) {
+        for (int x = -REACH; x <= REACH; x++) {
+            float cost = difference(origin, ivec2(x, y)) + SMOOTHNESS / 3 * (abs(x) + abs(y));
+            if (cost < best_cost) {
+                best = ivec2(x, y);
+                best_cost = cost;
+            }
+        }
+    }
+    if (!match_writes()) {
+        return;
+    }
+    measured[frame * cells(level) + index_in(grid, block)] = vec4(best, 0.0, 0.0);
+}

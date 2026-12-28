@@ -1,0 +1,29 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "match.glsl"
+
+const float ACCEPTED = 2.0;
+
+// Makes flat blocks move like those around them that have something to follow. Otherwise the sky
+// between two trees seems still, and competes with them for the same place.
+void main() {
+    ivec2 grid = level_grid(level);
+    ivec2 block = match_block();
+    if (!inside(block, grid)) {
+        return;
+    }
+    int index = index_in(grid, block);
+    vec4 found = field[frame * cells(level) + index];
+    ivec2 own = steps[field_start(frame, level) + index];
+    ivec2 around = ivec2(round(found.xy));
+    if (found.w == 0.0 || own == around) {
+        return;
+    }
+    ivec2 origin = block * BLOCK;
+    float limit = difference(origin, own) + ACCEPTED * WINDOW * WINDOW;
+    bool accepts = difference(origin, around) <= limit || moves_out(textureSize(luma[level], 0), origin, around);
+    if (accepts && match_writes()) {
+        steps[field_start(frame, level) + index] = around;
+    }
+}

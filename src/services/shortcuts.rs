@@ -23,6 +23,8 @@ pub enum Command {
     Tiling,
     Screenshot,
     ShowDesktop,
+    Framegen,
+    Disconnect,
 }
 
 pub const CTRL: u32 = 1;
@@ -31,7 +33,7 @@ pub const SHIFT: u32 = 4;
 pub const SUPER: u32 = 8;
 
 /// The settings keep a changed shortcut by its position here: add new ones at the end.
-pub const LIST: [(Command, &str, u32, u32); 18] = [
+pub const LIST: [(Command, &str, u32, u32); 20] = [
     (Command::Terminal, "Open the terminal", CTRL | ALT, 0xff0d),
     (Command::Cycle, "Switch windows", ALT, 0xff09),
     (
@@ -75,6 +77,18 @@ pub const LIST: [(Command, &str, u32, u32); 18] = [
     (Command::Tiling, "Automatic tiling on or off", SUPER, 0x74),
     (Command::Screenshot, "Take a screenshot", 0, 0xff61),
     (Command::ShowDesktop, "Show the desktop", SUPER, 0x64),
+    (
+        Command::Framegen,
+        "Frame generation on or off",
+        CTRL | ALT,
+        0x67,
+    ),
+    (
+        Command::Disconnect,
+        "Disconnect assistants",
+        CTRL | ALT,
+        0xff1b,
+    ),
 ];
 
 pub fn mask(modifiers: &ModifiersState) -> u32 {
@@ -89,7 +103,7 @@ pub fn mask(modifiers: &ModifiersState) -> u32 {
     .sum()
 }
 
-fn key(index: usize) -> String {
+pub fn key(index: usize) -> String {
     format!("shortcut-{index}")
 }
 
@@ -144,7 +158,15 @@ pub const GROUPS: [(&str, &[Command]); 4] = [
             Command::Settings,
         ],
     ),
-    ("System", &[Command::Leave, Command::Screenshot]),
+    (
+        "System",
+        &[
+            Command::Leave,
+            Command::Screenshot,
+            Command::Framegen,
+            Command::Disconnect,
+        ],
+    ),
 ];
 
 pub fn index_of(command: Command) -> Option<usize> {
@@ -187,6 +209,30 @@ fn from_kde(text: &str) -> Option<(u32, u32)> {
     };
     let sym = xkb::keysym_from_name(name, xkb::KEYSYM_CASE_INSENSITIVE).raw();
     (sym != 0 && usable(mods, sym)).then_some((mods, sym))
+}
+
+/// The keys an application suggests, in the notation of the portal, such as
+/// `CTRL+ALT+space`.
+pub fn from_portal(text: &str) -> Option<(u32, u32)> {
+    let mut parts: Vec<&str> = text.trim().split('+').collect();
+    let key = parts.pop()?;
+    let mut mods = 0;
+    for part in parts {
+        mods |= match part.to_uppercase().as_str() {
+            "LOGO" | "SUPER" | "META" => SUPER,
+            "CTRL" => CTRL,
+            "ALT" => ALT,
+            "SHIFT" => SHIFT,
+            _ => return None,
+        };
+    }
+    let sym = xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE).raw();
+    (sym != 0 && usable(mods, sym)).then_some((mods, sym))
+}
+
+/// Whether a shortcut in KDE's notation is this one.
+pub fn declares(text: &str, mods: u32, sym: u32) -> bool {
+    from_kde(text) == Some((mods, sym))
 }
 
 pub fn app_key(app: &str) -> String {
@@ -398,6 +444,14 @@ mod tests {
                 .contains("Open files")
         );
         assert!(!changed(leave, &read));
+    }
+
+    #[test]
+    fn suggested_keys_are_read_but_never_plain_ones() {
+        assert_eq!(from_portal("CTRL+ALT+space"), Some((CTRL | ALT, 0x20)));
+        assert_eq!(from_portal("LOGO+a"), Some((SUPER, 0x61)));
+        assert_eq!(from_portal("a"), None);
+        assert_eq!(from_portal("SHIFT+a"), None);
     }
 
     #[test]

@@ -27,7 +27,16 @@ pub struct App {
     pub wm_class: String,
     /// Default shortcuts in KDE's notation, such as `Meta+E`.
     pub shortcuts: Vec<String>,
+    pub actions: Vec<Action>,
     pub category: usize,
+}
+
+/// Something else an application does, such as a new private window, with the
+/// shortcuts it declares for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    pub exec: String,
+    pub shortcuts: Vec<String>,
 }
 
 pub const CATEGORIES: [(&str, &[&str]); 8] = [
@@ -154,6 +163,7 @@ fn settings_app() -> App {
         icon: "preferences-system".to_string(),
         wm_class: crate::core::appwindow::APP_ID.to_string(),
         shortcuts: Vec::new(),
+        actions: Vec::new(),
         category: CATEGORIES.len() - 2,
     }
 }
@@ -169,6 +179,7 @@ fn screenshot_app() -> App {
         icon: "applets-screenshooter".to_string(),
         wm_class: String::new(),
         shortcuts: Vec::new(),
+        actions: Vec::new(),
         category: CATEGORIES.len() - 1,
     }
 }
@@ -358,6 +369,27 @@ fn localized(key: &str, field: &str) -> bool {
         .is_some_and(|locale| locale.split(['_', '@']).next() == Some(i18n::code()))
 }
 
+/// The actions of an entry that have both a command and a shortcut.
+fn actions(text: &str) -> Vec<Action> {
+    let mut found = Vec::new();
+    for part in text.split("\n[Desktop Action ").skip(1) {
+        let part = part.split("\n[").next().unwrap_or_default();
+        let value = |wanted: &str| {
+            part.lines().find_map(|line| {
+                let (key, value) = line.split_once('=')?;
+                (key.trim() == wanted).then(|| value.trim())
+            })
+        };
+        if let (Some(exec), Some(keys)) = (value("Exec"), value("X-KDE-Shortcuts")) {
+            found.push(Action {
+                exec: crate::services::launchers::command_line(exec),
+                shortcuts: keys.split(',').map(str::to_string).collect(),
+            });
+        }
+    }
+    found
+}
+
 fn parse(id: String, text: &str) -> Option<App> {
     let (mut name, mut exec) = (None, None);
     let mut categories = "";
@@ -419,6 +451,7 @@ fn parse(id: String, text: &str) -> Option<App> {
         icon,
         wm_class,
         shortcuts,
+        actions: actions(text),
         category: category(categories),
     })
 }
@@ -500,6 +533,21 @@ mod tests {
             dirs("/usr/share:/var/lib/flatpak/exports/share/"),
             paths(&[user, "/usr/share", system])
         );
+    }
+
+    #[test]
+    fn actions_with_shortcuts_are_kept() {
+        let entry = "[Desktop Entry]\nType=Application\nName=A\nExec=a\nActions=one;two;\n\
+                     X-KDE-Shortcuts=Meta+A\n\n[Desktop Action one]\nName=One\nExec=a --one %u\n\
+                     X-KDE-Shortcuts=Meta+Shift+A,Meta+B\n[Desktop Action two]\nExec=a --two\n";
+        let app = parse("a.desktop".into(), entry).unwrap();
+        assert_eq!(app.exec, "a");
+        assert_eq!(app.shortcuts, ["Meta+A"]);
+        let expected = Action {
+            exec: "a --one".into(),
+            shortcuts: vec!["Meta+Shift+A".into(), "Meta+B".into()],
+        };
+        assert_eq!(app.actions, [expected]);
     }
 
     #[test]

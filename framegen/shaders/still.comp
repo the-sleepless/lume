@@ -1,0 +1,25 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+shared uint count;
+
+// Counts the pixels of each block that are the same in both frames. One group is one block.
+void main() {
+    if (gl_LocalInvocationIndex == 0) {
+        count = 0;
+    }
+    barrier();
+    ivec2 position = ivec2(gl_GlobalInvocationID.xy);
+    if (inside(position, textureSize(frames[0], 0))) {
+        if (is_still(texelFetch(frames[0], position, 0).rgb, texelFetch(frames[1], position, 0).rgb, (vec2(position) + 0.5) / vec2(textureSize(frames[0], 0)))) {
+            atomicAdd(count, 1);
+        }
+    }
+    barrier();
+    if (gl_LocalInvocationIndex == 0) {
+        blocks[index_in(level_grid(0), ivec2(gl_WorkGroupID.xy))].still = count;
+    }
+}

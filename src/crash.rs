@@ -11,7 +11,7 @@ use std::{
 };
 
 /// Where the reason for the last crashes is kept.
-fn log_path() -> Option<PathBuf> {
+pub fn log_path() -> Option<PathBuf> {
     let state = env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/state")))?;

@@ -1,0 +1,45 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Replaces unknown vectors by the nearest known ones in the same row and column, the closest
+// counting more. The result for the generated frame on the projected level is the start
+// of the next search.
+void main() {
+    ivec2 grid = level_grid(level);
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(block, grid)) {
+        return;
+    }
+    int start = frame == GENERATED ? 0 : frame * cells(level);
+    int index = index_in(grid, block);
+    vec4 own = measured[start + index];
+    if (own.w != 0.0) {
+        const ivec2 directions[4] = {ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1)};
+        vec2 sum = vec2(0.0);
+        float total = 0.0;
+        for (int i = 0; i < 4; i++) {
+            ivec2 position = block + directions[i];
+            for (int distance = 1; inside(position, grid); distance++) {
+                vec4 found = measured[start + index_in(grid, position)];
+                if (found.w == 0.0) {
+                    float weight = 1.0 / float(distance * distance);
+                    sum += found.xy * weight;
+                    total += weight;
+                    break;
+                }
+                position += directions[i];
+            }
+        }
+        if (total > 0.0) {
+            own.xy = sum / total;
+        }
+    }
+    if (level == 0 || frame != GENERATED) {
+        field[start + index] = own;
+    } else {
+        steps[field_start(GENERATED, level) + index] = ivec2(round(own.xy));
+    }
+}

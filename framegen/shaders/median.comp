@@ -1,0 +1,40 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Replaces each vector by the one of its 3x3 neighbours that is closest to all the others, which
+// removes the matches found by chance.
+void main() {
+    ivec2 grid = level_grid(level);
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    if (!inside(block, grid)) {
+        return;
+    }
+    int start = frame * cells(level);
+    vec2 near[9];
+    int count = 0;
+    for (int i = 0; i < 9; i++) {
+        // The block itself comes first and wins a tie.
+        int j = (i + 4) % 9;
+        ivec2 position = block + ivec2(j % 3, j / 3) - 1;
+        if (inside(position, grid)) {
+            near[count++] = measured[start + index_in(grid, position)].xy;
+        }
+    }
+    vec2 best = near[0];
+    float smallest = 1e9;
+    for (int i = 0; i < count; i++) {
+        float sum = 0.0;
+        for (int j = 0; j < count; j++) {
+            vec2 change = abs(near[i] - near[j]);
+            sum += change.x + change.y;
+        }
+        if (sum < smallest) {
+            smallest = sum;
+            best = near[i];
+        }
+    }
+    steps[field_start(frame, level) + index_in(grid, block)] = ivec2(best);
+}

@@ -50,7 +50,7 @@ const FADE: f32 = 0.6;
 const SETTLE: f32 = 0.15;
 const SHEETS: usize = 3 + POPUPS;
 
-fn duration() -> f32 {
+pub fn duration() -> f32 {
     DURATION * settings::motion().unwrap_or(0.0).max(0.01)
 }
 
@@ -61,6 +61,7 @@ render_elements! {
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Glass=Glass,
     Rounded=Rounded,
+    Picture=RescaleRenderElement<TextureRenderElement<GlesTexture>>,
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
 }
 
@@ -69,7 +70,6 @@ pub enum Effect {
     Open,
     Restore,
     Minimize(Point<i32, Logical>),
-    Close,
     Glide(Rectangle<i32, Logical>),
     Enter(i32),
     Leave(Point<i32, Logical>, i32),
@@ -226,7 +226,7 @@ fn grown(
 pub struct Programs {
     glass: GlesTexProgram,
     blur: GlesTexProgram,
-    corners: GlesTexProgram,
+    pub corners: GlesTexProgram,
 }
 
 static SOFTWARE: AtomicBool = AtomicBool::new(false);
@@ -270,7 +270,6 @@ pub struct Transition {
     pub effect: Effect,
     start: Option<Instant>,
     asked: Instant,
-    sent: bool,
 }
 
 pub fn ease(progress: f32) -> f32 {
@@ -342,7 +341,6 @@ impl Lume {
             effect,
             start: None,
             asked: Instant::now(),
-            sent: false,
         });
     }
 
@@ -362,10 +360,6 @@ impl Lume {
                 Effect::Glide(Rectangle::new(location, size)),
             );
         }
-    }
-
-    pub fn begin_close(&mut self, window: Window) {
-        self.animate(window, Effect::Close);
     }
 
     pub fn advance(&mut self) {
@@ -400,9 +394,12 @@ impl Lume {
         self.advance_settings();
         self.advance_confirm();
         self.advance_screencast();
+        self.advance_development();
         self.advance_launcher();
         self.clamp_desktops();
         self.advance_windows();
+        self.advance_farewells();
+        self.advance_flyout();
         self.advance_preview();
         self.advance_tray();
         self.advance_installed();
@@ -470,30 +467,10 @@ impl Lume {
             if transition.start.is_none() && !waiting && transition.window.geometry().size.w > 0 {
                 transition.start = Some(Instant::now());
             }
-            if transition.effect == Effect::Close
-                && !transition.sent
-                && transition
-                    .start
-                    .is_some_and(|start| start.elapsed().as_secs_f32() >= duration())
-            {
-                if let Some(toplevel) = transition.window.toplevel() {
-                    toplevel.send_close();
-                } else if let Some(surface) = transition.window.x11_surface()
-                    && let Err(error) = surface.close()
-                {
-                    eprintln!("xwayland: {error}");
-                }
-                transition.sent = true;
-            }
         }
         self.windows.transitions.retain(|t| {
-            let limit = if t.effect == Effect::Close {
-                duration() + 0.5
-            } else {
-                duration()
-            };
             t.start
-                .is_none_or(|start| start.elapsed().as_secs_f32() < limit)
+                .is_none_or(|start| start.elapsed().as_secs_f32() < duration())
         });
     }
 
@@ -514,7 +491,7 @@ impl Lume {
         )
     }
 
-    fn window_elements(
+    pub fn window_elements(
         &mut self,
         renderer: &mut GlesRenderer,
         scale: f64,
@@ -523,6 +500,9 @@ impl Lume {
         location: Point<i32, Logical>,
         corners: &GlesTexProgram,
     ) -> Vec<Element> {
+        if let Some(picture) = self.framegen_element(renderer, scale, shift, window) {
+            return vec![picture];
+        }
         let size = window.geometry().size;
         let width = self.screen().map_or(0, |screen| screen.size.w);
         let mut location = location;
@@ -553,14 +533,6 @@ impl Lume {
                     origin = self.task_target(window).unwrap_or(origin);
                     zoom = Scale::from(0.15 + 0.85 * progress as f64);
                     alpha = progress;
-                }
-                Effect::Close => {
-                    match style {
-                        0 => zoom = Scale::from(1.0 - 0.1 * progress as f64),
-                        1 => origin += slide(progress),
-                        _ => {}
-                    }
-                    alpha = 1.0 - progress;
                 }
                 Effect::Minimize(_) => {
                     origin = self.task_target(window).unwrap_or(origin);
@@ -813,7 +785,7 @@ impl Lume {
             Some((window.clone(), location))
         }));
 
-        let mut elements = Vec::new();
+        let mut elements = self.farewell_elements(renderer, scale, origin);
         for (window, location) in windows {
             elements
                 .extend(self.window_elements(renderer, scale, origin, &window, location, corners));
@@ -939,6 +911,7 @@ impl Lume {
         origin: Point<i32, Logical>,
         primary: bool,
     ) -> Result<Vec<Element>, Box<dyn std::error::Error>> {
+        self.take_farewells(renderer, programs);
         let mut elements = self.contents(renderer, programs, output, origin, primary)?;
         let zoom = self.scale();
         let logical = (
@@ -1121,6 +1094,17 @@ impl Lume {
 
         let mut elements = Vec::new();
         if let Some(layer) = self.confirm_layer() {
+            for piece in self.share_pictures() {
+                if let Piece::Layer(layer) = &piece {
+                    elements.push(Element::Memory(Self::layer_elements(
+                        renderer, zoom, origin, layer,
+                    )?));
+                } else {
+                    let piece =
+                        Self::piece_elements(renderer, zoom, piece, origin, &programs.corners)?;
+                    elements.extend(piece);
+                }
+            }
             let sheet = Sheet::whole(layer, 16.0);
             push(renderer, &mut self.shell.art, &mut elements, sheet, firm)?;
         }
@@ -1187,6 +1171,14 @@ impl Lume {
                 zoom,
                 Point::default(),
                 layer,
+            )?));
+        }
+        if let Some(layer) = self.framegen_rates(origin) {
+            elements.push(Element::Memory(Self::layer_elements(
+                renderer,
+                zoom,
+                Point::default(),
+                &layer,
             )?));
         }
         let sheet = |layers: Vec<Layer>, area: Rectangle<i32, Logical>, radius: f32| {
@@ -1266,6 +1258,11 @@ impl Lume {
                 sheet,
                 *surface,
             )?;
+        }
+        for layer in &self.glow_layers(origin) {
+            elements.push(Element::Memory(Self::layer_elements(
+                renderer, zoom, origin, layer,
+            )?));
         }
         if !panes.is_empty() {
             let behind = self.backdrop(

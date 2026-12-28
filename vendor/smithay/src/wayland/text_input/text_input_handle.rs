@@ -76,6 +76,7 @@ impl TextInputHandle {
             instance: instance.clone(),
             serial: 0,
             pending_state: Default::default(),
+            field: Default::default(),
         });
     }
 
@@ -90,6 +91,71 @@ impl TextInputHandle {
         {
             instance.serial += 1
         }
+    }
+
+    /// Follows what a client tells about its field, with or without an input method.
+    fn follow(&self, text_input: &ZwpTextInputV3, request: &zwp_text_input_v3::Request) {
+        let mut inner = self.inner.lock().unwrap();
+        let Some(instance) = inner
+            .instances
+            .iter_mut()
+            .find(|instance| instance.instance == *text_input)
+        else {
+            return;
+        };
+        let field = &mut instance.field;
+        match request {
+            // Enabling starts from nothing.
+            zwp_text_input_v3::Request::Enable => field.next = Some((true, false)),
+            zwp_text_input_v3::Request::Disable => field.next = Some((false, false)),
+            zwp_text_input_v3::Request::SetContentType { hint, purpose } => {
+                let hidden = hint
+                    .into_result()
+                    .is_ok_and(|hint| hint.intersects(ContentHint::HiddenText | ContentHint::SensitiveData));
+                let secret = matches!(
+                    purpose.into_result(),
+                    Ok(ContentPurpose::Password | ContentPurpose::Pin)
+                );
+                let enabled = field.next.unwrap_or((field.enabled, false)).0;
+                field.next = Some((enabled, hidden || secret));
+            }
+            zwp_text_input_v3::Request::Commit => {
+                if let Some((enabled, secret)) = field.next.take() {
+                    (field.enabled, field.secret) = (enabled, secret);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the focused client has a field that takes text, and then whether the field is
+    /// secret, as those of passwords are.
+    pub fn field(&self) -> Option<bool> {
+        let inner = self.inner.lock().unwrap();
+        let focus = inner.focus.as_ref().filter(|surface| surface.is_alive())?;
+        inner
+            .instances
+            .iter()
+            .find(|instance| instance.field.enabled && instance.instance.id().same_client_as(&focus.id()))
+            .map(|instance| instance.field.secret)
+    }
+
+    /// Puts text in the field of the focused client, as an input method does. Returns whether there
+    /// was one.
+    pub fn insert(&self, text: &str) -> bool {
+        let inner = self.inner.lock().unwrap();
+        let Some(focus) = inner.focus.as_ref().filter(|surface| surface.is_alive()) else {
+            return false;
+        };
+        let instance = inner
+            .instances
+            .iter()
+            .find(|instance| instance.field.enabled && instance.instance.id().same_client_as(&focus.id()));
+        if let Some(instance) = instance {
+            instance.instance.commit_string(Some(text.to_string()));
+            instance.instance.done(instance.serial);
+        }
+        instance.is_some()
     }
 
     /// Return the currently focused surface.
@@ -110,6 +176,9 @@ impl TextInputHandle {
         let mut inner = self.inner.lock().unwrap();
         // Leaving clears the active text input.
         inner.active_text_input_id = None;
+        for instance in &mut inner.instances {
+            instance.field = Default::default();
+        }
         // NOTE: we implement it in a symmetrical way with `enter`.
         inner.with_focused_client_all_text_inputs(|text_input, focus, _| {
             text_input.leave(focus);
@@ -204,6 +273,8 @@ where
         _dhandle: &wayland_server::DisplayHandle,
         _data_init: &mut wayland_server::DataInit<'_, D>,
     ) {
+        data.handle.follow(resource, &request);
+
         // Always increment serial to not desync with clients.
         if matches!(request, zwp_text_input_v3::Request::Commit) {
             data.handle.increment_serial(resource);
@@ -358,6 +429,15 @@ struct Instance {
     instance: ZwpTextInputV3,
     serial: u32,
     pending_state: TextInputState,
+    field: Field,
+}
+
+/// What a client told about its field: whether it takes text, and whether it is secret.
+#[derive(Debug, Default)]
+struct Field {
+    enabled: bool,
+    secret: bool,
+    next: Option<(bool, bool)>,
 }
 
 #[derive(Debug, Default)]

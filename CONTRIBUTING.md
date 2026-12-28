@@ -13,7 +13,7 @@ Open an issue before large changes. Lume stays light: nothing runs in the backgr
 On Arch Linux:
 
 ```bash
-sudo pacman -S --needed base-devel rust seatd libinput libxkbcommon mesa libdrm systemd-libs libpipewire clang pkgconf
+sudo pacman -S --needed base-devel rust seatd libinput libxkbcommon mesa libdrm systemd-libs libpipewire clang pkgconf shaderc
 ```
 
 The commands CI runs and what needs a virtual machine are in [docs/TESTING.md](docs/TESTING.md).

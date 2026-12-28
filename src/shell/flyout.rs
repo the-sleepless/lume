@@ -2,6 +2,7 @@ use crate::core::clipboard::Copied;
 use crate::i18n;
 use crate::services::panels;
 use crate::services::process::Detach;
+use crate::shell::development;
 use crate::shell::pointer::clickable;
 use crate::shell::theme::Sprite;
 use smithay::input::pointer::CursorIcon;
@@ -30,6 +31,8 @@ pub enum Kind {
     Launcher,
     /// Which of the system's icons the tray shows.
     Tray,
+    /// What is connected to the server for assistants.
+    Assistants,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -38,6 +41,10 @@ pub enum Action {
     /// Turns one of the system's tray icons on or off.
     TrayIcon(usize),
     Month(i32),
+    /// Ends this connection of an assistant.
+    Disconnect(u32),
+    StopServer,
+    StopInjection,
     Exit,
     System(&'static str),
     Lock,
@@ -453,6 +460,7 @@ fn size(kind: Kind) -> (i32, i32) {
         Kind::Power => (216, power_top(POWER.len() - 1) + ROW + PADDING),
         Kind::Clipboard | Kind::Notifications => (360, TALLEST),
         Kind::Tray => (320, tray_top(panels::SYSTEM_ICONS.len()) + 36),
+        Kind::Assistants => (development::POPUP, development::popup_height(4, true)),
     }
 }
 
@@ -722,6 +730,19 @@ fn paint_notifications(
     (y + 6, shown)
 }
 
+/// The panel item a popup opens from.
+fn anchor(kind: Kind) -> Option<&'static str> {
+    Some(match kind {
+        Kind::Calendar => "clock",
+        Kind::Power => "power",
+        Kind::Clipboard => "clipboard",
+        Kind::Notifications => "notifications",
+        Kind::Tray => "tray",
+        Kind::Assistants => "assistant",
+        Kind::Launcher => return None,
+    })
+}
+
 impl Lume {
     pub fn toggle_flyout(&mut self, kind: Kind, from: Option<u32>) {
         self.close_edit();
@@ -769,6 +790,19 @@ impl Lume {
 
     pub fn close_flyout(&mut self) {
         self.shell.flyout = None;
+    }
+
+    /// A popup leaves with the icon it came from, as the clipboard's does when
+    /// its last entry is removed.
+    pub fn advance_flyout(&mut self) {
+        let orphan = self.shell.flyout.as_ref().is_some_and(|flyout| {
+            flyout.from.is_some()
+                && anchor(flyout.kind)
+                    .is_some_and(|item| self.anchor_of(item, flyout.from).is_none())
+        });
+        if orphan {
+            self.close_flyout();
+        }
     }
 
     pub fn flyout_editing(&self) -> bool {
@@ -824,13 +858,8 @@ impl Lume {
         let size = Size::from((width, height));
         let middle =
             output.loc + Point::from(((output.size.w - width) / 2, (output.size.h - height) / 2));
-        let item = match flyout.kind {
-            Kind::Calendar => "clock",
-            Kind::Power => "power",
-            Kind::Clipboard => "clipboard",
-            Kind::Notifications => "notifications",
-            Kind::Tray => "tray",
-            _ => return Some(Rectangle::new(middle, size)),
+        let Some(item) = anchor(flyout.kind) else {
+            return Some(Rectangle::new(middle, size));
         };
         let location = match self.anchor_of(item, flyout.from) {
             Some((panel, center)) => self.beside(Some(panel), Some(center), size),
@@ -914,6 +943,12 @@ impl Lume {
                 self.refit_maximized();
             }
             Action::Edit(_) => {}
+            Action::Disconnect(client) => self.services.development.disconnect(client),
+            Action::StopServer => {
+                self.cut_assistants();
+                self.close_flyout();
+            }
+            Action::StopInjection => self.services.development.stop_injection(),
             Action::TrayIcon(index) => {
                 let (_, setting) = panels::SYSTEM_ICONS[index];
                 setting.set(1 - setting.get());
@@ -983,6 +1018,9 @@ impl Lume {
     pub fn flyout_layer(&mut self) -> Option<(Sprite, Point<i32, Logical>, f32)> {
         let room = self.screen()?.size.h - 8;
         let status = self.services.monitor.read();
+        let connected = self.connected();
+        let injecting = self.injection_on();
+        let stamp = self.assistants_stamp();
         let flyout = self.shell.flyout.as_mut()?;
         let alpha = render::ease(flyout.opened.elapsed().as_secs_f32() / 0.18);
         let list = match flyout.kind {
@@ -999,6 +1037,7 @@ impl Lume {
                 let minutes = list.iter().map(|item| item.at.elapsed().as_secs() / 60);
                 self.services.notifications.revision() + minutes.sum::<u64>()
             }
+            Kind::Assistants => stamp * 2 + u64::from(injecting),
             Kind::Calendar => status.today.2 as u64,
             Kind::Tray => panels::SYSTEM_ICONS
                 .iter()
@@ -1065,6 +1104,10 @@ impl Lume {
                 Kind::Power => {
                     paint_power(p, flyout.confirm, width);
                     None
+                }
+                Kind::Assistants => {
+                    development::paint_popup(p, &connected, injecting, width);
+                    Some(development::popup_height(connected.len(), injecting))
                 }
                 Kind::Tray => {
                     paint_tray(p, width);

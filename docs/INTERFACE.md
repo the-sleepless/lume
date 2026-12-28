@@ -1,12 +1,12 @@
 # Interface
 
-How the desktop is used and customized. KDE Plasma is the reference for what a user can do; layout, look and code are Lume's own.
+How the desktop is used and customized. KDE Plasma is the reference for what a user can do.
 
 ## Principles
 
 - Right-click is the entry point: what is under the pointer offers its actions and leads to its editor.
 - One edit mode for all panels, on the panels themselves; changes apply and save immediately.
-- Settings holds system preferences. Panel layout is edited on the desktop.
+- Settings holds system preferences; panel layout is edited on the desktop.
 
 ## Visual design
 
@@ -38,7 +38,7 @@ Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V
 
 ## Panels and dock
 
-A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge and keep their length. A hidden panel comes back when the pointer rests for 0.18 s on the edge where it is, not elsewhere along that edge, and leaves when the pointer moves well past its ends; it stays while a menu, popup or preview it opened is on screen.
+A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge and keep their length. A hidden panel comes back when the pointer rests for 0.18 s on the edge where it is, not elsewhere along that edge; from 24 pixels away the edge lights up, stronger as the pointer gets closer. It leaves when the pointer moves well past its ends, and stays while a menu, popup or preview it opened is on screen. Over a full-screen window the pointer brings nothing; a key that opens the menu still brings its panel.
 
 A pinned icon collects its application's windows; other windows are grouped by application in the task item. One window: click brings it up. Several: click or hover previews each. Resting on an icon without windows shows its description. While an application opens, its icon breathes (stays faint without animations).
 
@@ -59,7 +59,7 @@ Drag an item to reorder or move it between panels (it may appear more than once)
 
 ## System tray
 
-One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. An application's icon that refuses the left click opens its menu. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once; application icons always show. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
+One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. An application's icon that refuses the left click opens its menu. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once (also in Settings > Desktop); application icons always show, and so does the one of [assistants](ASSISTANTS.md) while their server is on. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
 
 ## Application menu
 
@@ -71,7 +71,7 @@ The first session of a user shows a dialog about the system (updating, performan
 
 ## Startup
 
-The user's autostart files run unless turned off there; the system's only once turned on. Settings > Startup lists what was added by the user, the user's autostart files and anything already turned on, with application icons. **Show system items** adds the system's autostart entries and the running user services.
+The user's autostart files run unless turned off there; the system's only once turned on. Settings > Applications lists what was added by the user, the user's autostart files and anything already turned on, with application icons. **Show system items** adds the system's autostart entries and the running user services.
 
 ## Context menus
 
@@ -94,17 +94,17 @@ An entry belongs only if it acts on what was right-clicked or on the place itsel
 
 Settings > Shortcuts groups them by windows, desktops, applications and system. Click a combination and press the new one; one in use is refused and names its owner. **Reset** appears on changed rows; settings search finds shortcuts by key.
 
-Applications keep the default their `.desktop` file declares (`X-KDE-Shortcuts`, e.g. Super+Esc for the system monitor); shortcuts of desktop actions are not read. Running applications that use the GlobalShortcuts portal (in Vesktop, turn on its portal option) get a section of their own where each action is given keys; they suggest none, and the application is not told of any other key. The focused window keeps the keyboard, so a game is not interrupted by push-to-talk. **Application shortcuts** lists those that have one, to change or remove, and adds one to any application. Conflicts: Lume's own wins, then the user's choice, then the declared default. Esc cancels recording only when pressed alone.
+Applications keep the default their `.desktop` file declares (`X-KDE-Shortcuts`, e.g. Super+Esc for the system monitor); shortcuts of desktop actions are not read. Running applications that use the GlobalShortcuts portal (in Vesktop, turn on its portal option) get a section of their own where each action is given keys. Keys that the application suggests are offered to accept, and it is not told of any other key. The focused window keeps the keyboard, so a game is not interrupted by push-to-talk. **Application shortcuts** lists those that have one, to change or remove, and adds one to any application. Conflicts: Lume's own wins, then the user's choice, then the declared default. Esc cancels recording only when pressed alone.
 
 ## Screenshots
 
-The tool is part of Lume, listed as the application **Screenshot** so it can be searched and pinned. It opens from there, with Print (rebindable) or from the desktop menu, and freezes the screen under the pointer, pointer excluded. Drag an area, click a window or take the whole screen; Enter takes the selection or screen, Esc or right click cancels. **Options** opens Settings > Screenshot:
+The tool is part of Lume, listed as the application **Screenshot** so it can be searched and pinned. It opens from there, with Print (rebindable) or from the desktop menu, and freezes the screen under the pointer, pointer excluded. Drag an area, click a window or take the whole screen; Enter takes the selection or screen, Esc or right click cancels. **Options** opens Settings > Screenshot and clipboard:
 
 - Save automatically (on): PNG in a folder of the pictures folder; folder and file names are in the interface language.
 - Copy to clipboard (on): always on while not saving.
 - Delay (none, 1, 3, 5 or 10 s): counts down on screen, leaving the desktop usable to open a menu first. It does not apply when picking a region to share.
 
-With **Edit** on in the toolbar (remembered), a selection opens for marking before it is delivered: pen, arrow, box, text and blur, four colors, Undo (Ctrl+Z), Copy (Ctrl+C) and Save (Ctrl+S). Enter does what the settings above say; Esc ends a text, or discards the picture. Blur uses coarse blocks. Text takes no dead keys or input methods.
+With **Edit** on in the toolbar (remembered), a selection opens for marking before it is delivered: pen, arrow, box, text and blur, four colors, Undo (Ctrl+Z), Copy (Ctrl+C) and Save (Ctrl+S). Enter does what the settings above say; Esc ends a text, or discards the picture. Blur uses coarse blocks. Text takes no input methods.
 
 ## Launchers
 
@@ -125,11 +125,11 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 - Alt+Tab shows the contents of the desktop's windows, minimized included, while Alt is held; a quick press goes back to the previous one. The pictures shrink when there are many.
 - A shortcut of Lume or of an application is not passed to the focused window: its key never arrives and, until Ctrl, Alt or Super are released, the window has no keyboard.
 - New windows open centred on the pointer's monitor (dialogs over their parent) and shrink to fit the free area. Floating windows cast a shadow.
-- Settings > Screen sets the brightness. With no backlight (desktop monitors) the picture itself is dimmed, from 25% to 100%, 75% by default.
-- Brightness keys change brightness; media keys control the Spotify player. Laptops warn at 15% and 5% of battery.
+- Settings > Display and the brightness keys set the brightness. With no backlight (desktop monitors) the picture itself is dimmed, from 25% to 100%, 75% by default.
+- Media keys control the Spotify player. Laptops warn at 15% and 5% of battery.
 - Application search also reads generic names and keywords, ranked.
 - The overview (Super+W) shows a card per desktop, all monitors in it, and the current windows: click a card to switch, drag a window onto one to move it, click a window to focus it or close it with the hover button.
-- Ctrl+Alt+Left and Right give a window half of the screen, as does dragging it to a side; Ctrl+Alt+Up, or dragging to the top, all of it.
+- Ctrl+Alt+Left/Right or dragging to a side: half of the screen; Ctrl+Alt+Up or dragging to the top: all of it.
 - Overlays of X11 programs (GPU Screen Recorder) cover the panels and stay on top, out of the dock, Alt+Tab, the overview and Super+D.
 - Super+D minimizes the windows of the current desktop and shows it; again, it brings the same windows back.
 - With tiling (Super+T) the first window takes the left side and others stack right. Dialogs, full screen and "Never tile" applications float; rules come from the window menu and are listed in Settings > Windows.
@@ -138,6 +138,45 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 ## Motion
 
 Settings > Effects & Animations: one switch and one speed slider (50% to 200%) for every animation. Clicks follow the final state, not the frame on screen. With motion on, a dark screen with the lamp covers the session start. Switches and segmented selectors slide to their new value.
+
+A closing window stays until its program closes it, and then its last picture fades.
+
+## Frame generation
+
+Settings > Frame generation, off by default, for the applications added there (or from a window's menu) while one fills a monitor. Each game starts with it off, showing only the counter: the shortcut turns it on until the game closes. Changes apply to the open game; a message suggests restarting it, because some games only take a new pace well from the start.
+
+| Option | Does |
+| --- | --- |
+| Use recommended | Measures the card for about two seconds and picks the options, to apply or discard. It leaves about two thirds of the card to the game. From 100 Hz up it fills the screen with VSync; under it, it goes to 120 FPS without |
+| Mode | Fixed shows two, three or four frames for each real one; adaptive makes as many as needed for the target. When the card cannot make them all, it makes fewer, evenly spaced |
+| Limit the game | Off leaves only the limit of the game itself |
+| FPS limit | The most the game itself draws, 30 to 120. With VSync and twice the frames at 60 Hz, 30 of them are used; letting the game draw 60 makes those 30 more recent, so the controls answer sooner |
+| Less delay | Experimental, off. Holds the game by its buffers, so that it waits before it draws. Turns itself off for a game that does not follow it |
+| VSync | Off shows each frame at once, over the refresh rate, and the picture can tear |
+| Scale | Size at which motion is searched, 25% to 150%. 50% costs less than half of 100% with about the same quality; 125% and 150% average two and three searches |
+| Performance mode | A lighter search: 28% to 40% less time on an RX 550, a little less quality |
+| Shortcut | Ctrl+Alt+G by default: on or off for the game in full screen in front. Turning it on also marks the game |
+| Show FPS | On by default. Real frames, all the frames on the screen, or both, at the top left; only the real ones while frame generation is off |
+
+If the graphics card cannot keep up, only real frames are shown for some seconds; after the third time it turns off with a notification, and the shortcut tries again.
+
+## Updates
+
+Settings > Updates works through `zzzyra-update`, on systems installed by Zzzyra. The password is asked in the system's dialog, a system service does the work (it goes on if the session ends), and a notification tells the result.
+
+| Option | Does |
+| --- | --- |
+| System version | Checks for a new Zzzyra and Lume, and installs them |
+| When I check | Default: nothing is looked up by itself |
+| Remind me | Looks once a day and notifies once for each version |
+| Automatic | Installs once a day and notifies. Turning it on or off asks for the password |
+| Programs and kernel | The same as `pacman -Syu`, answering the default to its questions. If it fails, a button opens it in the terminal |
+
+A new Zzzyra or Lume is not installed from here while other programs wait to be updated, because it may need their newer libraries.
+
+## Assistants
+
+See [ASSISTANTS.md](ASSISTANTS.md).
 
 ## Clipboard
 
@@ -151,6 +190,6 @@ Up to three popups, newest on top; a full stack drops the oldest non-critical on
 
 ## Lock screen and session
 
-One column at the bottom left over a wash: clock, date, a phrase, with network and battery at the top right; colors follow the wallpaper's brightness. Enter, Space or a click shows avatar, name and password; errors replace the phrase; Esc or a minute idle goes back. The picture is set in Settings > Appearance (else the initial). Five wrong passwords block for 1 minute, doubling up to 1 hour.
+One column at the bottom left over a wash: clock, date, a phrase, with network and battery at the top right; colors follow the wallpaper's brightness. Enter, Space or a click shows avatar, name and password; errors replace the phrase; Esc or a minute idle goes back. The picture is set in Settings > Account and power (else the initial). Five wrong passwords block for 1 minute, doubling up to 1 hour.
 
 The screen locks before suspend and on system request. Super+L and "Leave Lume" return to the login screen after confirmation, closing what is open; Ctrl+Alt+Backspace also confirms. Administrator actions ask for the password in a dialog. KDE and GTK color preferences changed by Lume are restored when the session ends, even after a crash. A crash is logged to `~/.local/state/lume/crash.log`.

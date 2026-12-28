@@ -341,6 +341,28 @@ impl DrmSurface {
         }
     }
 
+    /// Shows the next frames at once, in the middle of a refresh, instead of waiting for it.
+    /// Where the driver refuses it, nothing changes.
+    pub fn use_async_flips(&self, value: bool) {
+        if let DrmSurfaceInternal::Atomic(surf) = &*self.internal {
+            surf.async_flip.store(value, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// How many frames were shown at once, and how many had to wait although it was asked.
+    pub fn async_flips(&self) -> (u64, u64) {
+        match &*self.internal {
+            DrmSurfaceInternal::Atomic(surf) => {
+                let [shown, refused] = &surf.async_flips;
+                let read = |count: &std::sync::atomic::AtomicU64| {
+                    count.load(std::sync::atomic::Ordering::SeqCst)
+                };
+                (read(shown), read(refused))
+            }
+            DrmSurfaceInternal::Legacy(_) => (0, 0),
+        }
+    }
+
     /// Disables the given plane.
     ///
     /// Errors if the plane is not supported by this crtc or if the underlying

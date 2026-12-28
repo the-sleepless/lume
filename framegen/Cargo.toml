@@ -1,0 +1,14 @@
+[package]
+name = "lume-framegen"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Its own workspace: a GPU or codec fault must stay out of the compositor, and it builds without Smithay.
+[workspace]
+
+[dependencies]
+ash = "0.38.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rustix = { version = "1", features = ["net"] }

@@ -21,8 +21,8 @@ use smithay::{
 
 use crate::{
     core::{
-        clipboard::Clipboard, globals::Globals, input::Taken, outputs::Outputs, windows::Windows,
-        x11_state::Reader,
+        clipboard::Clipboard, development::Assistants, framegen::Framegen, globals::Globals,
+        input::Taken, outputs::Outputs, windows::Windows, x11_state::Reader,
     },
     services::{Services, settings},
     shell::Shell,
@@ -40,6 +40,8 @@ pub struct Lume {
     pub x11_state: Option<Reader>,
     pub environment_watcher: Option<std::process::Child>,
     pub clipboard: Clipboard,
+    pub framegen: Framegen,
+    pub assistants: Assistants,
     pub last_input: Instant,
     pub super_armed: bool,
     pub super_tapped: bool,
@@ -120,6 +122,8 @@ impl Lume {
             x11_state: None,
             environment_watcher: None,
             clipboard: Clipboard::new(),
+            framegen: Framegen::default(),
+            assistants: Assistants::default(),
             last_input: Instant::now(),
             super_armed: false,
             super_tapped: false,

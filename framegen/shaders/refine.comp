@@ -1,0 +1,111 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "match.glsl"
+
+const int FAITHFULNESS = 64;
+const int NEARBY = 4;
+const int COARSE = 2;
+// Level where the whole reach is searched again, every two pixels, and what a motion found there has
+// to win by.
+const int WIDE = LEVELS - 2;
+const ivec2 SPAN = ivec2(28, 14);
+const float FURTHER = 768.0;
+
+ivec2 origin;
+ivec2 expected;
+ivec2 best;
+float best_cost;
+
+void consider(ivec2 vector) {
+    ivec2 distance = abs(vector - expected);
+    float cost = difference(origin, vector) + (at == 0 || at == 256 ? SMOOTHNESS : FAITHFULNESS) * min(distance.x + distance.y, 8);
+    if (cost < best_cost) {
+        best = vector;
+        best_cost = cost;
+    }
+}
+
+// Starts from what the smaller level found at and around the block.
+void main() {
+    ivec2 grid = level_grid(level);
+    ivec2 block = match_block();
+    if (!inside(block, grid)) {
+        return;
+    }
+    origin = block * BLOCK;
+    ivec2 parent_grid = level_grid(level + 1);
+    int parent_start = field_start(frame, level + 1);
+    ivec2 around[10];
+    for (int i = 0; i < 9; i++) {
+        // The block itself comes first.
+        int j = (i + 4) % 9;
+        ivec2 parent = clamp(block / 2 + ivec2(j % 3, j / 3) - 1, ivec2(0), parent_grid - 1);
+        around[i] = steps[parent_start + index_in(parent_grid, parent)] * 2;
+    }
+    around[9] = ivec2(0);
+
+    expected = around[0];
+    best_cost = 1e9;
+    for (int i = 0; i < 10; i++) {
+        bool seen = false;
+        for (int j = 0; j < i; j++) {
+            seen = seen || around[j] == around[i];
+        }
+        if (!seen) {
+            consider(around[i]);
+        }
+    }
+    for (int round = 0; round < (LIGHT ? 1 : 2); round++) {
+        ivec2 centre = best;
+        for (int i = 0; i < 9; i++) {
+            if (i != 4) {
+                consider(centre + ivec2(i % 3, i / 3) - 1);
+            }
+        }
+        if (best == centre) {
+            break;
+        }
+    }
+    // What is too small to be seen on the smaller levels is not in the vectors around.
+    if (level >= COARSE && !LIGHT) {
+        ivec2 centre = best;
+        for (int y = -NEARBY; y <= NEARBY; y++) {
+            for (int x = -NEARBY; x <= NEARBY; x++) {
+                ivec2 vector = centre + ivec2(x, y);
+                float cost = difference(origin, vector) + SMOOTHNESS * (abs(x) + abs(y));
+                if (cost < best_cost) {
+                    best = vector;
+                    best_cost = cost;
+                }
+            }
+        }
+    }
+    // The blocks of the smallest level are so large that several motions meet in them.
+    if (level == WIDE && !LIGHT) {
+        for (int y = -SPAN.y; y <= SPAN.y; y += 2) {
+            for (int x = -SPAN.x; x <= SPAN.x; x += 2) {
+                float cost = difference(origin, ivec2(x, y)) + FURTHER;
+                if (cost < best_cost) {
+                    best = ivec2(x, y);
+                    best_cost = cost;
+                }
+            }
+        }
+        ivec2 centre = best;
+        for (int i = 0; i < 9; i++) {
+            if (i != 4) {
+                consider(centre + ivec2(i % 3, i / 3) - 1);
+            }
+        }
+    }
+    if (!match_writes()) {
+        return;
+    }
+    int index = index_in(grid, block);
+    if (frame == GENERATED) {
+        steps[field_start(frame, level) + index] = best;
+    } else {
+        measured[frame * cells(level) + index] = vec4(best, 0.0, 0.0);
+    }
+}

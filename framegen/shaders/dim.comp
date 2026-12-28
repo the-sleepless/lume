@@ -1,0 +1,70 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// Samples of each frame, a grid of so many on each side for each invocation.
+const int EACH = 4;
+const int BINS = 128;
+// Steps in each doubling of the brightness.
+const float FINE = 16.0;
+// What is darker than this says nothing.
+const float SEEN = 24.0 / 255.0;
+const float BLACK = 3.0 / 255.0;
+const float FULL = 250.0 / 255.0;
+const uint ENOUGH = 64;
+// Turns of the camera also change the brightness, up to about this, in doublings.
+const float FADES = 0.18;
+// Almost black has too little left to be compared.
+const float MOST = 6.0;
+
+shared uint bins[BINS];
+shared uint counted;
+
+// Finds how much the whole picture got brighter or darker, as in a fade: what most places did. A
+// single group does it.
+void main() {
+    if (gl_LocalInvocationIndex < BINS / 2) {
+        bins[gl_LocalInvocationIndex * 2] = 0;
+        bins[gl_LocalInvocationIndex * 2 + 1] = 0;
+        if (gl_LocalInvocationIndex == 0) {
+            counted = 0;
+        }
+    }
+    barrier();
+    for (int i = 0; i < EACH * EACH; i++) {
+        ivec2 place = ivec2(gl_LocalInvocationID.xy) * EACH + ivec2(i % EACH, i / EACH);
+        vec2 at_place = (vec2(place) + 0.5) / float(8 * EACH);
+        vec3 a = textureLod(frames[0], at_place, 0.0).rgb;
+        vec3 b = textureLod(frames[1], at_place, 0.0).rgb;
+        float before = a.r + a.g + a.b;
+        float after = b.r + b.g + b.b;
+        // What is as bright as it gets may have been brighter still.
+        float most = max(max(max(a.r, a.g), a.b), max(max(b.r, b.g), b.b));
+        if (most < FULL && max(before, after) > SEEN && min(before, after) >= BLACK) {
+            int bin = int(floor(log2(after / before) * FINE)) + BINS / 2;
+            atomicAdd(bins[clamp(bin, 0, BINS - 1)], 1);
+            atomicAdd(counted, 1);
+        }
+    }
+    barrier();
+    if (gl_LocalInvocationIndex != 0) {
+        return;
+    }
+    float change = 0.0;
+    if (counted >= ENOUGH) {
+        uint sum = 0;
+        for (int i = 0; i < BINS; i++) {
+            if ((sum + bins[i]) * 2 >= counted) {
+                float part = (float(counted) * 0.5 - float(sum)) / float(max(bins[i], 1));
+                change = (float(i - BINS / 2) + part) / FINE;
+                break;
+            }
+            sum += bins[i];
+        }
+    }
+    change = abs(change) < FADES ? 0.0 : change;
+    // The darker one is compared as if it were as bright as the other.
+    light = min(vec2(exp2(max(change, 0.0)), exp2(max(-change, 0.0))), MOST);
+}

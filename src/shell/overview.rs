@@ -299,7 +299,7 @@ impl Lume {
         })
     }
 
-    fn card_art(&mut self, (width, height): (i32, i32)) -> Sprite {
+    pub(crate) fn card_art(&mut self, (width, height): (i32, i32)) -> Sprite {
         let pixels = self
             .shell
             .wallpapers
