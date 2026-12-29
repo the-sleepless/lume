@@ -3,21 +3,37 @@
 //! permission. A process of its own, so that a bad message cannot take the
 //! session down.
 
+mod jobs;
 mod lume;
 mod tools;
 
 use std::{
+    collections::HashMap,
     io::{BufRead, Read, Write, stdin, stdout},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
     time::{Duration, Instant},
 };
 
 use serde_json::{Value, json};
 
-use lume::Lume;
+use jobs::Jobs;
+use lume::{CANCELLED, Call, Lume, lock};
 
 /// Versions of the protocol whose messages used here are the same.
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MOST_STEPS: usize = 30;
+const MOST_LANES: usize = 8;
+/// Assistants' programs give up on longer calls: these have to be jobs.
+const LONGEST_CALL: u64 = 120;
+const LONGEST_WAIT: u64 = 50;
+/// What an action does shows in so long, or nothing changed.
+const SEEN: u64 = 1;
+/// A wait in the background.
+const LONGEST_JOB: u64 = 3600;
 const LONGEST: u64 = 4 * 1024 * 1024;
 const INSTRUCTIONS: &str = "Call `guide` first: every other tool answers only that until you do.";
 
@@ -31,12 +47,49 @@ struct Server {
     lume: Lume,
     /// Nothing else works before it, whatever the assistant's program does with
     /// the instructions.
-    guided: bool,
+    guided: AtomicBool,
+    jobs: Jobs,
+    /// Calls that are going on, by the id of their messages.
+    running: Mutex<HashMap<String, Arc<Call>>>,
 }
 
 impl Server {
+    /// Calls get a thread each, or one that waits would hold all the others.
+    /// Only the guide is answered in its turn, because it opens the rest.
+    fn hear(self: &Arc<Self>, message: Value, say: impl Fn(&Value) + Send + 'static) {
+        if message["method"] == "notifications/cancelled" {
+            let name = message["params"]["requestId"].to_string();
+            let call = lock(&self.running).get(&name).cloned();
+            if let Some(call) = call {
+                self.lume.cancel(&call);
+            }
+            return;
+        }
+        let call = Arc::<Call>::default();
+        let name = message["id"].to_string();
+        let slow = message["method"] == "tools/call"
+            && !message["id"].is_null()
+            && message["params"]["name"] != "guide";
+        if !slow {
+            if let Some(answer) = self.answer(&message, &call) {
+                say(&answer);
+            }
+            return;
+        }
+        lock(&self.running).insert(name.clone(), call.clone());
+        let server = self.clone();
+        thread::spawn(move || {
+            let answer = server.answer(&message, &call);
+            lock(&server.running).remove(&name);
+            // The protocol wants no answer to what was cancelled.
+            if let Some(answer) = answer.filter(|_| !call.cancelled()) {
+                say(&answer);
+            }
+        });
+    }
+
     /// The answer to a message, or nothing for a notification.
-    fn answer(&mut self, message: &Value) -> Option<Value> {
+    fn answer(self: &Arc<Self>, message: &Value, call: &Call) -> Option<Value> {
         let id = message.get("id").cloned();
         let Some(method) = message["method"].as_str() else {
             // An answer to something never asked is not worth one.
@@ -65,22 +118,22 @@ impl Server {
                 let Some(name) = parameters["name"].as_str() else {
                     return Some(failure(Some(id), PARAMETERS, "no tool was named"));
                 };
-                self.call(name, &parameters["arguments"])
+                self.call(call, name, &parameters["arguments"])
             }
             _ => return Some(failure(Some(id), UNKNOWN, "unknown method")),
         };
         Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
     }
 
-    fn call(&mut self, name: &str, arguments: &Value) -> Value {
+    fn call(self: &Arc<Self>, call: &Call, name: &str, arguments: &Value) -> Value {
         if name == "guide" {
-            self.guided = true;
+            self.guided.store(true, Ordering::SeqCst);
             return match tools::guide(arguments["topic"].as_str()) {
                 Ok(text) => said(&text, false),
                 Err(error) => said(&error, true),
             };
         }
-        if !self.guided {
+        if !self.guided.load(Ordering::SeqCst) {
             return said(
                 "Call `guide` first. It is short, and says how to work here.",
                 true,
@@ -89,38 +142,64 @@ impl Server {
         if !tools::exists(name) {
             return said(&format!("There is no tool named {name}."), true);
         }
+        let mut arguments = arguments.clone();
+        let background = arguments
+            .as_object_mut()
+            .and_then(|arguments| arguments.remove("background"));
+        if background == Some(Value::Bool(true)) {
+            if !tools::BACKGROUND.contains(&name) {
+                return said(&format!("{name} cannot be a job."), true);
+            }
+            // One inside a job is just a part of it.
+            if !call.background {
+                return self.start(name, arguments);
+            }
+        }
         match name {
-            tools::WAIT => return self.wait(arguments),
-            tools::BATCH => return self.batch(arguments),
+            tools::WAIT => return self.wait(call, &arguments),
+            tools::BATCH => return self.batch(call, &arguments),
+            tools::JOBS => return self.jobs(call, &arguments),
             _ => {}
         }
-        let mut arguments = arguments.clone();
+        let long = arguments["seconds"].as_u64().unwrap_or(0) > LONGEST_CALL;
+        if matches!(name, "run" | "admin") && long && !call.background {
+            let text = format!("Over {LONGEST_CALL} seconds it needs background: true.");
+            return said(&text, true);
+        }
         let see = arguments
             .as_object_mut()
             .and_then(|arguments| arguments.remove("see"))
             .filter(|_| tools::ACTIONS.contains(&name));
         if matches!(name, "click" | "fill" | "choose") && arguments["element"].is_null() {
-            match self.find(name, &arguments) {
+            match self.find(call, name, &arguments) {
                 Ok(element) => {
                     arguments = json!({
                         "element": element,
                         "text": arguments["text"],
                         "option": arguments["option"],
                         "force": arguments["force"],
+                        "focus": arguments["focus"],
                     });
                 }
                 Err(error) => return said(&error, true),
             }
         }
-        let mut answer = match self.lume.ask(name, &arguments) {
-            Ok(answer) => tools::content(&answer),
+        let (mut answer, done) = match self.lume.ask(call, name, &arguments) {
+            Ok(answer) => (tools::content(&answer), answer),
             Err(error) => return said(&error, true),
         };
         if let Some(see) = see.filter(|see| *see != false && !see.is_null())
             && let Some(content) = answer["content"].as_array_mut()
         {
-            let picture = json!({ "front": true, "width": see["width"], "area": see["area"] });
-            match self.lume.ask("screenshot", &picture) {
+            // What was done behind is seen there.
+            let picture = json!({
+                "front": done["window"].is_null(),
+                "window": done["window"],
+                "width": see["width"],
+                "area": see["area"],
+                "seconds": SEEN,
+            });
+            match self.lume.ask(call, "screenshot", &picture) {
                 Ok(picture) => {
                     if let Some(parts) = tools::content(&picture)["content"].as_array_mut() {
                         content.append(parts);
@@ -138,7 +217,7 @@ impl Server {
 
     /// The reference of the element with a name. Asks for the elements as the
     /// assistant would, so the permission for them is needed too.
-    fn find(&mut self, tool: &str, arguments: &Value) -> Result<String, String> {
+    fn find(&self, call: &Call, tool: &str, arguments: &Value) -> Result<String, String> {
         let name = arguments["name"].as_str().unwrap_or_default().trim();
         if name.is_empty() || arguments["window"].is_null() {
             return Err("element is needed, or window and name.".into());
@@ -148,14 +227,14 @@ impl Server {
             "filter": name,
             "role": arguments["role"],
         });
-        let found = self.lume.ask("elements", &search)?;
+        let found = self.lume.ask(call, "elements", &search)?;
         tools::pick(found.as_str().unwrap_or_default(), name, tool == "fill")
     }
 }
 
 impl Server {
     /// Looks again and again, which the assistant would otherwise do.
-    fn wait(&mut self, arguments: &Value) -> Value {
+    fn wait(&self, call: &Call, arguments: &Value) -> Value {
         let text = arguments["text"]
             .as_str()
             .unwrap_or_default()
@@ -164,12 +243,18 @@ impl Server {
             return said("text is needed.", true);
         }
         let gone = arguments["gone"].as_bool().unwrap_or(false);
-        let seconds = arguments["seconds"].as_u64().unwrap_or(10).clamp(1, 60);
+        let seconds = arguments["seconds"].as_u64().unwrap_or(10);
+        let most = if call.background {
+            LONGEST_JOB
+        } else {
+            LONGEST_WAIT
+        };
+        let seconds = seconds.clamp(1, most);
         let end = Instant::now() + Duration::from_secs(seconds);
         let window = &arguments["window"];
         loop {
             let found = if window.is_null() {
-                self.lume.ask("windows", &json!({})).map(|windows| {
+                self.lume.ask(call, "windows", &json!({})).map(|windows| {
                     let titles = windows.as_array().into_iter().flatten();
                     let found: Vec<Value> = titles
                         .filter(|window| {
@@ -186,7 +271,7 @@ impl Server {
                 })
             } else {
                 let search = json!({ "window": window, "filter": text });
-                self.lume.ask("elements", &search).map(|answer| {
+                self.lume.ask(call, "elements", &search).map(|answer| {
                     let told = answer.as_str().unwrap_or_default();
                     if told == "nothing matches" {
                         String::new()
@@ -207,43 +292,151 @@ impl Server {
                     return said(&format!("Nothing changed in {seconds} s."), true);
                 }
                 // Elements are more work for the application.
-                Ok(_) if window.is_null() => std::thread::sleep(Duration::from_millis(150)),
-                Ok(_) => std::thread::sleep(Duration::from_millis(400)),
+                Ok(_) if window.is_null() => call.pause(Duration::from_millis(150)),
+                Ok(_) => call.pause(Duration::from_millis(400)),
             }
         }
     }
 
-    fn batch(&mut self, arguments: &Value) -> Value {
-        let steps = arguments["steps"].as_array().cloned().unwrap_or_default();
-        if steps.is_empty() || steps.len() > MOST_STEPS {
-            return said(&format!("steps has from 1 to {MOST_STEPS} calls."), true);
+    /// Goes on with a call in a thread, and answers with its number.
+    fn start(self: &Arc<Self>, name: &str, arguments: Value) -> Value {
+        let call = Arc::new(Call::in_background());
+        let number = match self.jobs.start(about(name, &arguments), call.clone()) {
+            Ok(number) => number,
+            Err(error) => return said(&error, true),
+        };
+        let (server, name) = (self.clone(), name.to_string());
+        thread::spawn(move || {
+            let result = server.call(&call, &name, &arguments);
+            server.jobs.end(number, result);
+        });
+        let text = format!("Job {number} started. `jobs` with wait gives its answer.");
+        said(&text, false)
+    }
+
+    fn jobs(&self, call: &Call, arguments: &Value) -> Value {
+        let number = arguments["job"].as_u64();
+        match arguments["action"].as_str().unwrap_or("list") {
+            "list" => said(&self.jobs.told(), false),
+            "cancel" => match number.and_then(|number| self.jobs.call(number)) {
+                Some(job) => {
+                    self.lume.cancel(&job);
+                    said("Cancelled.", false)
+                }
+                None => said("cancel needs the number of a job.", true),
+            },
+            "wait" => {
+                let seconds = arguments["seconds"].as_u64().unwrap_or(30);
+                let time = Duration::from_secs(seconds.clamp(1, LONGEST_WAIT));
+                match self.jobs.wait(number, time, call) {
+                    Ok(Some((number, about, mut result))) => {
+                        if let Some(content) = result["content"].as_array_mut() {
+                            content.insert(0, text(&format!("Job {number}, {about}:")));
+                        }
+                        result
+                    }
+                    Ok(None) => said("Still going on.", false),
+                    Err(error) => said(&error, true),
+                }
+            }
+            _ => said("action is list, wait or cancel", true),
         }
+    }
+
+    fn batch(self: &Arc<Self>, call: &Call, arguments: &Value) -> Value {
+        let lanes: Vec<&Vec<Value>> = match (&arguments["steps"], &arguments["lanes"]) {
+            (Value::Array(steps), Value::Null) => vec![steps],
+            (Value::Null, Value::Array(lanes)) => {
+                lanes.iter().filter_map(Value::as_array).collect()
+            }
+            _ => return said("batch needs either steps or lanes.", true),
+        };
+        let count: usize = lanes.iter().map(|lane| lane.len()).sum();
+        if count == 0 || count > MOST_STEPS || lanes.len() > MOST_LANES {
+            let text =
+                format!("From 1 to {MOST_STEPS} calls in all, in {MOST_LANES} lanes at most.");
+            return said(&text, true);
+        }
+        // Before anything is done.
+        let nested = |step: &&Value| {
+            let tool = step["tool"].as_str().unwrap_or_default();
+            tool == tools::BATCH || tool == tools::JOBS
+        };
+        if lanes
+            .iter()
+            .any(|lane| lane.iter().any(|step| nested(&step)))
+        {
+            return said("A batch cannot have batch or jobs in it.", true);
+        }
+        if let [steps] = lanes.as_slice() {
+            let (content, failed) = self.steps(call, steps, "");
+            return json!({ "content": content, "isError": failed });
+        }
+        let (mut content, mut failed) = (Vec::new(), false);
+        thread::scope(|scope| {
+            let going: Vec<_> = lanes
+                .iter()
+                .enumerate()
+                .map(|(index, steps)| {
+                    let lane = format!("Lane {}, ", index + 1);
+                    scope.spawn(move || self.steps(call, steps, &lane))
+                })
+                .collect();
+            for lane in going {
+                match lane.join() {
+                    Ok((parts, stopped)) => {
+                        content.extend(parts);
+                        failed |= stopped;
+                    }
+                    Err(_) => failed = true,
+                }
+            }
+        });
+        json!({ "content": content, "isError": failed })
+    }
+
+    /// Calls in order, up to the first that fails, and whether one did.
+    fn steps(self: &Arc<Self>, call: &Call, steps: &[Value], lane: &str) -> (Vec<Value>, bool) {
         let mut content = Vec::new();
         for (index, step) in steps.iter().enumerate() {
             let tool = step["tool"].as_str().unwrap_or_default();
-            if tool == tools::BATCH {
-                return said("A batch cannot have another one.", true);
-            }
-            let mut answer = self.call(tool, &step["arguments"]);
-            let failed = answer["isError"] == true;
+            let mut answer = if call.cancelled() {
+                said(CANCELLED, true)
+            } else {
+                self.call(call, tool, &step["arguments"])
+            };
             let number = index + 1;
-            content.push(json!({ "type": "text", "text": format!("{number}. {tool}:") }));
+            content.push(text(&format!("{lane}{number}. {tool}:")));
             if let Some(parts) = answer["content"].as_array_mut() {
                 content.append(parts);
             }
-            if failed {
+            if answer["isError"] == true {
                 let left = steps.len() - number;
-                let text = format!("Stopped here: {left} not done.");
-                content.push(json!({ "type": "text", "text": text }));
-                return json!({ "content": content, "isError": true });
+                content.push(text(&format!("{lane}stopped here: {left} not done.")));
+                return (content, true);
             }
         }
-        json!({ "content": content, "isError": false })
+        (content, false)
     }
 }
 
+/// A call in a few words, for the list of jobs.
+fn about(name: &str, arguments: &Value) -> String {
+    let what = ["command", "text", "window"]
+        .iter()
+        .find(|key| !arguments[**key].is_null())
+        .map(|key| arguments[*key].to_string())
+        .unwrap_or_default();
+    let what: String = what.chars().take(60).collect();
+    format!("{name} {what}").trim_end().to_string()
+}
+
+fn text(text: &str) -> Value {
+    json!({ "type": "text", "text": text })
+}
+
 fn said(text: &str, error: bool) -> Value {
-    json!({ "content": [{ "type": "text", "text": text }], "isError": error })
+    json!({ "content": [self::text(text)], "isError": error })
 }
 
 fn failure(id: Option<Value>, code: i64, message: &str) -> Value {
@@ -251,7 +444,7 @@ fn failure(id: Option<Value>, code: i64, message: &str) -> Value {
 }
 
 fn main() -> std::io::Result<()> {
-    let mut server = Server::default();
+    let server = Arc::new(Server::default());
     let mut input = stdin().lock();
     loop {
         let mut line = Vec::new();
@@ -261,55 +454,68 @@ fn main() -> std::io::Result<()> {
         if line.trim_ascii().is_empty() {
             continue;
         }
-        let answer = match serde_json::from_slice::<Value>(&line) {
-            Ok(message) => server.answer(&message),
-            Err(_) => Some(failure(None, PARSE, "not JSON")),
-        };
-        if let Some(answer) = answer {
-            let mut output = stdout().lock();
-            writeln!(output, "{answer}")?;
-            output.flush()?;
+        match serde_json::from_slice::<Value>(&line) {
+            Ok(message) => server.hear(message, say),
+            Err(_) => say(&failure(None, PARSE, "not JSON")),
         }
     }
+}
+
+/// One line at a time, whichever thread it comes from.
+fn say(answer: &Value) {
+    let mut output = stdout().lock();
+    // Without anyone to hear, the input ends too, and the program with it.
+    let _ = writeln!(output, "{answer}").and_then(|()| output.flush());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn call(server: &mut Server, name: &str, arguments: Value) -> Value {
+    fn call(server: &Arc<Server>, name: &str, arguments: Value) -> Value {
         let message = json!({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": { "name": name, "arguments": arguments },
         });
-        server.answer(&message).unwrap()["result"].clone()
+        server.answer(&message, &Call::default()).unwrap()["result"].clone()
     }
 
     #[test]
     fn it_greets_in_the_version_that_was_asked() {
-        let mut server = Server::default();
+        let server = Arc::new(Server::default());
         let hello = |version: &str| {
             json!({
                 "jsonrpc": "2.0", "id": 0, "method": "initialize",
                 "params": { "protocolVersion": version },
             })
         };
-        let answer = server.answer(&hello("2025-03-26")).unwrap();
+        let answer = server
+            .answer(&hello("2025-03-26"), &Call::default())
+            .unwrap();
         assert_eq!(answer["result"]["protocolVersion"], "2025-03-26");
-        let answer = server.answer(&hello("1999-01-01")).unwrap();
+        let answer = server
+            .answer(&hello("1999-01-01"), &Call::default())
+            .unwrap();
         assert_eq!(answer["result"]["protocolVersion"], VERSIONS[0]);
         let started = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-        assert!(server.answer(&started).is_none());
+        assert!(server.answer(&started, &Call::default()).is_none());
         let strange = json!({ "jsonrpc": "2.0", "id": 2, "method": "strange" });
-        assert_eq!(server.answer(&strange).unwrap()["error"]["code"], UNKNOWN);
-        assert!(server.answer(&json!([])).is_some());
-        assert!(server.answer(&json!({ "id": 1, "result": {} })).is_none());
+        assert_eq!(
+            server.answer(&strange, &Call::default()).unwrap()["error"]["code"],
+            UNKNOWN
+        );
+        assert!(server.answer(&json!([]), &Call::default()).is_some());
+        assert!(
+            server
+                .answer(&json!({ "id": 1, "result": {} }), &Call::default())
+                .is_none()
+        );
     }
 
     #[test]
     fn nothing_works_before_the_guide() {
-        let mut server = Server::default();
-        let answer = call(&mut server, "windows", json!({}));
+        let server = Arc::new(Server::default());
+        let answer = call(&server, "windows", json!({}));
         assert_eq!(answer["isError"], true);
         assert!(
             answer["content"][0]["text"]
@@ -317,9 +523,9 @@ mod tests {
                 .unwrap()
                 .contains("guide")
         );
-        assert_eq!(call(&mut server, "guide", json!({}))["isError"], false);
+        assert_eq!(call(&server, "guide", json!({}))["isError"], false);
         let steps = json!({ "steps": [{ "tool": "guide" }, { "tool": "x" }, { "tool": "y" }] });
-        let answer = call(&mut server, "batch", steps);
+        let answer = call(&server, "batch", steps);
         assert_eq!(answer["isError"], true);
         let last = answer["content"]
             .as_array()
@@ -328,12 +534,71 @@ mod tests {
             .unwrap()
             .clone();
         assert!(last["text"].as_str().unwrap().contains("1 not done"));
-        let answer = call(&mut server, "nothing", json!({}));
+        let answer = call(&server, "nothing", json!({}));
         assert!(
             answer["content"][0]["text"]
                 .as_str()
                 .unwrap()
                 .contains("nothing")
         );
+    }
+
+    #[test]
+    fn a_call_that_waits_does_not_hold_the_others() {
+        let server = Arc::new(Server::default());
+        let (send, said) = std::sync::mpsc::channel();
+        let hear = |message: Value| {
+            let send = send.clone();
+            server.hear(message, move |answer| send.send(answer.clone()).unwrap());
+        };
+        let ask = |id: u32, name: &str, arguments: Value| {
+            json!({
+                "jsonrpc": "2.0", "id": id, "method": "tools/call",
+                "params": { "name": name, "arguments": arguments },
+            })
+        };
+        hear(ask(1, "guide", json!({})));
+        assert_eq!(said.recv().unwrap()["id"], 1);
+        let job = server.jobs.start("long".into(), Arc::default()).unwrap();
+        hear(ask(2, "jobs", json!({ "action": "wait", "seconds": 50 })));
+        hear(ask(3, "jobs", json!({ "action": "wait", "job": job })));
+        hear(ask(4, "jobs", json!({})));
+        let answer = said.recv().unwrap();
+        assert_eq!(answer["id"], 4);
+        // Cancelled, it ends without a word, and only the other one answers.
+        while lock(&server.running).len() < 2 {
+            thread::yield_now();
+        }
+        hear(json!({ "method": "notifications/cancelled", "params": { "requestId": 2 } }));
+        while lock(&server.running).contains_key("2") {
+            thread::yield_now();
+        }
+        server.jobs.end(job, self::said("over", false));
+        let answer = said.recv().unwrap();
+        assert_eq!(answer["id"], 3);
+        assert_eq!(answer["result"]["content"][1]["text"], "over");
+        assert!(said.try_recv().is_err());
+    }
+
+    #[test]
+    fn lanes_fail_alone_and_have_no_batch_inside() {
+        let server = Arc::new(Server::default());
+        call(&server, "guide", json!({}));
+        let lanes = json!({ "lanes": [
+            [{ "tool": "x" }, { "tool": "guide" }],
+            [{ "tool": "guide" }, { "tool": "guide" }],
+        ] });
+        let answer = call(&server, "batch", lanes);
+        assert_eq!(answer["isError"], true);
+        let told = answer["content"].to_string();
+        assert!(told.contains("Lane 1, stopped here: 1 not done") && told.contains("Lane 2, 2."));
+        for wrong in [
+            json!({}),
+            json!({ "lanes": [] }),
+            json!({ "steps": [{ "tool": "guide" }], "lanes": [] }),
+            json!({ "steps": [{ "tool": "guide" }, { "tool": "batch" }] }),
+        ] {
+            assert_eq!(call(&server, "batch", wrong)["isError"], true);
+        }
     }
 }

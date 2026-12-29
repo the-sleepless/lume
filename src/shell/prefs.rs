@@ -19,6 +19,7 @@ use crate::{
     services::autostart,
     services::color,
     services::face,
+    services::filters,
     services::global_shortcuts,
     services::network::{self, Bluetooth, Network},
     services::notify,
@@ -136,6 +137,8 @@ pub enum Menu {
     Framegen,
     FramegenFps,
     FramegenQuality,
+    /// An application to mark as an offline game.
+    OfflineGame,
     Mode(usize),
     Profile(usize),
     Output,
@@ -216,6 +219,10 @@ pub enum Act {
     UpdateNews,
     AssistantLog,
     ShowAssistants,
+    /// A program asks again before it connects.
+    ForgetAssistant(String),
+    ForgetFilter(u32),
+    ForgetGame(String),
     IconPack(usize),
     Rotate(usize, usize),
     Primary(usize),
@@ -587,7 +594,7 @@ impl Prefs {
                 .iter()
                 .map(|app| (app.name.clone(), app.id.clone()))
                 .collect(),
-            Menu::Framegen => apps::list()
+            Menu::Framegen | Menu::OfflineGame => apps::list()
                 .iter()
                 .map(|app| (app.name.clone(), framegen::key_of(app)))
                 .collect(),
@@ -687,6 +694,7 @@ fn page_settings(page: usize) -> Vec<&'static Setting> {
             &DEV_COMMANDS,
             &DEV_INJECTION,
             &DEV_ADMINISTRATOR,
+            &DEV_ADMINISTRATOR_TIME,
         ],
         page::POWER => vec![&BLANK, &SUSPEND, &LOCK, &LOCK_SLEEP],
         page::LANGUAGE => vec![&CLOCK, &DATE],
@@ -1139,6 +1147,7 @@ impl Lume {
             Menu::Output => return audio::set(Action::Default(Target::Speaker, value)),
             Menu::Input => return audio::set(Action::Default(Target::Microphone, value)),
             Menu::Program => return self.add_start(&value),
+            Menu::OfflineGame => return self.services.development.mark_game(value, true),
             Menu::Framegen => {
                 self.framegen_mark(&value, true);
                 let open = self.open_apps().iter().any(|app| self.framegen_marked(app));
@@ -1195,7 +1204,12 @@ impl Lume {
             }
             Menu::FramegenFps => Some(settings::FRAMEGEN_FPS_KIND.key.into()),
             Menu::FramegenQuality => Some(settings::FRAMEGEN_QUALITY.key.into()),
-            Menu::Output | Menu::Input | Menu::Program | Menu::Shortcut | Menu::Framegen => None,
+            Menu::Output
+            | Menu::Input
+            | Menu::Program
+            | Menu::Shortcut
+            | Menu::Framegen
+            | Menu::OfflineGame => None,
         };
         if let Some(key) = key {
             prefs.stage(&key, value);
@@ -1238,7 +1252,7 @@ impl Lume {
 
     pub fn click_prefs(&mut self, act: Act, position: Point<f64, Logical>) {
         let open = match act {
-            Act::Open(Menu::Framegen) => self.open_apps(),
+            Act::Open(Menu::Framegen | Menu::OfflineGame) => self.open_apps(),
             _ => Vec::new(),
         };
         let Some(prefs) = self.prefs() else {
@@ -1280,12 +1294,12 @@ impl Lume {
                 let mut items = prefs.items(menu);
                 let mut icons = match menu {
                     Menu::Program => programs().into_iter().map(|(.., icon)| icon).collect(),
-                    Menu::Shortcut | Menu::Framegen => {
+                    Menu::Shortcut | Menu::Framegen | Menu::OfflineGame => {
                         apps::list().iter().map(|app| app.icon.clone()).collect()
                     }
                     _ => Vec::new(),
                 };
-                if menu == Menu::Framegen {
+                if matches!(menu, Menu::Framegen | Menu::OfflineGame) {
                     // Games often are in no list of applications, so what is open goes first.
                     for app in open {
                         items.insert(0, (apps::name(&app), app));
@@ -1548,6 +1562,17 @@ impl Lume {
                     Ok(_) => self.expect_window(),
                     Err(error) => eprintln!("cannot open the log: {error}"),
                 }
+            }
+            Act::ForgetGame(app) => {
+                self.services.development.mark_game(app, false);
+            }
+            Act::ForgetFilter(id) => {
+                if let Err(error) = filters::remove(id) {
+                    eprintln!("cannot forget a filter: {error}");
+                }
+            }
+            Act::ForgetAssistant(program) => {
+                self.services.development.remember(program, false);
             }
             Act::ShowAssistants => self.toggle_flyout(Kind::Assistants, None),
             Act::UpdateNews => {

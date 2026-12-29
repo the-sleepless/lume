@@ -7,19 +7,16 @@ use std::{
     time::Duration,
 };
 
-use image::{RgbaImage, imageops};
 use serde_json::{Value, json};
 use smithay::{
-    backend::renderer::gles::GlesRenderer,
     desktop::Window,
     reexports::wayland_server::Resource,
-    utils::{IsAlive, Logical, Physical, Point, Rectangle, Size},
+    utils::{IsAlive, Logical, Point, Rectangle},
 };
 
 use crate::{
     core::{
         hands::{self, Step},
-        render::{self, Programs},
         wake::wake,
         xwayland::{surface_of, unmanaged},
     },
@@ -31,7 +28,7 @@ use crate::{
         settings,
         status::Status,
     },
-    shell::{confirm::risky, decor::title_and_app, prefs::page, share},
+    shell::{confirm::risky, decor::title_and_app, prefs::page},
     state::Lume,
 };
 
@@ -46,10 +43,10 @@ pub const SECRET: [&str; 8] = [
     "keepass",
     "bitwarden",
 ];
-const WIDTH: u32 = 1000;
-const WIDEST: u32 = 2000;
 /// An application may take this long to show its window.
 const OPENING: Duration = Duration::from_secs(8);
+/// For an application to notice that it has the keyboard.
+const HEARD: Duration = Duration::from_millis(80);
 const LINES: u64 = 40;
 const MOST_LINES: u64 = 400;
 
@@ -82,27 +79,12 @@ impl Known {
     }
 }
 
-enum Subject {
-    Monitor(Rectangle<i32, Logical>),
-    Window(Window),
-}
-
-/// A picture to take when the next frame is drawn, where the renderer is.
-pub struct Shot {
-    request: Request,
-    subject: Subject,
-    area: Option<Rectangle<i32, Logical>>,
-    width: u32,
-    /// The window in front, when it is what was asked for.
-    front: Option<u32>,
-}
-
 fn place(area: Rectangle<i32, Logical>) -> Value {
     json!([area.loc.x, area.loc.y, area.size.w, area.size.h])
 }
 
 /// `[x, y, width, height]`, if it is one.
-fn area_in(value: &Value) -> Option<Rectangle<i32, Logical>> {
+pub fn area_in(value: &Value) -> Option<Rectangle<i32, Logical>> {
     let numbers: Vec<i32> = value
         .as_array()?
         .iter()
@@ -171,6 +153,7 @@ impl Lume {
             "state" => self.tell_state(&request.arguments),
             "logs" => return read_logs(request),
             "screenshot" => return self.queue_shot(request),
+            "filters" => return self.filter_tool(request),
             "open" => return self.open_for(request),
             "window" => return self.window_action(request),
             "elements" => return self.read_elements(request),
@@ -179,7 +162,7 @@ impl Lume {
             "text" => return self.look_before_writing(request),
             "pointer" | "keys" => {
                 return match self.target_of(&request) {
-                    Ok(_) => self.write_for(request, false),
+                    Ok(window) => self.press_for(request, window),
                     Err(error) => request.refuse(&error),
                 };
             }
@@ -421,6 +404,63 @@ impl Lume {
         });
     }
 
+    /// Puts a window in front: for good, or for a moment when it is one of X11
+    /// that nobody asked to stay.
+    fn bring(&mut self, request: &Request, window: &Window) -> Result<(), String> {
+        if self.needs_loan(request, window) {
+            if self.shell_has_keys() || !request.forced() && self.user_holds() {
+                return Err(hands::BUSY.into());
+            }
+            let pointed = !matches!(request.tool.as_str(), "keys" | "text");
+            return self.lend(request, window, pointed);
+        }
+        if self.space.element_location(window).is_none()
+            || self.focused_window().as_ref() != Some(window)
+        {
+            self.activate(window.clone());
+        }
+        Ok(())
+    }
+
+    /// Keys and the pointer, for a window or for what is in front. The places of
+    /// a window are inside it, as those of its pictures.
+    fn press_for(&mut self, request: Request, window: Option<Window>) {
+        let mut steps = match self.plan(&request) {
+            Ok(steps) => steps,
+            Err(error) => return request.refuse(&error),
+        };
+        if self.assistants.goes_behind(&request) {
+            return match window {
+                Some(window) => self.begin_behind(request, steps, &window),
+                None => request.refuse("the window closed"),
+            };
+        }
+        if request.tool == "pointer"
+            && let Some(window) = window
+        {
+            // A look moves whatever is under the cursor: it has to be this.
+            let outside = self.seat.get_pointer().is_some_and(|pointer| {
+                let at = self.space.element_location(&window).unwrap_or_default();
+                let area = Rectangle::new(at, window.geometry().size).to_f64();
+                !area.contains(pointer.current_location())
+            });
+            if request.arguments["action"] == "look" && !self.pointer_locked() && outside {
+                let size = window.geometry().size.to_f64();
+                let center = Point::from((size.w / 2.0, size.h / 2.0));
+                steps.insert(0, Step::Move(center, 1));
+            }
+            let Some(corner) = self.space.element_location(&window) else {
+                return request.refuse("the window is not in sight");
+            };
+            for step in &mut steps {
+                if let Step::Move(to, _) = step {
+                    *to += corner.to_f64();
+                }
+            }
+        }
+        self.begin_gesture(request, steps, None);
+    }
+
     /// Finds out first whether the focus is in a password field.
     fn look_before_writing(&mut self, request: Request) {
         let window = match self.target_of(&request) {
@@ -440,7 +480,15 @@ impl Lume {
         };
         let elements = self.services.elements.clone();
         let sender = self.services.development.sender();
+        let behind = self.assistants.goes_behind(&request);
+        if behind {
+            // Without the keyboard, a window may not tell where its focus is.
+            self.haunt(&window);
+        }
         thread::spawn(move || {
+            if behind {
+                thread::sleep(HEARD);
+            }
             let secret = elements.secret_focus(&search);
             let _ = sender.send(Event::Looked(request, secret));
             wake();
@@ -456,6 +504,9 @@ impl Lume {
         if !id.is_null() {
             let window = id.as_u64().and_then(|id| self.assistants.known.window(id));
             let window = window.ok_or("there is no such window: call windows")?;
+            if self.assistants.goes_behind(request) {
+                return Ok(Some(window));
+            }
             if self.shell_has_keys() {
                 return Err(
                     "something of the desktop is open and has the keyboard: write there \
@@ -466,11 +517,7 @@ impl Lume {
             if !request.forced() && self.user_is_busy() {
                 return Err(hands::BUSY.into());
             }
-            if self.space.element_location(&window).is_none()
-                || self.focused_window().as_ref() != Some(&window)
-            {
-                self.activate(window.clone());
-            }
+            self.bring(request, &window)?;
             return Ok(Some(window));
         }
         if self.shell_has_keys() {
@@ -499,6 +546,10 @@ impl Lume {
             return request.refuse("the window closed");
         }
         match self.plan(&request) {
+            Ok(steps) if self.assistants.goes_behind(&request) => match target {
+                Some(window) => self.begin_behind(request, steps, &window),
+                None => request.refuse("the window closed"),
+            },
             Ok(steps) => self.begin_gesture(request, steps, target),
             Err(error) => request.refuse(&error),
         }
@@ -509,9 +560,6 @@ impl Lume {
         let Some(element) = self.services.elements.known(number) else {
             return request.refuse("there is no such element: call elements");
         };
-        if !request.forced() && self.user_is_busy() {
-            return request.refuse(hands::BUSY);
-        }
         let option = request.arguments["option"].as_str().unwrap_or_default();
         let option = option.to_string();
         let elements = self.services.elements.clone();
@@ -531,6 +579,13 @@ impl Lume {
             return request.refuse("passwords are only for the user to type");
         }
         let elements = self.services.elements.clone();
+        if request.tool == "click" && Elements::in_menu(&element) {
+            thread::spawn(move || match elements.act(&element) {
+                Ok(()) => request.answer(json!({ "done": true, "window": element.window })),
+                Err(error) => request.refuse(&error),
+            });
+            return;
+        }
         let sender = self.services.development.sender();
         thread::spawn(move || {
             let place = elements.place(&element);
@@ -547,13 +602,17 @@ impl Lume {
         let Some(window) = self.assistants.known.window(u64::from(id)) else {
             return request.refuse("the window closed");
         };
-        if self.space.element_location(&window).is_none()
-            || self.focused_window().as_ref() != Some(&window)
-        {
-            self.activate(window.clone());
-        }
-        let Some(corner) = self.space.element_location(&window) else {
-            return request.refuse("the window is not in sight");
+        let behind = self.assistants.goes_behind(&request);
+        let corner = if behind {
+            Point::default()
+        } else {
+            if let Err(error) = self.bring(&request, &window) {
+                return request.refuse(&error);
+            }
+            match self.space.element_location(&window) {
+                Some(corner) => corner,
+                None => return request.refuse("the window is not in sight"),
+            }
         };
         let geometry = window.geometry();
         let size = geometry.size;
@@ -581,190 +640,12 @@ impl Lume {
                 Err(error) => return request.refuse(&error),
             }
         }
+        if behind {
+            return self.begin_behind(request, steps, &window);
+        }
         let target = (request.tool == "fill").then_some(window);
         self.begin_gesture(request, steps, target);
     }
-
-    fn queue_shot(&mut self, request: Request) {
-        let arguments = &request.arguments;
-        let (mut front, mut within) = (None, None);
-        let subject = if let Some(id) = arguments["window"].as_u64() {
-            self.assistants.known.window(id).map(Subject::Window)
-        } else if arguments["front"] == true
-            && !self.shell_has_keys()
-            && let Some(window) = self.focused_window()
-            && let (Some(corner), Some(screen)) = (
-                self.space.element_location(&window),
-                self.output_of(&window),
-            )
-        {
-            // From the monitor, because a menu may be another window.
-            front = Some(self.assistants.known.id(&window));
-            within = Some(Rectangle::new(corner - screen.loc, window.geometry().size));
-            Some(Subject::Monitor(screen))
-        } else {
-            let wanted = arguments["monitor"].as_str();
-            let area = match wanted {
-                Some(name) => self.output_area(name),
-                None => self.active_screen(),
-            };
-            area.map(Subject::Monitor)
-        };
-        let Some(subject) = subject else {
-            return request.refuse("there is no such window or monitor: call windows or state");
-        };
-        let area = match &arguments["area"] {
-            Value::Null => None,
-            value => match area_in(value) {
-                Some(area) => Some(area),
-                None => return request.refuse("area is [x, y, width, height]"),
-            },
-        };
-        let area = match (within, area) {
-            (Some(window), Some(area)) => {
-                let area = Rectangle::new(window.loc + area.loc, area.size);
-                match area.intersection(window) {
-                    Some(area) => Some(area),
-                    None => return request.refuse("the area is outside"),
-                }
-            }
-            (within, area) => area.or(within),
-        };
-        let width = arguments["width"]
-            .as_u64()
-            .map_or(WIDTH, |width| width.clamp(100, u64::from(WIDEST)) as u32);
-        self.assistants.shots.push(Shot {
-            request,
-            subject,
-            area,
-            width,
-            front,
-        });
-        wake();
-    }
-
-    /// Takes the pictures that were asked for of the monitor being drawn, or
-    /// of windows. Something private may have appeared since.
-    pub fn take_shots(
-        &mut self,
-        renderer: &mut GlesRenderer,
-        programs: &Programs,
-        size: Size<i32, Physical>,
-        origin: Point<i32, Logical>,
-        first: bool,
-    ) {
-        if self.assistants.shots.is_empty() {
-            return;
-        }
-        let (now, later) = std::mem::take(&mut self.assistants.shots)
-            .into_iter()
-            .partition(|shot| match &shot.subject {
-                Subject::Monitor(area) => area.loc == origin,
-                Subject::Window(_) => first,
-            });
-        self.assistants.shots = later;
-        for shot in now {
-            if let Some(reason) = self.private_in_sight() {
-                shot.request.refuse(reason);
-                continue;
-            }
-            let zoom = self.scale();
-            let (size, corner, captured) = match &shot.subject {
-                Subject::Monitor(area) => {
-                    let captured = self
-                        .elements(renderer, programs, size, area.loc, first)
-                        .and_then(|elements| render::capture(renderer, &elements, size, zoom));
-                    (size, area.loc, captured)
-                }
-                Subject::Window(window) => {
-                    let size: Size<i32, Physical> = window
-                        .geometry()
-                        .size
-                        .to_f64()
-                        .to_physical(zoom)
-                        .to_i32_round();
-                    if size.w <= 0 || size.h <= 0 {
-                        shot.request.refuse("the window has no size yet");
-                        continue;
-                    }
-                    let elements = share::window_elements(renderer, window, size, zoom);
-                    let corner = self.space.element_location(window).unwrap_or_default();
-                    let captured = render::capture(renderer, &elements, size, zoom);
-                    (size, corner, captured)
-                }
-            };
-            match captured {
-                Ok(pixels) => {
-                    thread::spawn(move || finish_shot(shot, pixels, size, corner, zoom));
-                }
-                Err(error) => shot.request.refuse(&format!("the picture failed: {error}")),
-            }
-        }
-    }
-}
-
-/// Cuts, shrinks and sends a picture. `corner` is where it is on the desktop.
-fn finish_shot(
-    shot: Shot,
-    pixels: Vec<u8>,
-    size: Size<i32, Physical>,
-    corner: Point<i32, Logical>,
-    zoom: f64,
-) {
-    let Some(mut picture) = RgbaImage::from_raw(size.w as u32, size.h as u32, pixels) else {
-        return shot.request.refuse("the picture came out wrong");
-    };
-    let whole = Rectangle::from_size(size.to_f64().to_logical(zoom).to_i32_round::<i32>());
-    let mut area = whole;
-    if let Some(wanted) = shot.area {
-        let Some(inside) = wanted.intersection(whole) else {
-            return shot.request.refuse("the area is outside");
-        };
-        area = inside;
-        let cut: Rectangle<i32, Physical> = inside.to_f64().to_physical(zoom).to_i32_round();
-        let (x, y) = (cut.loc.x.max(0) as u32, cut.loc.y.max(0) as u32);
-        let (w, h) = (cut.size.w.max(1) as u32, cut.size.h.max(1) as u32);
-        picture = imageops::crop_imm(&picture, x, y, w, h).to_image();
-    }
-    if picture.width() > shot.width {
-        let height = u64::from(picture.height()) * u64::from(shot.width);
-        let height = (height / u64::from(picture.width())).max(1) as u32;
-        picture = imageops::resize(&picture, shot.width, height, imageops::FilterType::Triangle);
-    }
-    let mut png = std::io::Cursor::new(Vec::new());
-    if let Err(error) = picture.write_to(&mut png, image::ImageFormat::Png) {
-        return shot.request.refuse(&format!("the picture failed: {error}"));
-    }
-    let origin = corner + area.loc;
-    let scale = f64::from(area.size.w) / f64::from(picture.width().max(1));
-    let window = shot.front.map(|id| format!("window {id}, "));
-    shot.request.answer(json!({
-        "png": base64(png.get_ref()),
-        "text": format!(
-            "{}origin [{}, {}], scale {scale:.3}: position = origin + picture position x scale",
-            window.unwrap_or_default(),
-            origin.x,
-            origin.y
-        ),
-    }));
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for part in bytes.chunks(3) {
-        let byte = |index: usize| u32::from(part.get(index).copied().unwrap_or(0));
-        let value = byte(0) << 16 | byte(1) << 8 | byte(2);
-        for index in 0..4 {
-            if index <= part.len() {
-                let letter = value >> (18 - 6 * index) & 63;
-                text.push(char::from(LETTERS[letter as usize]));
-            } else {
-                text.push('=');
-            }
-        }
-    }
-    text
 }
 
 fn usage(status: &Status) -> Value {
@@ -854,15 +735,6 @@ fn latest(text: &str, filter: &str, most: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn bytes_become_text() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"M"), "TQ==");
-        assert_eq!(base64(b"Ma"), "TWE=");
-        assert_eq!(base64(b"Man"), "TWFu");
-        assert_eq!(base64(&[255, 239, 190, 0]), "/+++AA==");
-    }
 
     #[test]
     fn the_latest_lines_that_match_come_in_order() {

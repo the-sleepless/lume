@@ -551,7 +551,7 @@ impl Lume {
 
     /// The names an application may be marked with: the one its windows give
     /// and the one in the list of applications.
-    fn framegen_keys(&self, app: &str) -> Vec<String> {
+    pub fn framegen_keys(&self, app: &str) -> Vec<String> {
         let listed = self.shell.menu.app_of(app).map(key_of);
         let mut keys = vec![app.to_string()];
         keys.extend(listed.filter(|key| key != app));

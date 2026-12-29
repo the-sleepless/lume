@@ -14,7 +14,7 @@ use crate::{
     core::{development::age, render::Element},
     i18n,
     services::{
-        development::{Client, PERMISSIONS, Permission},
+        development::{Client, INJECTION, Permission},
         settings,
     },
     shell::{
@@ -199,7 +199,7 @@ pub fn icon_color(connected: bool, injecting: bool) -> [u8; 4] {
     }
 }
 
-/// Names of the permissions that are always asked for.
-pub fn always_asks(index: usize) -> bool {
-    PERMISSIONS[index].2.max == 1
+/// Permissions apart from the others in the page, because of what they risk.
+pub fn dangerous(index: usize) -> bool {
+    index >= INJECTION
 }

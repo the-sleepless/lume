@@ -104,6 +104,8 @@ The tool is part of Lume, listed as the application **Screenshot** so it can be 
 - Copy to clipboard (on): always on while not saving.
 - Delay (none, 1, 3, 5 or 10 s): counts down on screen, leaving the desktop usable to open a menu first. It does not apply when picking a region to share.
 
+While the assistant server is on, **Filter** turns a selection inside a window into a [filter for assistants](ASSISTANTS.md#filters): ignore the area or what is in it, or wait for it to appear.
+
 With **Edit** on in the toolbar (remembered), a selection opens for marking before it is delivered: pen, arrow, box, text and blur, four colors, Undo (Ctrl+Z), Copy (Ctrl+C) and Save (Ctrl+S). Enter does what the settings above say; Esc ends a text, or discards the picture. Blur uses coarse blocks. Text takes no input methods.
 
 ## Launchers

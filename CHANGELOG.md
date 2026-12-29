@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.0 Beta 12 (2026-12-29)
+
+- Assistants do several things at the same time: a request that waits no longer holds the others, steps can run side by side, and long ones go on in the background.
+- Assistants use windows that are not in front, even covered or minimized, while you keep your mouse and keyboard. X11 windows borrow the keyboard for a moment when you pause, and what you type then is not lost.
+- Assistants: after the first, a picture comes only when something really changed. A blinking caret or a character that breathes does not count.
+- Filters for the pictures of assistants, by application: ignore an area or a picture, or wait until a picture appears. Make them with Filter in the screenshot tool, and remove them in Settings > Developer.
+- Assistants: the Administrator and Code injection permissions can be set to Allow. Administrator goes back to Ask when the session ends, or after the time you choose.
+- Assistants: "Always connect this program" skips the question for that program.
+- Assistants: menu items are found by name.
+- Assistants: code can be injected into the games that you list as offline, in Settings > Developer. Other games are refused.
+- Assistants can turn the camera in games and hold keys down. A wait for a change can take up to an hour.
+- Fixed: pasting in an X11 application could bring what was copied before.
+- Fixed: Lume in a window of another desktop took the connection of assistants from the main one.
+
 ## 0.1.0 Beta 11 (2026-12-29)
 
 - Assistants: a new permission, Force input, lets an action go on even if you touch the mouse or keyboard. Ctrl+Alt+Escape still cuts it.

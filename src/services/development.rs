@@ -3,7 +3,7 @@
 //! changes. Everything asked for is decided in `core::development`.
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     fs,
     io::{self, BufRead, BufReader, Read, Write},
     os::unix::{
@@ -14,7 +14,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         mpsc,
     },
     thread,
@@ -27,15 +27,18 @@ use crate::{
     core::wake::wake,
     services::{
         elements::Place,
+        process::nested,
         settings::{self, Setting},
     },
 };
 
-const HELPER: &str = "/usr/lib/lume/development";
+pub const HELPER: &str = "/usr/lib/lume/development";
 const FOLDER: &str = "/etc/lume/development";
 const SOCKET: &str = "lume-mcp.sock";
 /// Connections at the same time.
 const MOST: usize = 4;
+/// Requests of one connection at the same time; more is a program out of control.
+const OPEN: usize = 16;
 const LONGEST: u64 = 1024 * 1024;
 /// Entries of the log that the page shows.
 const SHOWN: usize = 8;
@@ -128,25 +131,26 @@ pub const PERMISSIONS: [(Permission, &str, &Setting, &str, &str); 11] = [
         "injection",
         &settings::DEV_INJECTION,
         "Code injection",
-        "Runs code inside another program. Always asks",
+        "Runs code inside another program",
     ),
     (
         Permission::Administrator,
         "administrator",
         &settings::DEV_ADMINISTRATOR,
         "Administrator",
-        "One command as root. Always asks for the password",
+        "Commands as root. Allow wants no password",
     ),
 ];
 
 pub const INJECTION: usize = 9;
 
 /// The other values of the file.
-const OTHERS: [(&str, &Setting); 4] = [
+const OTHERS: [(&str, &Setting); 5] = [
     ("on", &settings::DEVELOPMENT),
     ("server", &settings::DEV_SERVER),
     ("time", &settings::DEV_TIME),
     ("injection-time", &settings::DEV_INJECTION_TIME),
+    ("administrator-time", &settings::DEV_ADMINISTRATOR_TIME),
 ];
 
 impl Permission {
@@ -209,17 +213,48 @@ fn read() {
         .and_then(|path| fs::read_to_string(path).ok())
         .unwrap_or_default();
     for (key, setting) in values() {
-        setting.set(value_in(&content, key));
+        setting.set(value_in(&content, key).unwrap_or(setting.default_value()));
     }
+    *lock(&PROGRAMS) = programs_in(&content);
+    *lock(&GAMES) = games_in(&content);
 }
 
-fn value_in(content: &str, key: &str) -> usize {
+/// The games that the user marked as offline: only into those goes code.
+static GAMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn games_in(content: &str) -> Vec<String> {
+    let lines = content.lines().filter_map(|line| line.split_once('='));
+    lines
+        .filter(|(name, app)| *name == "game" && !app.is_empty())
+        .map(|(_, app)| app.to_string())
+        .collect()
+}
+
+pub fn games() -> Vec<String> {
+    lock(&GAMES).clone()
+}
+
+/// The programs that connect without a question.
+static PROGRAMS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn programs_in(content: &str) -> Vec<String> {
+    let lines = content.lines().filter_map(|line| line.split_once('='));
+    lines
+        .filter(|(name, path)| *name == "program" && path.starts_with('/'))
+        .map(|(_, path)| path.to_string())
+        .collect()
+}
+
+pub fn programs() -> Vec<String> {
+    lock(&PROGRAMS).clone()
+}
+
+fn value_in(content: &str, key: &str) -> Option<usize> {
     content
         .lines()
         .filter_map(|line| line.split_once('='))
         .find(|(name, _)| *name == key)
         .and_then(|(_, value)| value.parse().ok())
-        .unwrap_or(0)
 }
 
 /// A program at the other end of the socket.
@@ -228,25 +263,74 @@ pub struct Client {
     pub id: u32,
     pub pid: i32,
     pub name: String,
+    /// What the user can remember it by.
+    pub program: Option<String>,
     pub since: Instant,
     pub last: String,
     stream: Arc<UnixStream>,
+}
+
+/// How a request is going, for those who only have to know that.
+#[derive(Default)]
+pub struct Ticket {
+    cancelled: AtomicBool,
+    done: AtomicBool,
+}
+
+impl Ticket {
+    /// Nobody waits for the answer any more: what it started has to stop.
+    pub fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    pub fn done(&self) -> bool {
+        self.done.load(Ordering::Relaxed)
+    }
+}
+
+/// An answer on its way to the program, with the line for the log.
+struct Reply {
+    /// What the program called the request, sent back as it came.
+    id: Value,
+    told: String,
+    answer: Value,
 }
 
 pub struct Request {
     pub client: u32,
     pub tool: String,
     pub arguments: Value,
-    reply: mpsc::Sender<Value>,
+    pub ticket: Arc<Ticket>,
+    pub since: Instant,
+    id: Value,
+    reply: mpsc::Sender<Reply>,
 }
 
 impl Request {
+    fn send(&self, answer: Value) {
+        // Only the first answer counts.
+        if self.ticket.done.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let _ = self.reply.send(Reply {
+            id: self.id.clone(),
+            told: summary(&self.tool, &self.arguments),
+            answer,
+        });
+        // The next one may be waiting for this one to end.
+        wake();
+    }
+
     pub fn answer(&self, value: Value) {
-        let _ = self.reply.send(json!({ "ok": value }));
+        self.send(json!({ "ok": value }));
     }
 
     pub fn refuse(&self, reason: &str) {
-        let _ = self.reply.send(json!({ "error": reason }));
+        self.send(json!({ "error": reason }));
     }
 
     #[cfg(test)]
@@ -255,7 +339,10 @@ impl Request {
             client: 0,
             tool: String::new(),
             arguments: Value::Null,
+            ticket: Arc::default(),
+            id: Value::Null,
             reply: mpsc::channel().0,
+            since: Instant::now(),
         }
     }
 
@@ -269,7 +356,14 @@ impl Request {
 
     /// Refuses, and ends the connection once that was said.
     pub fn dismiss(&self, reason: &str) {
-        let _ = self.reply.send(json!({ "error": reason, "closed": true }));
+        self.send(json!({ "error": reason, "closed": true }));
+    }
+}
+
+/// Whoever dropped it, the program does not wait for ever.
+impl Drop for Request {
+    fn drop(&mut self) {
+        self.refuse("Lume did not answer");
     }
 }
 
@@ -283,6 +377,8 @@ pub struct Entry {
 
 pub enum Event {
     Asked(Request),
+    /// Some requests were cancelled, as their tickets tell.
+    Cancelled,
     Left(u32),
     /// Where the element of a request is, inside its window.
     Placed(Request, u32, Result<Place, String>),
@@ -313,9 +409,12 @@ pub struct Development {
     /// Turned off here, before the file says so.
     halted: Arc<AtomicBool>,
     injecting: Option<Instant>,
+    administrating: Option<Instant>,
+    /// One inside another desktop leaves the assistants to that one.
+    nested: bool,
 }
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -332,13 +431,23 @@ impl Development {
             server: None,
             halted: Arc::default(),
             injecting: None,
+            administrating: None,
+            nested: nested(),
         };
+        if development.nested {
+            return development;
+        }
         // What was to end with the session before this one.
         if settings::DEV_SERVER.get() == 1 && settings::DEV_TIME.get() == SESSION {
             development.stop("server");
         }
-        if settings::DEV_INJECTION.get() == 1 && settings::DEV_INJECTION_TIME.get() == SESSION {
+        if settings::DEV_INJECTION.get() > 0 && settings::DEV_INJECTION_TIME.get() == SESSION {
             development.stop("injection");
+        }
+        if settings::DEV_ADMINISTRATOR.get() == 2
+            && settings::DEV_ADMINISTRATOR_TIME.get() == SESSION
+        {
+            development.stop("administrator");
         }
         development
     }
@@ -370,7 +479,7 @@ impl Development {
 
     /// Starts and ends the server and what has a time, as the settings say.
     pub fn sync(&mut self) {
-        let on = settings::DEVELOPMENT.get() == 1;
+        let on = settings::DEVELOPMENT.get() == 1 && !self.nested;
         let wanted = on && settings::DEV_SERVER.get() == 1 && !self.halted.load(Ordering::Relaxed);
         match &self.server {
             None if wanted => match self.listen() {
@@ -393,13 +502,24 @@ impl Development {
             }
             _ => {}
         }
-        if on && settings::DEV_INJECTION.get() == 1 {
+        if on && settings::DEV_INJECTION.get() > 0 {
             let since = *self.injecting.get_or_insert_with(Instant::now);
             if lasts(&settings::DEV_INJECTION_TIME).is_some_and(|time| since.elapsed() >= time) {
                 self.stop_injection();
             }
         } else {
             self.injecting = None;
+        }
+        if on && settings::DEV_ADMINISTRATOR.get() == 2 {
+            let since = *self.administrating.get_or_insert_with(Instant::now);
+            if lasts(&settings::DEV_ADMINISTRATOR_TIME).is_some_and(|time| since.elapsed() >= time)
+            {
+                log_line(&self.shared, "Lume", "Administrator", "its time ended", "");
+                self.stop("administrator");
+                self.changed();
+            }
+        } else {
+            self.administrating = None;
         }
     }
 
@@ -482,12 +602,12 @@ impl Development {
     }
 
     fn stop(&self, what: &'static str) {
-        let setting = if what == "server" {
-            &settings::DEV_SERVER
-        } else {
-            &settings::DEV_INJECTION
-        };
-        setting.set(0);
+        match what {
+            "server" => settings::DEV_SERVER.set(0),
+            "injection" => settings::DEV_INJECTION.set(0),
+            // Each command needs the password again.
+            _ => settings::DEV_ADMINISTRATOR.set(1),
+        }
         thread::spawn(move || match elevated(&["stop".into(), what.into()]) {
             Ok(true) => {}
             answer => eprintln!("{what} may be on in the next session: {answer:?}"),
@@ -499,7 +619,8 @@ impl Development {
     pub fn save(&self, wanted: Vec<(String, usize)>) {
         let inject = wanted
             .iter()
-            .any(|(key, value)| key == settings::DEV_INJECTION.key && *value == 1);
+            .find(|(key, value)| key == settings::DEV_INJECTION.key && *value > 0)
+            .map(|(_, value)| value.to_string());
         let stop = wanted
             .iter()
             .any(|(key, value)| key == settings::DEV_INJECTION.key && *value == 0);
@@ -514,13 +635,38 @@ impl Development {
             if stop {
                 fine &= matches!(elevated(&["stop".into(), "injection".into()]), Ok(true));
             }
-            if fine && inject {
-                fine = matches!(elevated(&["inject".into()]), Ok(true));
+            if fine && let Some(level) = inject {
+                fine = matches!(elevated(&["inject".into(), level]), Ok(true));
             }
             if fine {
                 halted.store(false, Ordering::Relaxed);
             } else {
                 eprintln!("the permissions of assistants did not change");
+            }
+            read();
+            lock(&shared).revision += 1;
+            wake();
+        });
+    }
+
+    /// Lets a program connect without a question from now on, or asks again.
+    /// Only the first needs the password.
+    pub fn mark_game(&self, app: String, offline: bool) {
+        let verb = if offline { "game" } else { "forget-game" };
+        self.list(verb, app);
+    }
+
+    pub fn remember(&self, program: String, remembered: bool) {
+        let verb = if remembered { "accept" } else { "forget" };
+        self.list(verb, program);
+    }
+
+    /// Changes one of the lists of the file of root's, aside.
+    fn list(&self, verb: &'static str, value: String) {
+        let shared = self.shared.clone();
+        thread::spawn(move || {
+            if !matches!(elevated(&[verb.into(), value]), Ok(true)) {
+                eprintln!("a list of the assistants did not change");
             }
             read();
             lock(&shared).revision += 1;
@@ -689,12 +835,73 @@ fn name_of(pid: i32) -> String {
     name.chars().filter(|c| !c.is_control()).take(40).collect()
 }
 
+/// The requests of a program still without an answer, by what it calls them.
+type Open = Arc<Mutex<HashMap<String, Arc<Ticket>>>>;
+
+/// Programs that run others, which are the ones to remember.
+const RUNNERS: [&str; 10] = [
+    "node", "bun", "deno", "python", "ruby", "perl", "bash", "sh", "zsh", "fish",
+];
+
+/// The path of the program that started `lume-mcp`. Without what changes with
+/// every update, or it would be asked about again after each.
+fn program_of(pid: i32) -> Option<String> {
+    let link = |pid: i32| fs::read_link(format!("/proc/{pid}/exe")).ok();
+    let mut pid = pid;
+    let mut path = link(pid)?;
+    if path.file_name().is_some_and(|name| name == "lume-mcp") {
+        pid = parent_of(pid)?;
+        path = link(pid)?;
+    }
+    let name = path.file_name()?.to_str()?;
+    let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if RUNNERS.contains(&bare) {
+        let line = fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+        let script = line
+            .split(|byte| *byte == 0)
+            .skip(1)
+            .find(|part| !part.starts_with(b"-"))?;
+        let script = PathBuf::from(std::str::from_utf8(script).ok()?);
+        path = if script.is_absolute() {
+            script
+        } else {
+            fs::read_link(format!("/proc/{pid}/cwd")).ok()?.join(script)
+        };
+        if !path.is_file() {
+            return None;
+        }
+    }
+    lasting(path.to_str()?)
+}
+
+/// A path with `*` for the folders that are a version.
+fn lasting(path: &str) -> Option<String> {
+    let version = |part: &str| {
+        let digits = part.chars().filter(char::is_ascii_digit).count();
+        let numbered = part.starts_with(|c: char| c.is_ascii_digit())
+            && part.contains('.')
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-+".contains(c));
+        let hash = part.len() >= 8 && digits > 0 && part.chars().all(|c| c.is_ascii_hexdigit());
+        numbered || hash
+    };
+    let parts: Vec<&str> = path
+        .split('/')
+        .map(|part| if version(part) { "*" } else { part })
+        .collect();
+    let path = parts.join("/");
+    // As the helper wants it. A program replaced since it started is not known.
+    let plain = !path.contains(|c: char| c.is_control()) && !path.ends_with(" (deleted)");
+    (plain && path.len() <= 400).then_some(path)
+}
+
 /// Talks to one program until it leaves: a line of JSON for each request, and
-/// one for each answer.
+/// one for each answer, in the order in which they are ready.
 fn serve(
     id: u32,
     stream: UnixStream,
-    shared: &Mutex<Shared>,
+    shared: &Arc<Mutex<Shared>>,
     sender: &mpsc::Sender<Event>,
 ) -> io::Result<()> {
     let peer = rustix::net::sockopt::socket_peercred(&stream)?;
@@ -712,6 +919,7 @@ fn serve(
             id,
             pid: peer.pid.as_raw_nonzero().get(),
             name: name_of(peer.pid.as_raw_nonzero().get()),
+            program: program_of(peer.pid.as_raw_nonzero().get()),
             since: Instant::now(),
             last: String::new(),
             stream: Arc::new(stream.try_clone()?),
@@ -719,6 +927,54 @@ fn serve(
         shared.revision += 1;
     }
     wake();
+    let open = Open::default();
+    let (reply, replies) = mpsc::channel();
+    // Ends with the last request, which may outlive the connection.
+    let (known, waited) = (shared.clone(), open.clone());
+    thread::spawn(move || send_replies(id, writer, &replies, &known, &waited));
+    let result = listen_to(id, stream, &open, &reply, sender);
+    for ticket in open_of(&open).values() {
+        ticket.cancel();
+    }
+    result
+}
+
+fn open_of(open: &Open) -> MutexGuard<'_, HashMap<String, Arc<Ticket>>> {
+    open.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Writes answers in a thread, so that a slow program holds nothing else.
+fn send_replies(
+    client: u32,
+    mut writer: UnixStream,
+    replies: &mpsc::Receiver<Reply>,
+    shared: &Mutex<Shared>,
+    open: &Open,
+) {
+    for reply in replies {
+        open_of(open).remove(&reply.id.to_string());
+        let mut answer = reply.answer;
+        let error = answer["error"].as_str().unwrap_or_default();
+        let result = if error.is_empty() { "done" } else { "refused" };
+        if !reply.told.is_empty() {
+            note(shared, client, &reply.told, result, error);
+        }
+        answer["id"] = reply.id;
+        if writeln!(writer, "{answer}").is_err() || answer["closed"] == true {
+            let _ = writer.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
+fn listen_to(
+    client: u32,
+    stream: UnixStream,
+    open: &Open,
+    reply: &mpsc::Sender<Reply>,
+    sender: &mpsc::Sender<Event>,
+) -> io::Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
     let mut reader = BufReader::new(stream);
     loop {
         let mut line = Vec::new();
@@ -729,54 +985,65 @@ fn serve(
         if line.last() != Some(&b'\n') {
             return Err(io::Error::other("a request was too long"));
         }
-        let request: Option<Value> = serde_json::from_slice(&line).ok();
-        let tool = request
-            .as_ref()
-            .and_then(|request| request["tool"].as_str().map(str::to_string));
-        let (Some(request), Some(tool)) = (request, tool) else {
-            writeln!(writer, "{}", json!({ "error": "not a request" }))?;
+        let mut message = serde_json::from_slice(&line)
+            .ok()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        if let Some(cancelled) = message.get("cancel") {
+            if let Some(ticket) = open_of(open).get(&cancelled.to_string()) {
+                ticket.cancel();
+            }
+            let _ = sender.send(Event::Cancelled);
+            wake();
+            continue;
+        }
+        let refuse = |id: Value, reason: &str| {
+            let _ = reply.send(Reply {
+                id,
+                told: String::new(),
+                answer: json!({ "error": reason }),
+            });
+        };
+        let id = message["id"].take();
+        let Some(tool) = message["tool"].as_str().map(str::to_string) else {
+            refuse(id, "not a request");
             continue;
         };
-        let told = summary(&tool, &request["arguments"]);
-        let (reply, answer) = mpsc::channel();
+        // One that says no name has one of its own here, to be cancelled with
+        // the connection.
+        let name = if id.is_null() {
+            format!("unnamed {}", NEXT.fetch_add(1, Ordering::Relaxed))
+        } else {
+            id.to_string()
+        };
+        let ticket = Arc::<Ticket>::default();
+        let full = {
+            let mut open = open_of(open);
+            open.retain(|_, ticket| !ticket.done());
+            let full = open.len() >= OPEN || open.contains_key(&name);
+            if !full {
+                open.insert(name, ticket.clone());
+            }
+            full
+        };
+        if full {
+            refuse(id, "too many requests at once");
+            continue;
+        }
         let asked = Event::Asked(Request {
-            client: id,
+            client,
             tool,
-            arguments: request["arguments"].clone(),
-            reply,
+            arguments: message["arguments"].take(),
+            ticket,
+            since: Instant::now(),
+            id,
+            reply: reply.clone(),
         });
         if sender.send(asked).is_err() {
             return Ok(());
         }
         wake();
-        let answer = loop {
-            match answer.recv_timeout(Duration::from_millis(500)) {
-                Ok(answer) => break answer,
-                Err(mpsc::RecvTimeoutError::Timeout) if gone(&writer) => return Ok(()),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    break json!({ "error": "Lume did not answer" });
-                }
-            }
-        };
-        let error = answer["error"].as_str().unwrap_or_default();
-        let result = if error.is_empty() { "done" } else { "refused" };
-        note(shared, id, &told, result, error);
-        writeln!(writer, "{answer}")?;
-        if answer["closed"] == true {
-            return Ok(());
-        }
     }
-}
-
-/// Whether the other side closed, while a question about it is open.
-fn gone(stream: &UnixStream) -> bool {
-    use rustix::net::{RecvFlags, recv};
-    let mut byte = [0u8; 1];
-    matches!(
-        recv(stream, &mut byte, RecvFlags::PEEK | RecvFlags::DONTWAIT),
-        Ok((_, 0))
-    )
 }
 
 #[cfg(test)]
@@ -790,10 +1057,7 @@ mod tests {
             assert!(guarded(entry.2.key), "{}", entry.2.key);
         }
         assert_eq!(PERMISSIONS[INJECTION].0, Permission::Injection);
-        // Never simply allowed.
-        for permission in [Permission::Injection, Permission::Administrator] {
-            assert_eq!(PERMISSIONS[permission.index()].2.max, 1);
-        }
+        assert!(PERMISSIONS.iter().all(|entry| entry.2.max == 2));
         assert!(guarded("development") && !guarded("theme"));
     }
 
@@ -812,9 +1076,37 @@ mod tests {
 
     #[test]
     fn nonsense_in_the_file_is_off() {
-        assert_eq!(value_in("logs=2\nstate=1\n", "state"), 1);
-        assert_eq!(value_in("logs=2\nstate=x\n", "state"), 0);
-        assert_eq!(value_in("", "on"), 0);
+        assert_eq!(value_in("logs=2\nstate=1\n", "state"), Some(1));
+        assert_eq!(value_in("logs=2\nstate=x\n", "state"), None);
+        assert_eq!(value_in("", "on"), None);
+        for (key, setting) in values() {
+            // Without a line, the administrator is not allowed without an end.
+            let ends = key == "administrator-time";
+            assert_eq!(
+                setting.default_value(),
+                if ends { SESSION } else { 0 },
+                "{key}"
+            );
+        }
+        let programs = programs_in("program=/usr/bin/a b\non=1\nprogram=relative\n");
+        assert_eq!(programs, ["/usr/bin/a b"]);
+    }
+
+    #[test]
+    fn a_program_is_the_same_after_an_update() {
+        let claude = "/home/a/.config/Claude/claude-code/2.1.358/b6c7bb2d1f4e/claude";
+        assert_eq!(
+            lasting(claude).unwrap(),
+            "/home/a/.config/Claude/claude-code/*/*/claude"
+        );
+        assert_eq!(
+            lasting("/usr/bin/python3.14").unwrap(),
+            "/usr/bin/python3.14"
+        );
+        assert_eq!(lasting("/opt/deadbeef/x").unwrap(), "/opt/deadbeef/x");
+        assert!(lasting("/usr/bin/a (deleted)").is_none());
+        assert!(lasting("/usr/bin/a\nb").is_none());
+        assert!(program_of(std::process::id() as i32).is_some());
     }
 
     #[test]
@@ -824,7 +1116,7 @@ mod tests {
         let (mut mine, theirs) = UnixStream::pair().unwrap();
         let known = shared.clone();
         let server = thread::spawn(move || serve(7, theirs, &known, &sender));
-        mine.write_all(b"nonsense\n{\"tool\":\"windows\",\"arguments\":{\"a\":1}}\n")
+        mine.write_all(b"[1]\n{\"tool\":\"windows\",\"arguments\":{\"a\":1}}\n")
             .unwrap();
         let Event::Asked(request) = events.recv().unwrap() else {
             panic!("it left");
@@ -836,12 +1128,34 @@ mod tests {
         let mut lines = BufReader::new(mine.try_clone().unwrap()).lines();
         assert!(lines.next().unwrap().unwrap().contains("not a request"));
         assert!(lines.next().unwrap().unwrap().contains("no"));
+        // Several at once, answered in another order, each with its name.
+        mine.write_all(
+            b"{\"id\":1,\"tool\":\"wait\"}\n{\"id\":2,\"tool\":\"state\"}\n{\"cancel\":1}\n",
+        )
+        .unwrap();
+        let asked = || match events.recv().unwrap() {
+            Event::Asked(request) => request,
+            _ => panic!("not a request"),
+        };
+        let (first, second) = (asked(), asked());
+        second.answer("two".into());
+        assert_eq!(
+            serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap(),
+            json!({ "id": 2, "ok": "two" })
+        );
+        assert!(matches!(events.recv().unwrap(), Event::Cancelled));
+        assert!(first.ticket.cancelled() && !second.ticket.cancelled());
+        drop(first);
+        assert!(lines.next().unwrap().unwrap().contains("did not answer"));
         // It leaves in the middle of a question.
         mine.write_all(b"{\"tool\":\"screenshot\"}\n").unwrap();
-        let held = events.recv().unwrap();
+        let Event::Asked(held) = events.recv().unwrap() else {
+            panic!("it left");
+        };
         mine.shutdown(std::net::Shutdown::Both).unwrap();
         drop((mine, lines));
         server.join().unwrap().unwrap();
+        assert!(held.ticket.cancelled());
         drop(held);
     }
 }

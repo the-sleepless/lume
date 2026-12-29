@@ -12,7 +12,7 @@ use smithay::{
     backend::input::{
         Axis, AxisRelativeDirection, AxisSource, ButtonState, Device, DeviceCapability, Event,
         InputBackend, InputEvent, KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent,
-        PointerButtonEvent, UnusedEvent,
+        PointerButtonEvent, PointerMotionEvent, UnusedEvent,
     },
     desktop::Window,
     input::keyboard::{Keysym, xkb},
@@ -23,6 +23,7 @@ use smithay::{
 
 use crate::{
     core::{
+        loan::AROUND,
         typing::{Keys, RETURN, TAB, american, inserting},
         wake::wake,
         xwayland::{Focus, surface_of},
@@ -53,11 +54,19 @@ const SHIFT: u32 = 42;
 /// some applications also look at where a key is.
 const PLACES: [std::ops::RangeInclusive<u32>; 4] = [2..=11, 16..=27, 30..=41, 43..=53];
 /// Keys sent in one frame, so that a long text can be stopped.
-const BURST: usize = 60;
+pub const BURST: usize = 60;
 /// How long an application may take to say that its field takes text.
 const FIELD: Duration = Duration::from_millis(250);
 /// A paste is read a little after the keys.
 const PASTE: Duration = Duration::from_millis(500);
+/// A text that the user interrupts has to end some time.
+const LONG: Duration = Duration::from_secs(60);
+/// A turn of the camera, unless a time is given, and the longest of it and of
+/// keys that are held, in seconds.
+const LOOK: f64 = 0.3;
+const HELD: f64 = 10.0;
+/// The most a mouse moves in one look, in its own counts.
+const FAR: f64 = 100_000.0;
 
 /// Where events of assistants come from.
 pub struct Assistant;
@@ -106,6 +115,26 @@ impl<T> Event<Assistant> for Moment<T> {
 pub struct Key(u32, bool);
 pub struct Button(u32, bool);
 pub struct Turn(Axis, f64);
+/// A movement of the mouse, as a mouse tells it.
+pub struct Motion(f64, f64);
+
+impl PointerMotionEvent<Assistant> for Moment<Motion> {
+    fn delta_x(&self) -> f64 {
+        self.1.0
+    }
+
+    fn delta_y(&self) -> f64 {
+        self.1.1
+    }
+
+    fn delta_x_unaccel(&self) -> f64 {
+        self.1.0
+    }
+
+    fn delta_y_unaccel(&self) -> f64 {
+        self.1.1
+    }
+}
 
 impl KeyboardKeyEvent<Assistant> for Moment<Key> {
     fn key_code(&self) -> Keycode {
@@ -163,7 +192,7 @@ impl InputBackend for Assistant {
     type KeyboardKeyEvent = Moment<Key>;
     type PointerAxisEvent = Moment<Turn>;
     type PointerButtonEvent = Moment<Button>;
-    type PointerMotionEvent = UnusedEvent;
+    type PointerMotionEvent = Moment<Motion>;
     type PointerMotionAbsoluteEvent = UnusedEvent;
     type GestureSwipeBeginEvent = UnusedEvent;
     type GestureSwipeUpdateEvent = UnusedEvent;
@@ -192,6 +221,8 @@ pub enum Step {
     Move(Point<f64, Logical>, u32),
     Button(u32, bool),
     Turn(bool, f64),
+    /// Moves the mouse by so much, over so long, wherever the cursor is.
+    Look(f64, f64, Duration),
     Key(u32, bool),
     Keymap(String),
     /// Writes a text the best way for the field in front.
@@ -212,6 +243,8 @@ pub struct Gesture {
     request: Request,
     steps: VecDeque<Step>,
     glide: Option<(Point<f64, Logical>, u32)>,
+    /// When a look began, and how much of it was moved.
+    look: Option<(Instant, f64, f64)>,
     until: Option<Instant>,
     /// What is pressed, to let go of if it stops half way.
     keys: Vec<u32>,
@@ -221,12 +254,30 @@ pub struct Gesture {
     entered: bool,
     /// The only window that may get what is written.
     target: Option<Window>,
+    /// The keyboard is with the user again, for a while.
+    paused: bool,
+    drained: bool,
     before: Windows,
+}
+
+impl Gesture {
+    /// Whether it can stop here and go on later: nothing is pressed, and what
+    /// is left are keys.
+    fn can_pause(&self) -> bool {
+        let keys = |step: &Step| matches!(step, Step::Key(..) | Step::Wait(_));
+        self.keys.is_empty()
+            && self.buttons.is_empty()
+            && !self.foreign
+            && self.steps.len() > BURST
+            && self.steps.iter().all(keys)
+    }
 }
 
 /// An answer that waits for windows to react.
 pub struct Settling {
     request: Request,
+    /// Where something was done, when it was not the window in front.
+    behind: Option<u32>,
     before: Windows,
     since: Instant,
     until: Instant,
@@ -235,6 +286,10 @@ pub struct Settling {
 }
 
 impl Settling {
+    pub fn cancelled(&self) -> bool {
+        self.request.ticket.cancelled()
+    }
+
     /// Whether the window in front, which last drew at `drawn`, has reacted.
     fn done(&self, drawn: Option<Instant>, now: Instant) -> bool {
         let quiet = drawn.is_some_and(|drawn| drawn > self.since && now >= drawn + QUIET);
@@ -282,6 +337,7 @@ pub fn combination(
         "ctrl" | "control" => "Control_L".to_string(),
         "alt" => "Alt_L".to_string(),
         "super" | "meta" | "win" => "Super_L".to_string(),
+        "shift" => "Shift_L".to_string(),
         // Shift is held by name, not by writing a capital letter.
         letter if letter.chars().count() == 1 => letter.to_string(),
         _ => key.to_string(),
@@ -368,6 +424,29 @@ fn point(value: &Value) -> Option<Point<f64, Logical>> {
     Some((numbers[0].as_f64()?, numbers[1].as_f64()?).into())
 }
 
+fn seconds(value: &Value, otherwise: f64) -> Result<Duration, String> {
+    let seconds = match value {
+        Value::Null => otherwise,
+        value => value
+            .as_f64()
+            .filter(|seconds| (0.0..=HELD).contains(seconds))
+            .ok_or(format!("from 0 to {HELD} seconds"))?,
+    };
+    Ok(Duration::from_secs_f64(seconds))
+}
+
+/// The keys of several combinations pressed together, with `inside` done while
+/// they are down.
+pub fn holding(combined: Vec<Step>, inside: Vec<Step>) -> Vec<Step> {
+    let (mut down, mut up): (Vec<Step>, Vec<Step>) = combined
+        .into_iter()
+        .partition(|step| matches!(step, Step::Key(_, true)));
+    up.reverse();
+    down.extend(inside);
+    down.extend(up);
+    down
+}
+
 fn button_of(arguments: &Value) -> Result<u32, String> {
     match arguments["button"].as_str().unwrap_or("left") {
         "left" => Ok(0x110),
@@ -390,7 +469,7 @@ pub fn click(at: Option<Point<f64, Logical>>, button: u32, times: u64) -> Vec<St
     steps
 }
 
-fn pointer_steps(arguments: &Value) -> Result<Vec<Step>, String> {
+pub fn pointer_steps(arguments: &Value) -> Result<Vec<Step>, String> {
     let at = match &arguments["at"] {
         Value::Null => None,
         value => Some(point(value).ok_or("at is [x, y]")?),
@@ -398,6 +477,13 @@ fn pointer_steps(arguments: &Value) -> Result<Vec<Step>, String> {
     let button = button_of(arguments)?;
     Ok(match arguments["action"].as_str().unwrap_or_default() {
         "move" => vec![glide(at.ok_or("move needs at")?)],
+        "look" => {
+            let by = point(&arguments["by"])
+                .filter(|by| by.x.abs() <= FAR && by.y.abs() <= FAR)
+                .ok_or("look needs by: [right, down], in counts of a mouse")?;
+            let over = seconds(&arguments["seconds"], LOOK)?;
+            vec![Step::Look(by.x, by.y, over)]
+        }
         "click" => click(at, button, 1),
         "double" => click(at, button, 2),
         "drag" => {
@@ -422,7 +508,7 @@ fn pointer_steps(arguments: &Value) -> Result<Vec<Step>, String> {
                 .chain((0..by.unsigned_abs()).map(|_| Step::Turn(across, step)))
                 .collect()
         }
-        _ => return Err("action is move, click, double, drag or scroll".into()),
+        _ => return Err("action is move, click, double, drag, scroll or look".into()),
     })
 }
 
@@ -438,6 +524,13 @@ impl Lume {
     /// An event of a device of the user. While an action is forced, only keys go
     /// on, to where `on_key` keeps the ones that end it.
     pub fn user_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        if !self.input_forced()
+            && let InputEvent::Keyboard { event } = &event
+            && self.keep_key(event.key_code().raw() - 8, event.state())
+        {
+            self.assistants.theirs = Some(Instant::now());
+            return;
+        }
         if self.input_forced() {
             match event {
                 InputEvent::Keyboard { .. }
@@ -461,9 +554,11 @@ impl Lume {
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
         ) {
             self.assistants.theirs = Some(Instant::now());
+            self.user_comes(matches!(event, InputEvent::Keyboard { .. }));
             // Before their event does anything: what was held must not follow it.
             if let Some(mut gesture) = self.assistants.gesture.take() {
                 self.let_go(&mut gesture);
+                self.end_loan();
                 gesture
                     .request
                     .refuse("the user took the mouse or keyboard, so this stopped half way");
@@ -508,10 +603,23 @@ impl Lume {
     pub fn plan(&mut self, request: &Request) -> Result<Vec<Step>, String> {
         let arguments = &request.arguments;
         match request.tool.as_str() {
-            "pointer" => pointer_steps(arguments),
+            "pointer" => {
+                let steps = pointer_steps(arguments)?;
+                match arguments["keys"].as_str() {
+                    Some(keys) if arguments["action"] == "look" => {
+                        Ok(holding(self.press(keys)?, steps))
+                    }
+                    Some(_) => Err("keys only go with look".into()),
+                    None => Ok(steps),
+                }
+            }
             "keys" => {
                 let keys = arguments["keys"].as_str().ok_or("keys is needed")?;
-                self.press(keys)
+                if arguments["hold"].is_null() {
+                    return self.press(keys);
+                }
+                let time = seconds(&arguments["hold"], 0.0)?;
+                Ok(holding(self.press(keys)?, vec![Step::Wait(time)]))
             }
             "text" => {
                 let text = arguments["text"].as_str().ok_or("text is needed")?;
@@ -617,20 +725,27 @@ impl Lume {
         if self.assistants.gesture.is_some() {
             return request.refuse("another action is still going on");
         }
-        if !request.forced() && self.user_is_busy() {
+        // During a loan, what the user types is kept for them.
+        if !request.forced() && self.assistants.loan.is_none() && self.user_is_busy() {
             return request.refuse(BUSY);
         }
-        let before = self.windows_now();
+        let before = match &self.assistants.loan {
+            Some(loan) => loan.before.clone(),
+            None => self.windows_now(),
+        };
         self.assistants.gesture = Some(Gesture {
             request,
-            steps: steps.into(),
+            steps: self.around(steps).into(),
             glide: None,
+            look: None,
             until: None,
             keys: Vec::new(),
             buttons: Vec::new(),
             foreign: false,
             entered: false,
             target,
+            paused: false,
+            drained: false,
             before,
         });
         wake();
@@ -655,6 +770,41 @@ impl Lume {
             return;
         }
         gesture.until = None;
+        if gesture.paused {
+            // The user got their keyboard back in the middle of a long text.
+            let window = gesture.target.clone();
+            let waited = gesture.request.since.elapsed();
+            if self.user_is_busy() || self.user_holds() {
+                if waited > LONG {
+                    self.let_go(&mut gesture);
+                    return gesture.request.refuse(BUSY);
+                }
+                self.assistants.gesture = Some(gesture);
+                return;
+            }
+            if let Some(window) = window
+                && let Err(error) = self.lend(&gesture.request, &window, false)
+            {
+                self.let_go(&mut gesture);
+                return gesture.request.refuse(&error);
+            }
+            gesture.paused = false;
+            gesture.until = Some(Instant::now() + AROUND);
+            self.assistants.gesture = Some(gesture);
+            return;
+        }
+        if self.is_missed() && gesture.target.is_some() && gesture.can_pause() {
+            if gesture.drained {
+                (gesture.paused, gesture.drained) = (true, false);
+                self.end_loan();
+            } else {
+                // The window still has to get the last keys.
+                gesture.drained = true;
+                gesture.until = Some(Instant::now() + AROUND);
+            }
+            self.assistants.gesture = Some(gesture);
+            return;
+        }
         let mut burst = 0;
         while let Some(step) = gesture.steps.pop_front() {
             burst += 1;
@@ -682,7 +832,23 @@ impl Lume {
             }
         }
         self.let_go(&mut gesture);
-        self.settle(gesture.request, gesture.before, None);
+        let lent = self
+            .assistants
+            .loan
+            .as_ref()
+            .map(|loan| loan.window.clone());
+        self.end_loan();
+        match lent {
+            Some(window) => self.settle_behind(gesture.request, gesture.before, &window),
+            None => self.settle(gesture.request, gesture.before, None),
+        }
+    }
+
+    /// A key of the user that waited, as if they pressed it now.
+    pub fn type_again(&mut self, code: u32, down: bool) {
+        let time = self.start_time.elapsed().as_micros() as u64;
+        let event = Moment(time, Key(code, down));
+        self.process_input_event::<Assistant>(InputEvent::Keyboard { event });
     }
 
     /// Does a step, or a part of it. Returns whether the rest waits for the
@@ -742,6 +908,24 @@ impl Lume {
                 let event = Moment(time, Key(code, down));
                 self.process_input_event::<Assistant>(InputEvent::Keyboard { event });
             }
+            Step::Look(x, y, over) => {
+                let (since, moved_x, moved_y) =
+                    gesture.look.take().unwrap_or((Instant::now(), 0.0, 0.0));
+                let part = match over.is_zero() {
+                    true => 1.0,
+                    false => (since.elapsed().as_secs_f64() / over.as_secs_f64()).min(1.0),
+                };
+                let motion = Motion(x * part - moved_x, y * part - moved_y);
+                if motion.0 != 0.0 || motion.1 != 0.0 {
+                    let event = Moment(time, motion);
+                    self.process_input_event::<Assistant>(InputEvent::PointerMotion { event });
+                }
+                if part < 1.0 {
+                    gesture.look = Some((since, x * part, y * part));
+                    gesture.steps.push_front(step);
+                }
+                return Ok(true);
+            }
             Step::Keymap(keymap) => {
                 if let Some(keyboard) = self.seat.get_keyboard() {
                     gesture.foreign = true;
@@ -792,6 +976,17 @@ impl Lume {
         Ok(false)
     }
 
+    pub fn drop_cancelled_gesture(&mut self) {
+        // A loan ends with it, in `advance_loan`.
+        if let Some(mut gesture) = self
+            .assistants
+            .gesture
+            .take_if(|gesture| gesture.request.ticket.cancelled())
+        {
+            self.let_go(&mut gesture);
+        }
+    }
+
     fn leave_field(&mut self, gesture: &mut Gesture) {
         if std::mem::take(&mut gesture.entered) {
             self.seat.text_input().leave();
@@ -818,7 +1013,7 @@ impl Lume {
     }
 
     /// Whether the keyboard is in this window, or in a popup of its program.
-    fn is_front(&self, window: &Window) -> bool {
+    pub fn is_front(&self, window: &Window) -> bool {
         if self.shell_has_keys() {
             return false;
         }
@@ -836,12 +1031,22 @@ impl Lume {
         let since = Instant::now();
         self.assistants.settling.push(Settling {
             request,
+            behind: None,
             before,
             since,
             until: since + opening.unwrap_or(SETTLE),
             opening: opening.is_some(),
         });
         wake();
+    }
+
+    /// The same, for what was done in a window that is not in front.
+    pub fn settle_behind(&mut self, request: Request, before: Windows, window: &Window) {
+        let id = self.assistants.known.id(window);
+        self.settle(request, before, None);
+        if let Some(settling) = self.assistants.settling.last_mut() {
+            settling.behind = Some(id);
+        }
     }
 
     /// A window drew, or a popup when it is none of them.
@@ -869,7 +1074,11 @@ impl Lume {
                 settling.until = clock + FIRST;
             }
             if settling.done(drawn, clock) {
-                settling.request.answer(changes(&settling.before, &now));
+                let mut told = changes(&settling.before, &now);
+                if let Some(id) = settling.behind {
+                    told["window"] = id.into();
+                }
+                settling.request.answer(told);
             } else {
                 waiting.push(settling);
             }
@@ -918,6 +1127,22 @@ mod tests {
             Keysym::F1 => (59, false),
             _ => return None,
         })
+    }
+
+    #[test]
+    fn keys_held_together_wrap_what_is_done() {
+        let pressed = |code| [Step::Key(code, true), Step::Key(code, false)];
+        let both: Vec<Step> = pressed(17).into_iter().chain(pressed(30)).collect();
+        let wait = Step::Wait(Duration::from_secs(1));
+        let held = holding(both, vec![wait.clone()]);
+        let expected = [
+            Step::Key(17, true),
+            Step::Key(30, true),
+            wait,
+            Step::Key(30, false),
+            Step::Key(17, false),
+        ];
+        assert_eq!(held, expected);
     }
 
     #[test]
@@ -997,6 +1222,7 @@ mod tests {
         let request = Request::for_test();
         let mut settling = Settling {
             request,
+            behind: None,
             before: (None, Vec::new()),
             since,
             until: since + SETTLE,

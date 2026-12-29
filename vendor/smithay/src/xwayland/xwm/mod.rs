@@ -2056,7 +2056,11 @@ where
                                     requestor = transfer.request.requestor,
                                     "Destroying stale transfer",
                                 );
-                                send_selection_notify_resp(&transfer.conn, &transfer.request, false)?;
+                                // One that already got its answer must not get another: the requestor
+                                // would take it for that of its next request.
+                                if transfer.token.is_some() && !transfer.incr {
+                                    send_selection_notify_resp(&transfer.conn, &transfer.request, false)?;
+                                }
                                 selection.outgoing.remove(i).destroy(loop_handle);
                             } else {
                                 i += 1;

@@ -9,6 +9,7 @@ use std::{
 
 use smithay::{
     desktop::Window,
+    desktop::find_popup_root_surface,
     input::keyboard::Keysym,
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
@@ -150,6 +151,16 @@ impl Lume {
 
     pub fn focused_window(&self) -> Option<Window> {
         self.window_for(&self.focused_surface()?)
+    }
+
+    /// The window with the keyboard, also while a menu of it has it.
+    pub fn front_window(&self) -> Option<Window> {
+        let surface = self.focused_surface()?;
+        let menu = self
+            .popups
+            .find_popup(&surface)
+            .and_then(|menu| find_popup_root_surface(&menu).ok());
+        self.window_for(&menu.unwrap_or(surface))
     }
 
     pub fn open_monitor(&mut self) {

@@ -5,6 +5,13 @@ pub fn installed(program: &str) -> bool {
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).exists()))
 }
 
+/// Whether this Lume is a window of another desktop.
+pub fn nested() -> bool {
+    ["WAYLAND_DISPLAY", "DISPLAY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some())
+}
+
 pub trait Detach {
     fn detach(&mut self) -> io::Result<u32>;
 }

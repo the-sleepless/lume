@@ -171,7 +171,6 @@ pub static FRAMEGEN_FPS_KIND: Setting = Setting::choice(
     &["Real | Generated", "Real", "Generated"],
 );
 const LEVELS: &[&str] = &["Off", "Ask", "Allow"];
-const ASKS: &[&str] = &["Off", "Ask"];
 const TIMES: &[&str] = &[
     "Never",
     "30 minutes",
@@ -194,8 +193,12 @@ pub static DEV_INPUT: Setting = Setting::choice("development-input", 0, LEVELS);
 pub static DEV_FORCE_INPUT: Setting = Setting::choice("development-force-input", 0, LEVELS);
 pub static DEV_SETTINGS: Setting = Setting::choice("development-settings", 0, LEVELS);
 pub static DEV_COMMANDS: Setting = Setting::choice("development-commands", 0, LEVELS);
-pub static DEV_INJECTION: Setting = Setting::choice("development-injection", 0, ASKS);
-pub static DEV_ADMINISTRATOR: Setting = Setting::choice("development-administrator", 0, ASKS);
+pub static DEV_INJECTION: Setting = Setting::choice("development-injection", 0, LEVELS);
+pub static DEV_ADMINISTRATOR: Setting = Setting::choice("development-administrator", 0, LEVELS);
+/// Allow for the administrator goes back to Ask. Until the session ends, unless
+/// the user wants more.
+pub static DEV_ADMINISTRATOR_TIME: Setting =
+    Setting::choice("development-administrator-time", 4, TIMES);
 
 /// What is done about new versions of the system.
 pub static UPDATES: Setting =
@@ -216,7 +219,7 @@ pub static MENU_VIEW: Setting = Setting::choice("menu-view", 0, &["List", "Grid"
 pub static MENU_PLACE: Setting = Setting::choice("menu-place", 0, &["At the button", "Centered"]);
 pub static MENU_NEW: Setting = Setting::choice("menu-new-apps", 1, &["No", "Yes"]);
 
-pub const ALL: [&Setting; 85] = [
+pub const ALL: [&Setting; 86] = [
     &UPDATES,
     &DEVELOPMENT,
     &DEV_SERVER,
@@ -233,6 +236,7 @@ pub const ALL: [&Setting; 85] = [
     &DEV_COMMANDS,
     &DEV_INJECTION,
     &DEV_ADMINISTRATOR,
+    &DEV_ADMINISTRATOR_TIME,
     &FRAMEGEN_QUALITY,
     &FRAMEGEN_VSYNC,
     &FRAMEGEN,

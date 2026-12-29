@@ -2,7 +2,7 @@
 //! another program. Each is shown whole before it is accepted.
 
 use std::{
-    io::Read,
+    io::{Read, Write},
     os::unix::process::CommandExt,
     path::Path,
     process::{Command, ExitStatus, Stdio},
@@ -14,20 +14,30 @@ use serde_json::{Value, json};
 use smithay::desktop::Window;
 
 use crate::{
+    core::framegen,
     core::tools::SECRET,
-    services::{development::Request, process::installed},
+    services::{
+        apps,
+        development::{self, HELPER, Permission, Request, Ticket},
+        process::installed,
+    },
     shell::decor::title_and_app,
     state::Lume,
 };
 
 const SECONDS: u64 = 20;
-const MOST_SECONDS: u64 = 120;
+/// `lume-mcp` keeps those that the assistant waits for much shorter.
+const MOST_SECONDS: u64 = 3600;
 /// The end of the output that is told.
 const TOLD: usize = 12_000;
 /// What fits, whole, in a question.
 const LONGEST: usize = 700;
 const MOST_LINES: usize = 12;
+/// What fits in a pipe, with room to spare.
+const LONGEST_AS_ROOT: usize = 60_000;
 const GDB: &str = "/usr/bin/gdb";
+/// The category of games, in `apps::CATEGORIES`.
+const GAMES: usize = 0;
 
 /// Programs that keep logins, by a part of their name.
 const BROWSERS: [&str; 13] = [
@@ -113,27 +123,79 @@ fn keeps_logins(names: &str) -> bool {
         .any(|name| names.contains(name))
 }
 
+/// Programs that run games, by a part of their names.
+const RUNNERS: [&str; 6] = ["steam", "wine", "proton", ".exe", "gamescope", "lutris"];
+
 impl Lume {
+    /// Whether something is a game, as far as it can be told: by what runs it,
+    /// by its entry in the menu, or by being marked for frame generation.
+    fn is_game(&self, app: &str, names: &str) -> bool {
+        let names = names.to_lowercase();
+        let keys = self.framegen_keys(app);
+        RUNNERS.iter().any(|runner| names.contains(runner))
+            || self.framegen_marked(app)
+            || apps::list().iter().any(|entry| {
+                entry.category == GAMES
+                    && keys.iter().any(|key| {
+                        *key == framegen::key_of(entry)
+                            || *key == entry.id.trim_end_matches(".desktop")
+                    })
+            })
+    }
+
+    fn is_offline_game(&self, app: &str) -> bool {
+        let marked = development::games();
+        self.framegen_keys(app)
+            .iter()
+            .any(|key| marked.contains(key))
+    }
+
     /// Runs what was accepted. The answer comes from a thread.
     pub fn run_command_for(&mut self, request: Request) {
         let command = request.arguments["command"].as_str().unwrap_or_default();
-        let mut run = if request.tool == "admin" {
-            let mut run = self.client_command("pkexec");
-            run.args(["/bin/sh", "-c", command]);
-            run
+        let elevated = request.tool == "admin";
+        let allowed = Permission::Administrator.level() == 2;
+        let mut run = if elevated {
+            match self.as_root(command) {
+                Ok(run) => run,
+                Err(error) => return request.refuse(&error),
+            }
         } else {
             let mut run = self.client_command("sh");
             run.args(["-c", command]);
-            run
+            Run {
+                command: run,
+                root: None,
+            }
         };
         if let Some(home) = std::env::home_dir() {
-            run.current_dir(home);
+            run.command.current_dir(home);
         }
         let seconds = request.arguments["seconds"].as_u64().unwrap_or(SECONDS);
         // The password takes time too.
-        let extra = if request.tool == "admin" { 60 } else { 0 };
+        let extra = if elevated && !allowed { 60 } else { 0 };
         let limit = Duration::from_secs(seconds.clamp(1, MOST_SECONDS) + extra);
         thread::spawn(move || answer(&request, run, limit));
+    }
+
+    /// A command as root, with the password unless the user allowed it without.
+    /// The helper decides that again by itself, from the file of root's.
+    fn as_root(&self, command: &str) -> Result<Run, String> {
+        if command.trim().is_empty() {
+            return Err("command is needed".into());
+        }
+        if command.len() > LONGEST_AS_ROOT {
+            return Err("the command is too long: put it in a file and run that".into());
+        }
+        let allowed = Permission::Administrator.level() == 2;
+        let mut run = self.client_command("pkexec");
+        run.arg(HELPER)
+            .arg(if allowed { "admin" } else { "ask" })
+            .arg(command.len().to_string());
+        Ok(Run {
+            command: run,
+            root: Some(command.to_string()),
+        })
     }
 
     pub fn inject(&mut self, request: Request) {
@@ -145,8 +207,9 @@ impl Lume {
         }
     }
 
-    fn injection(&mut self, request: &Request) -> Result<Command, String> {
-        let private = "never into browsers, password managers, games or Lume itself";
+    fn injection(&mut self, request: &Request) -> Result<Run, String> {
+        let private = "never into browsers, password managers or Lume itself";
+        let online = "only into games that the user marked as offline, in Settings > Developer";
         let library = request.arguments["library"].as_str().unwrap_or_default();
         library_fits(library)?;
         if let Some(app) = request.arguments["app"].as_str() {
@@ -157,14 +220,21 @@ impl Lume {
             let (exec, _) = self.shell.menu.app(index);
             let exec = exec.to_string();
             let bare = id.trim_end_matches(".desktop").to_string();
-            if keeps_logins(&format!("{id} {exec}")) || self.framegen_marked(&bare) {
+            let names = format!("{id} {exec}");
+            if keeps_logins(&names) {
                 return Err(private.into());
+            }
+            if self.is_game(&bare, &names) && !self.is_offline_game(&bare) {
+                return Err(online.into());
             }
             // Detached, so that the application does not end with this command.
             let mut run = self.app_command(&bare, "env");
             run.arg(format!("LD_PRELOAD={library}"))
                 .args(["setsid", "--fork", "sh", "-c", &exec]);
-            return Ok(run);
+            return Ok(Run {
+                command: run,
+                root: None,
+            });
         }
         let id = request.arguments["window"].as_u64().unwrap_or(0);
         let window = self
@@ -184,12 +254,11 @@ impl Lume {
             read("comm").unwrap_or_default(),
             read("cmdline").unwrap_or_default()
         );
-        if pid as u32 == std::process::id()
-            || keeps_logins(&names)
-            || self.framegen_marked(&app)
-            || self.owns_settings(&window)
-        {
+        if pid as u32 == std::process::id() || keeps_logins(&names) || self.owns_settings(&window) {
             return Err(private.into());
+        }
+        if self.is_game(&app, &names) && !self.is_offline_game(&app) {
+            return Err(online.into());
         }
         if !installed("gdb") {
             return Err(
@@ -198,19 +267,24 @@ impl Lume {
                     .into(),
             );
         }
-        let mut run = self.client_command("pkexec");
-        run.args([GDB, "--batch", "-nx", "-iex", "set auto-load off"]);
-        run.args(["-p", &pid.to_string(), "-ex"]);
-        run.arg(format!(
-            "print ((void*(*)(const char*,int))dlopen)(\"{library}\", 2)"
-        ));
-        Ok(run)
+        // Nothing here needs more quoting: a path is plain, and the rest is ours.
+        self.as_root(&format!(
+            "exec {GDB} --batch -nx -iex 'set auto-load off' -p {pid} \
+             -ex 'print ((void*(*)(const char*,int))dlopen)(\"{library}\", 2)'"
+        ))
     }
 }
 
-fn answer(request: &Request, run: Command, limit: Duration) {
-    let elevated = request.tool == "admin" || run.get_program() == "pkexec";
-    match finish(run, limit) {
+/// Something to run. What goes as root is told to the helper on its input, which
+/// stays open: when it closes, the helper ends the command. Nobody else could.
+struct Run {
+    command: Command,
+    root: Option<String>,
+}
+
+fn answer(request: &Request, run: Run, limit: Duration) {
+    let elevated = run.root.is_some();
+    match finish(run, limit, &request.ticket) {
         // What pkexec says when the password was not given.
         Ok((Some(status), output))
             if elevated
@@ -224,17 +298,35 @@ fn answer(request: &Request, run: Command, limit: Duration) {
     }
 }
 
-/// Runs to the end or to the limit, when it ends everything it started.
-fn finish(mut run: Command, limit: Duration) -> std::io::Result<(Option<ExitStatus>, String)> {
+/// Runs to the end, or to the limit or a cancel, which end everything it started.
+fn finish(
+    run: Run,
+    limit: Duration,
+    ticket: &Ticket,
+) -> std::io::Result<(Option<ExitStatus>, String)> {
+    let Run {
+        command: mut run,
+        root,
+    } = run;
     let (mut reader, writer) = std::io::pipe()?;
+    let input = if root.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
     let mut child = run
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(writer.try_clone()?)
         .stderr(writer)
         .process_group(0)
         .spawn()?;
     // It holds the other ends of the pipe, which would never close.
     drop(run);
+    let mut input = child.stdin.take();
+    if let (Some(input), Some(command)) = (&mut input, root) {
+        // It fits in the pipe, so this does not wait for the password.
+        input.write_all(command.as_bytes())?;
+    }
     let (send, received) = std::sync::mpsc::channel();
     thread::spawn(move || {
         let mut part = [0; 8192];
@@ -252,7 +344,7 @@ fn finish(mut run: Command, limit: Duration) -> std::io::Result<(Option<ExitStat
             if output.len() > TOLD * 4 {
                 output.drain(..output.len() - TOLD * 2);
             }
-            if Instant::now() >= end {
+            if Instant::now() >= end || ticket.cancelled() {
                 break;
             }
         }
@@ -261,10 +353,20 @@ fn finish(mut run: Command, limit: Duration) -> std::io::Result<(Option<ExitStat
             break;
         }
         status = child.try_wait()?;
-        if status.is_none() && Instant::now() >= end {
+        if status.is_none() && (Instant::now() >= end || ticket.cancelled()) {
+            let elevated = input.is_some();
+            drop(input.take());
             let group = rustix::process::Pid::from_child(&child);
+            if elevated {
+                // Killed at once, the helper would leave the command behind.
+                let patience = Instant::now() + Duration::from_secs(2);
+                while child.try_wait()?.is_none() && Instant::now() < patience {
+                    thread::sleep(Duration::from_millis(20));
+                }
+            }
             let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
-            child.wait()?;
+            // Still there, it is of root: nothing here waits for that.
+            thread::spawn(move || child.wait());
             break;
         }
     }
@@ -291,16 +393,24 @@ fn told(status: Option<ExitStatus>, output: &str) -> Value {
 mod tests {
     use super::*;
 
-    fn sh(command: &str) -> Command {
+    fn sh(command: &str) -> Run {
         let mut run = Command::new("sh");
         run.args(["-c", command]);
-        run
+        Run {
+            command: run,
+            root: None,
+        }
     }
 
     #[test]
     fn a_command_tells_its_output_and_how_it_ended() {
         let limit = Duration::from_secs(5);
-        let (status, output) = finish(sh("echo one; echo two >&2; exit 3"), limit).unwrap();
+        let (status, output) = finish(
+            sh("echo one; echo two >&2; exit 3"),
+            limit,
+            &Ticket::default(),
+        )
+        .unwrap();
         let told = told(status, &output);
         assert_eq!(
             (told["output"].as_str(), told["exit"].as_i64()),
@@ -308,17 +418,52 @@ mod tests {
         );
         // Something left behind does not hold the answer.
         let start = Instant::now();
-        finish(sh("sleep 4 & echo done"), limit).unwrap();
+        finish(sh("sleep 4 & echo done"), limit, &Ticket::default()).unwrap();
         assert!(start.elapsed() < Duration::from_secs(2));
     }
 
     #[test]
     fn a_long_command_ends_with_all_it_started() {
         let start = Instant::now();
-        let (status, _) = finish(sh("sleep 30 | sleep 30"), Duration::from_millis(300)).unwrap();
+        let (status, _) = finish(
+            sh("sleep 30 | sleep 30"),
+            Duration::from_millis(300),
+            &Ticket::default(),
+        )
+        .unwrap();
         assert!(status.is_none() && start.elapsed() < Duration::from_secs(3));
-        let (_, output) = finish(sh("yes | head -c 200000"), Duration::from_secs(5)).unwrap();
+        let (_, output) = finish(
+            sh("yes | head -c 200000"),
+            Duration::from_secs(5),
+            &Ticket::default(),
+        )
+        .unwrap();
         assert!(told(None, &output)["output"].as_str().unwrap().len() <= TOLD);
+    }
+
+    #[test]
+    fn a_helper_hears_the_command_and_then_the_end() {
+        // As the helper: the command first, and the end of the input at the end.
+        let mut run = sh("read -r line; echo \"$line\"; cat; echo over");
+        run.root = Some("told\n".into());
+        let limit = Duration::from_millis(300);
+        let start = Instant::now();
+        let (status, output) = finish(run, limit, &Ticket::default()).unwrap();
+        assert!(status.is_none() && output.starts_with("told\n"), "{output}");
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn a_cancelled_command_ends_at_once() {
+        let ticket = std::sync::Arc::new(Ticket::default());
+        let theirs = ticket.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            theirs.cancel();
+        });
+        let start = Instant::now();
+        let (status, _) = finish(sh("sleep 30"), Duration::from_secs(30), &ticket).unwrap();
+        assert!(status.is_none() && start.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

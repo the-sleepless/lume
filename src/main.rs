@@ -57,9 +57,7 @@ fn run(terminal: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     let mut state = Lume::new(&mut event_loop, Display::new()?)?;
     state.terminal = terminal;
 
-    let nested = ["WAYLAND_DISPLAY", "DISPLAY"]
-        .iter()
-        .any(|name| std::env::var_os(name).is_some());
+    let nested = services::process::nested();
     let hardware = if nested {
         winit::init(&mut event_loop, &mut state)?;
         None

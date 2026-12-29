@@ -1050,7 +1050,10 @@ fn send_frames(state: &mut Lume, due: &[Output]) -> bool {
     };
     let locked = state.shell.lock.is_some();
     let mut covered: Vec<Output> = Vec::new();
-    let shared = state.shared_windows();
+    // What someone looks at or uses keeps its pace, though the user does not see it.
+    let mut shared = state.shared_windows();
+    shared.extend(state.assistants.ghosts.windows().cloned());
+    shared.extend(state.assistants.shots.windows().cloned());
     for window in shared
         .iter()
         .filter(|window| state.space.element_location(window).is_none())

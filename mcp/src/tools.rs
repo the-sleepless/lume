@@ -7,6 +7,19 @@ const TOPICS: &str = include_str!("../topics.md");
 /// Done here, with the other tools.
 pub const WAIT: &str = "wait";
 pub const BATCH: &str = "batch";
+pub const JOBS: &str = "jobs";
+/// Those that can go on while the assistant does something else.
+pub const BACKGROUND: [&str; 5] = ["run", "admin", WAIT, "screenshot", BATCH];
+/// Those that change nothing, so programs may call several at once.
+const READS: [&str; 7] = [
+    "guide",
+    "windows",
+    "state",
+    "logs",
+    "screenshot",
+    "elements",
+    WAIT,
+];
 /// Those that can also answer with a picture.
 pub const ACTIONS: [&str; 8] = [
     "click", "fill", "choose", "pointer", "keys", "text", "open", "window",
@@ -53,9 +66,34 @@ fn force() -> Value {
     })
 }
 
+fn focus() -> Value {
+    json!({
+        "type": "boolean",
+        "description": "Bring the window to the front. Else it stays where it is, even covered",
+    })
+}
+
+fn background() -> Value {
+    json!({ "type": "boolean", "description": "Answer at once and go on as a job: see `jobs`" })
+}
+
+fn steps() -> Value {
+    json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "tool": { "type": "string" },
+                "arguments": { "type": "object" },
+            },
+            "required": ["tool"],
+        },
+    })
+}
+
 fn see() -> Value {
     json!({
-        "description": "Also answer with a picture of the window in front, once it reacted",
+        "description": "Also answer with a picture of the window in front, if it changed",
         "anyOf": [
             { "type": "boolean" },
             {
@@ -79,7 +117,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
         (
             "guide",
             "Read this first, once. How to work on this computer.",
-            json!({ "topic": text("logs, state, screen, elements, input, windows or commands") }),
+            json!({ "topic": text("logs, state, screen, elements, input, windows, commands or together") }),
             vec![],
         ),
         (
@@ -112,7 +150,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
         ),
         (
             "screenshot",
-            "A picture of a window, even a covered one, or of a monitor.",
+            "A picture of a window, even a covered one, or a monitor. After the first, it comes once something really changed.",
             json!({
                 "window": number("Id of a window"),
                 "monitor": text("Name of a monitor"),
@@ -122,6 +160,13 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                     "description": "x, y, width and height inside it",
                 },
                 "width": number("Of the picture, 1000 by default"),
+                "seconds": number("To wait for a change: 10 by default, 3600 at most. It answers as soon as there is one"),
+                "fresh": {
+                    "type": "boolean",
+                    "description": "Now, changed or not: if you do not have the last one any more",
+                },
+                "sensitivity": { "type": "string", "enum": ["low", "normal", "high"] },
+                "background": background(),
             }),
             vec![],
         ),
@@ -145,6 +190,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
                 "force": force(),
+                "focus": focus(),
             }),
             vec![],
         ),
@@ -159,6 +205,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
                 "force": force(),
+                "focus": focus(),
             }),
             vec!["text"],
         ),
@@ -173,24 +220,29 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
                 "force": force(),
+                "focus": focus(),
             }),
             vec!["option"],
         ),
         (
             "pointer",
-            "Move, click, double click, drag or scroll, at a position of the desktop.",
+            "Move, click, double click, drag, scroll, or look around in a game.",
             json!({
                 "action": {
                     "type": "string",
-                    "enum": ["move", "click", "double", "drag", "scroll"],
+                    "enum": ["move", "click", "double", "drag", "scroll", "look"],
                 },
+                "window": number("Id of the window that the positions are inside of"),
                 "at": pair("Where, or nothing for where the pointer is"),
                 "to": pair("Where a drag ends"),
                 "button": { "type": "string", "enum": ["left", "right", "middle"] },
-                "by": number("Steps of the wheel, down is positive"),
+                "by": { "description": "scroll: steps of the wheel, down is positive. look: [right, down] in mouse counts" },
+                "keys": text("For look: keys held meanwhile, such as w"),
+                "seconds": { "type": "number", "description": "How long a look takes, 0.3 by default, 10 at most" },
                 "across": { "type": "boolean", "description": "Scroll sideways" },
                 "see": see(),
                 "force": force(),
+                "focus": focus(),
             }),
             vec!["action"],
         ),
@@ -199,9 +251,11 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
             "Press keys, such as ctrl+s. Several, one after the other, with spaces between.",
             json!({
                 "keys": text("Such as ctrl+a Delete"),
-                "window": number("Id of the window, brought to the front. The one there if absent"),
+                "hold": { "type": "number", "description": "Seconds to hold them all down together, 10 at most" },
+                "window": number("Id of the window. The one in front if absent"),
                 "see": see(),
                 "force": force(),
+                "focus": focus(),
             }),
             vec!["keys"],
         ),
@@ -213,6 +267,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "window": number("Id of the window. Absent only for a field of the desktop itself"),
                 "see": see(),
                 "force": force(),
+                "focus": focus(),
             }),
             vec!["text"],
         ),
@@ -245,6 +300,30 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
             vec!["id", "action"],
         ),
         (
+            "filters",
+            "What the pictures of an application ignore, or wait for. Yours last until you disconnect.",
+            json!({
+                "action": { "type": "string", "enum": ["list", "add", "remove"] },
+                "window": number("For add: a window of the application"),
+                "mode": {
+                    "type": "string", "enum": ["ignore", "watch"],
+                    "description": "watch: a picture only when it appears",
+                },
+                "cut": {
+                    "type": "array", "items": { "type": "integer" },
+                    "minItems": 4, "maxItems": 4,
+                    "description": "x, y, width and height in the window: that picture, wherever it is",
+                },
+                "area": {
+                    "type": "array", "items": { "type": "integer" },
+                    "minItems": 4, "maxItems": 4,
+                    "description": "x, y, width and height in the window, only to ignore",
+                },
+                "id": number("For remove"),
+            }),
+            vec![],
+        ),
+        (
             "set",
             "Change a setting of Lume. `state` about settings tells the keys and values.",
             json!({ "key": text("Its key"), "value": { "description": "Name or number" } }),
@@ -252,17 +331,22 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
         ),
         (
             "run",
-            "Run a command as the user, in their home. They see it whole and accept it.",
+            "Run a command as the user, in their home. They may have to accept it.",
             json!({
-                "command": text("For sh, at most 700 bytes"),
-                "seconds": number("Until it is ended: 20 by default, 120 at most"),
+                "command": text("For sh. At most 700 bytes if the user is asked"),
+                "seconds": number("Until it is ended: 20 by default, 120 at most, 3600 as a job"),
+                "background": background(),
             }),
             vec!["command"],
         ),
         (
             "admin",
-            "Run one command as root. The user accepts it and types their password.",
-            json!({ "command": text("For sh"), "seconds": number("As in run") }),
+            "Run a command as root. The user may have to accept it with their password.",
+            json!({
+                "command": text("For sh"),
+                "seconds": number("As in run"),
+                "background": background(),
+            }),
             vec!["command"],
         ),
         (
@@ -282,27 +366,30 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "text": text("In the title of a window or in an element"),
                 "window": number("Look at the elements of this window, not at titles"),
                 "gone": { "type": "boolean", "description": "Until it leaves" },
-                "seconds": number("10 by default, 60 at most"),
+                "seconds": number("10 by default, 50 at most, 3600 as a job"),
+                "background": background(),
             }),
             vec!["text"],
         ),
         (
             BATCH,
-            "Several calls in order. Stops at the first that fails.",
+            "Several calls: steps, in order, or lanes, lists of steps that go on at the same time.",
             json!({
-                "steps": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "tool": { "type": "string" },
-                            "arguments": { "type": "object" },
-                        },
-                        "required": ["tool"],
-                    },
-                },
+                "steps": steps(),
+                "lanes": { "type": "array", "items": steps() },
+                "background": background(),
             }),
-            vec!["steps"],
+            vec![],
+        ),
+        (
+            JOBS,
+            "What goes on in the background: list it, wait for its answer or cancel it.",
+            json!({
+                "action": { "type": "string", "enum": ["list", "wait", "cancel"] },
+                "job": number("Its number. For wait, the first that ends if absent"),
+                "seconds": number("To wait: 30 by default, 50 at most"),
+            }),
+            vec![],
         ),
     ]
 }
@@ -314,6 +401,7 @@ pub fn list() -> Vec<Value> {
             json!({
                 "name": name,
                 "description": about,
+                "annotations": { "readOnlyHint": READS.contains(&name) },
                 "inputSchema": {
                     "type": "object",
                     "properties": parameters,

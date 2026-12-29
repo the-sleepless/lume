@@ -4,25 +4,33 @@
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
     time::{Duration, Instant},
+};
+
+use smithay::{
+    desktop::Window,
+    reexports::wayland_server::{Client, backend::ClientId},
 };
 
 use crate::{
     core::{
         commands,
+        ghost::Ghosts,
         hands::{Gesture, Settling},
-        tools::{Known, Shot},
+        loan::Loan,
+        shots::Shots,
+        tools::Known,
+        wake::wake,
     },
     i18n,
     services::{
-        development::{Client, Event, Permission, Request, comes_from},
-        settings,
+        development::{self, Client as Program, Event, Permission, Request, Ticket, comes_from},
+        elements, settings,
     },
     state::Lume,
 };
 
-/// Questions wait in line; more than this is a program out of control.
-const LINE: usize = 16;
 /// Stands for the asker of a question that is not of an assistant: nothing more
 /// is decided until it closes.
 const NOBODY: u32 = 0;
@@ -37,6 +45,8 @@ pub struct Question {
     /// Shown as it is, such as a command.
     pub exact: String,
     pub yes: &'static str,
+    /// A program that can be let in for ever, by its path.
+    pub remember: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +61,8 @@ enum About {
 struct Asking {
     client: u32,
     about: About,
+    /// The request that brought the question.
+    ticket: Arc<Ticket>,
 }
 
 #[derive(Default)]
@@ -61,7 +73,11 @@ pub struct Assistants {
     given: HashMap<u32, HashSet<Permission>>,
     used: HashMap<u32, Vec<Permission>>,
     pub known: Known,
-    pub shots: Vec<Shot>,
+    /// The actions that go on, each with its hand: the next for it waits.
+    hands: Vec<(Hand, Arc<Ticket>)>,
+    pub ghosts: Ghosts,
+    pub loan: Option<Loan>,
+    pub shots: Shots,
     pub gesture: Option<Gesture>,
     pub settling: Vec<Settling>,
     /// When the window in front last drew, while an answer waits for it.
@@ -69,6 +85,17 @@ pub struct Assistants {
     /// When the user last used the mouse or the keyboard.
     pub theirs: Option<Instant>,
 }
+
+/// The user has one pointer and keyboard, and each application that is not in
+/// front can have its own.
+#[derive(Clone, PartialEq)]
+enum Hand {
+    Front,
+    Behind(ClientId),
+}
+
+/// How long an action waits for the user to leave its application alone.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 enum Verdict {
     Go,
@@ -82,7 +109,7 @@ fn needs(tool: &str) -> Option<Option<Permission>> {
         "hello" => None,
         "windows" | "state" => Some(Permission::State),
         "logs" => Some(Permission::Logs),
-        "screenshot" => Some(Permission::Screen),
+        "screenshot" | "filters" => Some(Permission::Screen),
         "open" | "window" => Some(Permission::Applications),
         "elements" => Some(Permission::Elements),
         "pointer" | "keys" | "text" | "click" | "fill" | "choose" => Some(Permission::Input),
@@ -109,6 +136,7 @@ fn sees_or_touches(tool: &str) -> bool {
     matches!(
         tool,
         "screenshot"
+            | "filters"
             | "elements"
             | "pointer"
             | "keys"
@@ -120,7 +148,34 @@ fn sees_or_touches(tool: &str) -> bool {
     )
 }
 
+/// Whether a tool moves the pointer or types, which only one can do at a time.
+fn uses_hand(tool: &str) -> bool {
+    matches!(tool, "pointer" | "keys" | "text" | "click" | "fill")
+}
+
 impl Assistants {
+    /// Whether a request stays in line, while the ones behind it may pass.
+    fn must_wait(&self, request: &Request) -> bool {
+        // While a question is open only what needs none goes on, and nothing
+        // that would see or touch the question.
+        self.asking.is_some()
+            && (sees_or_touches(&request.tool)
+                || !matches!(self.verdict(request, "", None), Verdict::Go))
+    }
+
+    fn holds(&self, hand: &Hand) -> bool {
+        self.hands
+            .iter()
+            .any(|(held, ticket)| held == hand && !ticket.done())
+    }
+
+    /// Whether the action was started for a window that is not in front.
+    pub fn goes_behind(&self, request: &Request) -> bool {
+        self.hands.iter().any(|(hand, ticket)| {
+            matches!(hand, Hand::Behind(_)) && Arc::ptr_eq(ticket, &request.ticket)
+        })
+    }
+
     pub fn used(&self, client: u32) -> &[Permission] {
         self.used.get(&client).map_or(&[], Vec::as_slice)
     }
@@ -130,9 +185,10 @@ impl Assistants {
         self.accepted.remove(&client);
         self.given.remove(&client);
         self.used.remove(&client);
+        self.shots.forget(client);
     }
 
-    fn verdict(&self, request: &Request, name: &str) -> Verdict {
+    fn verdict(&self, request: &Request, name: &str, program: Option<&str>) -> Verdict {
         let Some(needed) = needs(&request.tool) else {
             return Verdict::Refuse(format!("there is no tool named {}", request.tool));
         };
@@ -156,8 +212,9 @@ impl Assistants {
                         "\"{}\" wants to use this computer, within the permissions you gave.",
                         &[name],
                     ),
-                    exact: String::new(),
+                    exact: program.unwrap_or_default().to_string(),
                     yes: "Connect",
+                    remember: program.map(str::to_string),
                 },
             );
         }
@@ -181,6 +238,7 @@ impl Assistants {
                         message: i18n::fill("\"{}\" asks for this, only once:", &[name]),
                         exact,
                         yes: "Allow",
+                        remember: None,
                     },
                 ),
                 Err(error) => Verdict::Refuse(error),
@@ -196,6 +254,7 @@ impl Assistants {
                 ),
                 exact: String::new(),
                 yes: "Allow",
+                remember: None,
             },
         )
     }
@@ -206,10 +265,15 @@ impl Lume {
         self.services.development.sync();
         while let Some(event) = self.services.development.next() {
             match event {
-                Event::Asked(request) if self.assistants.waiting.len() >= LINE => {
-                    request.refuse("too many requests at once");
+                Event::Asked(mut request) => {
+                    // Games only listen to the window in front.
+                    let looks = request.tool == "pointer" && request.arguments["action"] == "look";
+                    let holds = request.tool == "keys" && !request.arguments["hold"].is_null();
+                    if (looks || holds) && request.arguments.is_object() {
+                        request.arguments["focus"] = true.into();
+                    }
+                    self.assistants.waiting.push_back(request);
                 }
-                Event::Asked(request) => self.assistants.waiting.push_back(request),
                 Event::Looked(request, true) => {
                     request.refuse("passwords are only for the user to type");
                 }
@@ -217,28 +281,94 @@ impl Lume {
                 Event::Placed(request, window, place) => {
                     self.act_on_element(request, window, place);
                 }
+                Event::Cancelled => self.drop_cancelled(),
                 Event::Left(client) => {
+                    self.drop_cancelled();
                     self.assistants.forget(client);
-                    if self
-                        .assistants
-                        .asking
-                        .as_ref()
-                        .is_some_and(|asking| asking.client == client)
-                    {
-                        self.assistants.asking = None;
-                        self.withdraw_question();
-                    }
                 }
             }
         }
         self.refuse_behind_question();
         self.advance_gesture();
+        self.advance_ghosts();
+        self.advance_loan();
         self.advance_settling();
-        while self.assistants.asking.is_none()
-            && let Some(request) = self.assistants.waiting.pop_front()
-        {
-            self.decide(request);
+        self.advance_shots();
+        let mut at = 0;
+        while let Some(request) = self.assistants.waiting.get(at) {
+            if self.assistants.must_wait(request) || self.hand_is_busy(request) {
+                at += 1;
+                // Nothing else may tell when its turn comes.
+                wake();
+            } else if let Some(request) = self.assistants.waiting.remove(at) {
+                self.decide(request, at);
+            }
         }
+    }
+
+    /// The window that an action names, by itself or by an element of it.
+    fn named(&self, request: &Request) -> Option<Window> {
+        let element = elements::number(&request.arguments["element"])
+            .and_then(|number| self.services.elements.known(number))
+            .map(|element| u64::from(element.window));
+        let id = request.arguments["window"].as_u64().or(element)?;
+        self.assistants.known.window(id)
+    }
+
+    /// The hand that an action takes. A Wayland window that is not in front gets
+    /// one of its own, unless it was asked to come to the front.
+    fn hand_for(&self, request: &Request) -> (Hand, Option<Client>) {
+        self.named(request)
+            .filter(|window| request.arguments["focus"] != true && window.toplevel().is_some())
+            .filter(|window| !self.is_front(window))
+            .and_then(|window| self.client_of(&window))
+            .map_or((Hand::Front, None), |client| {
+                (Hand::Behind(client.id()), Some(client))
+            })
+    }
+
+    /// Whether an action has to wait for the one before, or for a moment when
+    /// the user does not need what it takes.
+    fn hand_is_busy(&self, request: &Request) -> bool {
+        if !uses_hand(&request.tool) {
+            return false;
+        }
+        let (hand, client) = self.hand_for(request);
+        // The hand is not free before the keyboard is back with the user.
+        let lent = hand == Hand::Front && self.assistants.loan.is_some();
+        if self.assistants.holds(&hand) || lent {
+            return true;
+        }
+        if request.forced() || request.since.elapsed() >= PATIENCE {
+            return false;
+        }
+        match client {
+            Some(client) => self.user_is_in(&client),
+            None => {
+                self.named(request)
+                    .is_some_and(|window| self.needs_loan(request, &window))
+                    && (self.user_is_busy() || self.user_holds())
+            }
+        }
+    }
+
+    /// Ends what nobody waits for any more. Commands look at their tickets.
+    fn drop_cancelled(&mut self) {
+        let assistants = &mut self.assistants;
+        assistants
+            .waiting
+            .retain(|request| !request.ticket.cancelled());
+        assistants.shots.drop_cancelled();
+        assistants.settling.retain(|settling| !settling.cancelled());
+        if assistants
+            .asking
+            .as_ref()
+            .is_some_and(|asking| asking.client != NOBODY && asking.ticket.cancelled())
+        {
+            assistants.asking = None;
+            self.withdraw_question();
+        }
+        self.drop_cancelled_gesture();
     }
 
     /// While one assistant is asked about, what another one wants to see or
@@ -261,7 +391,7 @@ impl Lume {
     }
 
     /// The programs that the user let connect.
-    pub fn accepted(&self) -> Vec<Client> {
+    pub fn accepted(&self) -> Vec<Program> {
         let mut clients = self.services.development.clients();
         clients.retain(|client| self.assistants.accepted.contains(&client.id));
         clients
@@ -273,12 +403,12 @@ impl Lume {
             .is_some_and(|client| comes_from(client.pid, pid))
     }
 
-    fn client(&self, id: u32) -> Option<Client> {
+    fn client(&self, id: u32) -> Option<Program> {
         let clients = self.services.development.clients();
         clients.into_iter().find(|client| client.id == id)
     }
 
-    fn decide(&mut self, request: Request) {
+    fn decide(&mut self, request: Request, at: usize) {
         let Some(client) = self.client(request.client) else {
             return;
         };
@@ -288,7 +418,14 @@ impl Lume {
         if self.shell.lock.is_some() || self.blanked {
             return request.refuse("the session is locked");
         }
-        match self.assistants.verdict(&request, &client.name) {
+        let known = |program| development::programs().contains(program);
+        if client.program.as_ref().is_some_and(known) && self.assistants.accepted.insert(client.id)
+        {
+            let development = &self.services.development;
+            development.note(&client, "connect", "remembered");
+        }
+        let program = client.program.as_deref();
+        match self.assistants.verdict(&request, &client.name, program) {
             Verdict::Refuse(reason) => {
                 request.refuse(&reason);
             }
@@ -298,15 +435,16 @@ impl Lume {
                 self.assistants.asking = Some(Asking {
                     client: if asked { request.client } else { NOBODY },
                     about,
+                    ticket: request.ticket.clone(),
                 });
-                self.assistants.waiting.push_front(request);
+                self.assistants.waiting.insert(at, request);
             }
             Verdict::Go => self.perform(request, &client),
         }
     }
 
     /// Does what was allowed, unless something private is in sight.
-    fn perform(&mut self, request: Request, client: &Client) {
+    fn perform(&mut self, request: Request, client: &Program) {
         if sees_or_touches(&request.tool)
             && let Some(reason) = self.private_in_sight()
         {
@@ -318,6 +456,12 @@ impl Lume {
             if !used.contains(&permission) {
                 used.push(permission);
             }
+        }
+        if uses_hand(&request.tool) {
+            let (hand, _) = self.hand_for(&request);
+            let hands = &mut self.assistants.hands;
+            hands.retain(|(_, ticket)| !ticket.done());
+            hands.push((hand, request.ticket.clone()));
         }
         self.run_tool(request);
     }
@@ -364,7 +508,7 @@ impl Lume {
                     .assistants
                     .waiting
                     .iter()
-                    .position(|request| request.client == asking.client);
+                    .position(|request| Arc::ptr_eq(&request.ticket, &asking.ticket));
                 if let Some(request) = first.and_then(|at| self.assistants.waiting.remove(at)) {
                     self.perform(request, &client);
                 }
@@ -398,7 +542,7 @@ impl Lume {
     }
 
     pub fn injection_on(&self) -> bool {
-        settings::DEVELOPMENT.get() == 1 && settings::DEV_INJECTION.get() == 1
+        settings::DEVELOPMENT.get() == 1 && settings::DEV_INJECTION.get() > 0
     }
 }
 
@@ -420,7 +564,35 @@ mod tests {
     fn a_program_only_goes_on_with_what_it_was_given() {
         let assistants = Assistants::default();
         assert!(needs("nothing").is_none());
+        for tool in ["pointer", "keys", "text", "click", "fill"] {
+            assert_eq!(needs(tool), Some(Some(Permission::Input)));
+            assert!(uses_hand(tool) && sees_or_touches(tool));
+        }
         assert!(assistants.used(3).is_empty());
         assert_eq!(age(Instant::now()), "0 min");
+    }
+
+    #[test]
+    fn only_one_action_has_the_hand() {
+        let mut assistants = Assistants::default();
+        let request = |tool: &str| {
+            let mut request = Request::for_test();
+            request.tool = tool.into();
+            request
+        };
+        let first = request("keys");
+        assistants.hands = vec![(Hand::Front, first.ticket.clone())];
+        assert!(assistants.holds(&Hand::Front) && !assistants.goes_behind(&first));
+        assert!(!assistants.must_wait(&request("windows")));
+        first.refuse("over");
+        assert!(!assistants.holds(&Hand::Front));
+        // Behind a question, what has no permission yet waits.
+        assistants.asking = Some(Asking {
+            client: 1,
+            about: About::Connection,
+            ticket: first.ticket.clone(),
+        });
+        assert!(assistants.must_wait(&request("windows")));
+        assert!(assistants.must_wait(&request("screenshot")));
     }
 }

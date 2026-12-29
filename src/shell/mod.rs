@@ -27,6 +27,7 @@ pub mod screenshot;
 pub mod settings_window;
 pub mod shadow;
 pub mod share;
+pub mod shot_filter;
 pub mod slides;
 pub mod splash;
 pub mod switcher;

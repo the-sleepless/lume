@@ -8,6 +8,8 @@ Lume has no telemetry, account, ads or server. It does not send data to the proj
 |---|---|
 | Settings, panels, widgets and shortcuts | `~/.config/lume/` |
 | Clipboard history (when turned on): texts and images | Memory only; gone when the session ends |
+| Filters for assistants, with the small pictures you cut from the screen | `~/.config/lume/filters/` |
+| Permissions of assistants, programs that always connect and games listed as offline | `/etc/lume/development/`, written with the administrator password |
 | Resized copy of your profile picture | `~/.cache/lume/` |
 | Count of failed unlock attempts | `~/.local/state/lume/attempts` |
 | Crash log: error messages and backtraces, never sent anywhere | `~/.local/state/lume/crash.log` |

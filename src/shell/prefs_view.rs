@@ -1,8 +1,9 @@
 use crate::core::framegen;
 use crate::i18n;
 use crate::services::development::{self, INJECTION, PERMISSIONS};
+use crate::services::filters::{self, Rule};
 use crate::services::updates;
-use crate::shell::development::always_asks;
+use crate::shell::development::dangerous;
 use crate::shell::theme::Font;
 
 use crate::{
@@ -658,10 +659,10 @@ fn development_rows(prefs: &Prefs) -> Vec<Row> {
     }
     list.push(heading("Permissions"));
     list.push(note(
-        "Ask comes once for each connection. Commands ask every time.",
+        "Ask comes once for each connection, and for each command.",
     ));
     for (index, (_, _, setting, title, detail)) in PERMISSIONS.iter().enumerate() {
-        if !always_asks(index) {
+        if !dangerous(index) {
             list.push(segments(title, detail, setting));
         }
     }
@@ -670,16 +671,73 @@ fn development_rows(prefs: &Prefs) -> Vec<Row> {
         "Code injection can ban game accounts, steal logins and lose work.",
     ));
     for (index, (_, _, setting, title, detail)) in PERMISSIONS.iter().enumerate() {
-        if always_asks(index) {
+        if dangerous(index) {
             list.push(segments(title, detail, setting));
         }
-        if index == INJECTION && prefs.value(setting) == 1 {
+        if index == INJECTION && prefs.value(setting) > 0 {
             list.push(segments(
                 "Injection turns itself off",
                 "",
                 &DEV_INJECTION_TIME,
             ));
         }
+    }
+    if prefs.value(&DEV_INJECTION) > 0 {
+        list.push(heading("Offline games"));
+        list.push(note(
+            "Code goes into a game only if it is listed here. A game that goes online can ban your account.",
+        ));
+        for app in development::games() {
+            let act = Act::ForgetGame(app.clone());
+            list.push(action(apps::name(&app), app, "Remove", act));
+        }
+        list.push(row(
+            "Add game",
+            "",
+            Control::Select("Choose".into(), Menu::OfflineGame),
+        ));
+    }
+    let programs = development::programs();
+    if prefs.value(&DEV_ADMINISTRATOR) == 2 {
+        list.push(segments(
+            "Administrator goes back to Ask",
+            "",
+            &DEV_ADMINISTRATOR_TIME,
+        ));
+        if !programs.is_empty() {
+            list.push(note(
+                "A harmful program could pass for one that always connects, and control the whole system.",
+            ));
+        }
+    }
+    if !programs.is_empty() {
+        list.push(heading("Always connect"));
+        for program in programs {
+            let name = program.rsplit('/').next().unwrap_or(&program).to_string();
+            list.push(action(
+                name,
+                &program,
+                "Forget",
+                Act::ForgetAssistant(program.clone()),
+            ));
+        }
+    }
+    list.push(heading("Picture filters"));
+    list.push(note(
+        "Made with Filter, in the screenshot tool: what the pictures of assistants ignore or wait for.",
+    ));
+    for filter in filters::load() {
+        let what = match (&filter.rule, filter.watch) {
+            (Rule::Area(_), _) => i18n::tr("Ignore area").to_string(),
+            (Rule::Picture(_), false) => i18n::tr("Ignore picture").to_string(),
+            (Rule::Picture(_), true) => i18n::tr("Wait for picture").to_string(),
+        };
+        list.push(action(
+            apps::name(&filter.app),
+            what,
+            "Remove",
+            Act::ForgetFilter(filter.id),
+        ));
     }
     list.push(heading("What was done"));
     if prefs.assistants.1.is_empty() {
@@ -2540,7 +2598,7 @@ pub fn paint(
             Menu::Language => vec![prefs.read(settings::LANGUAGE)],
             Menu::Region => vec![prefs.read(settings::REGION)],
             Menu::Timezone => vec![prefs.read(settings::TIMEZONE)],
-            Menu::Program | Menu::Shortcut | Menu::Framegen => Vec::new(),
+            Menu::Program | Menu::Shortcut | Menu::Framegen | Menu::OfflineGame => Vec::new(),
             Menu::FramegenFps => vec![prefs.read(settings::FRAMEGEN_FPS_KIND.key)],
             Menu::FramegenQuality => vec![prefs.read(settings::FRAMEGEN_QUALITY.key)],
             Menu::Output => vec![status.sound.output.clone()],

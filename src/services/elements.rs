@@ -200,6 +200,29 @@ impl Elements {
         chosen.map_err(|error| error.to_string())?
     }
 
+    /// Whether it is in a menu, whose place each application counts from another
+    /// corner.
+    pub fn in_menu(element: &Element) -> bool {
+        element.role.contains("menu item")
+    }
+
+    /// Asks the application to do what a click on the element does, in a thread.
+    pub fn act(&self, element: &Element) -> Result<(), String> {
+        self.place(element)?;
+        let (name, path) = &element.reference;
+        let acted = zbus::block_on(async {
+            let bus = self.connect().await?;
+            let action = Proxy::new(&bus, name.as_str(), path.as_ref(), ACTION).await?;
+            action.call::<_, _, bool>("DoAction", &(0i32,)).await
+        });
+        match acted {
+            Ok(true) => Ok(()),
+            // It closed with its menu before it could answer.
+            Err(zbus::Error::MethodError(..)) if self.place(element).is_err() => Ok(()),
+            _ => Err("the application did not do it: look, and use the pointer".into()),
+        }
+    }
+
     pub fn secret(element: &Element) -> bool {
         element.role == SECRET
     }

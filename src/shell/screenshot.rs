@@ -43,8 +43,10 @@ use crate::{
     shell::theme::{self, Canvas, Sprite, accent},
     shell::{
         annotate::{self, Editor, Tool},
+        decor::title_and_app,
         font::Font,
         prefs::page,
+        shot_filter::{self, Choice},
     },
     state::Lume,
 };
@@ -54,6 +56,16 @@ const BUTTONS: [(Mode, &str); 6] = [
     (Mode::Window, "Window"),
     (Mode::Screen, "Screen"),
     (Mode::Edit, "Edit"),
+    (Mode::Options, "Options"),
+    (Mode::Cancel, "Cancel"),
+];
+/// With assistants, a selection can also become a filter of their pictures.
+const FILTERING: [(Mode, &str); 7] = [
+    (Mode::Area, "Area"),
+    (Mode::Window, "Window"),
+    (Mode::Screen, "Screen"),
+    (Mode::Edit, "Edit"),
+    (Mode::Filter, "Filter"),
     (Mode::Options, "Options"),
     (Mode::Cancel, "Cancel"),
 ];
@@ -70,6 +82,8 @@ pub enum Mode {
     Screen,
     /// Turns marking the picture before it is delivered on and off.
     Edit,
+    /// Makes a filter for assistants out of the selection.
+    Filter,
     Options,
     Cancel,
 }
@@ -87,6 +101,10 @@ pub struct Shot {
     selection: Option<Rectangle<i32, Logical>>,
     share: Option<Reply>,
     editor: Option<Marking>,
+    /// The inside of each window and its application, the top one first.
+    apps: Vec<(String, Rectangle<i32, Logical>)>,
+    /// What the selection will filter, while that is asked.
+    choice: Option<Choice>,
 }
 
 /// A selection being marked, and where it is shown on the screen.
@@ -214,7 +232,13 @@ impl Screenshot {
 }
 
 fn buttons(sharing: bool) -> &'static [(Mode, &'static str)] {
-    if sharing { &SHARE_BUTTONS } else { &BUTTONS }
+    if sharing {
+        &SHARE_BUTTONS
+    } else if shot_filter::offered() {
+        &FILTERING
+    } else {
+        &BUTTONS
+    }
 }
 
 fn bar_area(width: i32, sharing: bool) -> Rectangle<i32, Logical> {
@@ -316,7 +340,7 @@ fn solid(
     element(renderer, zoom, &canvas.into_buffer(), area.loc, None, None)
 }
 
-fn element(
+pub(crate) fn element(
     renderer: &mut GlesRenderer,
     zoom: f64,
     buffer: &Sprite,
@@ -335,6 +359,49 @@ fn element(
     )
     .ok()
     .map(Element::Memory)
+}
+
+/// The frozen screen with only the selection lit, under the choices.
+fn choice_elements(
+    renderer: &mut GlesRenderer,
+    shot: &Shot,
+    choice: &Choice,
+    bar: Option<Element>,
+) -> Vec<Element> {
+    let zoom = shot.zoom;
+    let area = choice.shown;
+    let source = Rectangle::<f64, Logical>::new(
+        (f64::from(area.loc.x) * zoom, f64::from(area.loc.y) * zoom).into(),
+        (f64::from(area.size.w) * zoom, f64::from(area.size.h) * zoom).into(),
+    );
+    let whole =
+        Rectangle::<f64, Logical>::from_size((shot.size.0 as f64, shot.size.1 as f64).into());
+    let mut elements: Vec<Element> = bar.into_iter().collect();
+    elements.extend(element(
+        renderer,
+        zoom,
+        &shot.frozen,
+        area.loc,
+        Some(source),
+        Some(area.size),
+    ));
+    elements.extend(element(
+        renderer,
+        zoom,
+        &shot.shade,
+        (0, 0).into(),
+        None,
+        None,
+    ));
+    elements.extend(element(
+        renderer,
+        zoom,
+        &shot.frozen,
+        (0, 0).into(),
+        Some(whole),
+        Some(shot.screen.size),
+    ));
+    elements
 }
 
 fn marking_elements(
@@ -535,6 +602,16 @@ impl Lume {
                 area.intersection(Rectangle::from_size(screen.size))
             })
             .collect();
+        let apps = self
+            .space
+            .elements()
+            .rev()
+            .filter_map(|window| {
+                let location = self.space.element_location(window)?;
+                let area = Rectangle::new(location - screen.loc, window.geometry().size);
+                Some((title_and_app(window).1, area))
+            })
+            .collect();
         self.cursor = CursorImageStatus::default_named();
         self.shell.screenshot = Screenshot::Open(Box::new(Shot {
             pixels,
@@ -553,6 +630,8 @@ impl Lume {
             selection: None,
             share,
             editor: None,
+            apps,
+            choice: None,
         }));
     }
 
@@ -583,6 +662,10 @@ impl Lume {
             let font = self.shell.art.font.as_ref();
             return Some(marking_elements(renderer, shot, marking, font));
         }
+        if let Some(choice) = &shot.choice {
+            let bar = self.filter_elements(renderer, zoom, logical.w);
+            return Some(choice_elements(renderer, shot, choice, bar));
+        }
         let bar = bar_area(logical.w, shot.share.is_some());
         let mut canvas = Canvas::new(bar.size.w, bar.size.h);
         canvas.rounded((0, 0, bar.size.w, bar.size.h), 14, theme::raised());
@@ -612,6 +695,7 @@ impl Lume {
                 Mode::Window => "window",
                 Mode::Screen => "display",
                 Mode::Edit => "pencil",
+                Mode::Filter => "search",
                 Mode::Options => "sliders",
                 Mode::Cancel => "close",
             };
@@ -787,7 +871,9 @@ impl Lume {
         match key {
             Keysym::Escape => self.shell.screenshot = Screenshot::Idle,
             Keysym::Return | Keysym::KP_Enter => {
-                if let Screenshot::Open(shot) = &self.shell.screenshot {
+                if let Screenshot::Open(shot) = &self.shell.screenshot
+                    && shot.choice.is_none()
+                {
                     let whole = Rectangle::from_size(shot.screen.size);
                     self.finish_screenshot(shot.selection.unwrap_or(whole));
                 }
@@ -812,6 +898,9 @@ impl Lume {
             } else {
                 CursorIcon::Crosshair
             };
+        }
+        if shot.choice.is_some() {
+            return clickable(shot_filter::choice_at(shot.screen.size.w, local).is_some());
         }
         let sharing = shot.share.is_some();
         clickable(button_at(shot.screen.size.w, sharing, local).is_some())
@@ -867,6 +956,23 @@ impl Lume {
         let point = Point::from((local.x.clamp(0, size.w), local.y.clamp(0, size.h)));
         if shot.editor.is_some() {
             self.marking_pointer(button, point);
+            return;
+        }
+        if shot.choice.is_some() {
+            match button {
+                Some((LEFT_BUTTON, ButtonState::Pressed)) => {
+                    if let Some(kind) = shot_filter::choice_at(size.w, point) {
+                        let zoom = shot.zoom;
+                        let choice = shot.choice.take();
+                        self.shell.screenshot = Screenshot::Idle;
+                        if let Some(choice) = choice {
+                            self.keep_filter(kind, choice, zoom);
+                        }
+                    }
+                }
+                Some((_, ButtonState::Pressed)) => self.shell.screenshot = Screenshot::Idle,
+                _ => {}
+            }
             return;
         }
         let under = shot
@@ -950,6 +1056,36 @@ impl Lume {
                     region: Some([x, y, w, h]),
                 });
             }
+            return;
+        }
+        if shot.mode == Mode::Filter {
+            let center = area.loc + Point::from((area.size.w / 2, area.size.h / 2));
+            let window = shot.apps.iter().find(|(_, window)| window.contains(center));
+            let found = window.and_then(|(app, window)| {
+                let shown = area.intersection(*window)?;
+                Some((app.clone(), *window, shown))
+            });
+            let Some((app, window, shown)) = found else {
+                self.services.notifications.poster().post(
+                    "capture",
+                    i18n::tr("Filter not added"),
+                    i18n::tr("Select inside a window"),
+                );
+                return;
+            };
+            let physical = [shown.loc.x, shown.loc.y, shown.size.w, shown.size.h]
+                .map(|side| (f64::from(side) * shot.zoom).round() as i32);
+            let Some(picture) = crop(&shot.pixels, shot.size, physical) else {
+                return;
+            };
+            shot.choice = Some(Choice {
+                app,
+                area: Rectangle::new(shown.loc - window.loc, shown.size),
+                shown,
+                picture,
+            });
+            (shot.anchor, shot.selection) = (None, None);
+            self.shell.screenshot = Screenshot::Open(shot);
             return;
         }
         let Some(image) = crop(&shot.pixels, shot.size, physical) else {

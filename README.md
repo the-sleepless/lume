@@ -72,8 +72,8 @@ Details: [docs/INTERFACE.md](docs/INTERFACE.md).
 | Print | Screenshot |
 | Alt+Tab / Alt+F4 | Switch windows (hold Alt to choose) and close |
 | Brightness and media keys | Screen brightness; play, pause, next, previous (Spotify) |
-| Super (tap) | Menu |
-| Super+A / Super+E / Super+I | Menu, files, settings |
+| Super (tap) or Super+A | Menu |
+| Super+E / Super+I | Files, settings |
 | Super+L | Leave to the login screen |
 | Ctrl+Alt+G | Frame generation on or off, in a full-screen game |
 | Ctrl+Alt+Esc | Disconnect assistants |

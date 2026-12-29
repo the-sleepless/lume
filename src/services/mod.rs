@@ -10,6 +10,7 @@ pub mod desktop;
 pub mod development;
 pub mod elements;
 pub mod face;
+pub mod filters;
 pub mod global_shortcuts;
 pub mod launchers;
 pub mod logind;

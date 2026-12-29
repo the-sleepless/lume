@@ -103,15 +103,20 @@ fn fit(window: &Window, pixels: Size<i32, Physical>, zoom: f64) -> f64 {
         .min(1.0)
 }
 
+/// The window with its menus. `from` is the corner of the picture in it.
 pub fn window_elements(
     renderer: &mut GlesRenderer,
     window: &Window,
     pixels: Size<i32, Physical>,
     zoom: f64,
+    from: Point<i32, Logical>,
 ) -> Vec<Element> {
     let geometry = window.geometry();
     let factor = fit(window, pixels, zoom);
-    let offset: Point<i32, Physical> = geometry.loc.to_f64().to_physical(zoom).to_i32_round();
+    let offset: Point<i32, Physical> = (geometry.loc + from)
+        .to_f64()
+        .to_physical(zoom)
+        .to_i32_round();
     window
         .render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
             renderer,
@@ -339,7 +344,13 @@ impl Lume {
                 .position(|(pointed, _)| pointed == window)
                 .map(|index| pointers.swap_remove(index).1)
                 .unwrap_or_default();
-            elements.extend(window_elements(renderer, window, cast.pixels, zoom));
+            elements.extend(window_elements(
+                renderer,
+                window,
+                cast.pixels,
+                zoom,
+                Point::default(),
+            ));
             later |= cast.send(renderer, &elements, zoom);
         }
         self.feed_later(later);

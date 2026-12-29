@@ -45,4 +45,86 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">stop</annotate>
   </action>
+  <action id="org.zzzyra.lume.development.accept">
+    <description>Development settings of Lume: accept</description>
+    <message>The administrator password is needed to let this program always connect to Lume</message>
+    <message xml:lang="pt_BR">A senha de administrador é necessária para este programa sempre conectar ao Lume</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para que este programa se conecte siempre a Lume</message>
+    <message xml:lang="fr">Le mot de passe administrateur est nécessaire pour que ce programme se connecte toujours à Lume</message>
+    <message xml:lang="de">Das Administratorpasswort wird benötigt, damit sich dieses Programm immer mit Lume verbinden darf</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">accept</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.forget">
+    <description>Development settings of Lume: forget</description>
+    <message>A program asks again before it connects, which needs no password</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">forget</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.ask">
+    <description>Command of an assistant</description>
+    <message>The administrator password runs the command of the assistant that you accepted</message>
+    <message xml:lang="pt_BR">A senha de administrador roda o comando do assistente que você aceitou</message>
+    <message xml:lang="es">La contraseña de administrador ejecuta la orden del asistente que aceptaste</message>
+    <message xml:lang="fr">Le mot de passe administrateur exécute la commande de l'assistant que vous avez acceptée</message>
+    <message xml:lang="de">Das Administratorpasswort führt den Befehl des Assistenten aus, den Sie angenommen haben</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">ask</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.admin">
+    <description>Command of an assistant, allowed in Settings</description>
+    <message>The helper refuses it unless Settings allow commands as administrator and Lume itself asks</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">admin</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.game">
+    <description>Development settings of Lume: offline game</description>
+    <message>The administrator password is needed to let assistants put code into this game</message>
+    <message xml:lang="pt_BR">A senha de administrador é necessária para os assistentes injetarem código neste jogo</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para que los asistentes inyecten código en este juego</message>
+    <message xml:lang="fr">Le mot de passe administrateur est nécessaire pour que les assistants injectent du code dans ce jeu</message>
+    <message xml:lang="de">Das Administratorpasswort wird benötigt, damit Assistenten Code in dieses Spiel einfügen dürfen</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">game</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.forget-game">
+    <description>Development settings of Lume: forget an offline game</description>
+    <message>Lume takes a game off the list</message>
+    <message xml:lang="pt_BR">O Lume tira um jogo da lista</message>
+    <message xml:lang="es">Lume quita un juego de la lista</message>
+    <message xml:lang="fr">Lume retire un jeu de la liste</message>
+    <message xml:lang="de">Lume entfernt ein Spiel aus der Liste</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">forget-game</annotate>
+  </action>
 </policyconfig>

@@ -12,7 +12,7 @@ use smithay::{
         allocator::Fourcc,
         egl::EGLDevice,
         renderer::{
-            Bind, ExportMem, Frame, Offscreen, Renderer,
+            Bind, Blit, ExportMem, Frame, Offscreen, Renderer, TextureFilter,
             damage::OutputDamageTracker,
             element::{
                 AsRenderElements, Id, Kind,
@@ -22,8 +22,8 @@ use smithay::{
                 utils::RescaleRenderElement,
             },
             gles::{
-                GlesError, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName,
-                UniformType, element::TextureShaderElement,
+                GlesError, GlesRenderer, GlesTarget, GlesTexProgram, GlesTexture, Uniform,
+                UniformName, UniformType, element::TextureShaderElement,
             },
             utils::{DamageBag, DamageSnapshot},
         },
@@ -1382,6 +1382,56 @@ pub fn capture(
     let mapping = renderer.copy_framebuffer(&target, area, Fourcc::Abgr8888)?;
     let pixels = renderer.map_texture(&mapping)?.to_vec();
     Ok(pixels)
+}
+
+/// Pixels, width and height.
+pub type Picture = (Vec<u8>, usize, usize);
+
+/// A part of a scene, shrunk by the card to `widest` pixels if it is wider.
+pub fn capture_part(
+    renderer: &mut GlesRenderer,
+    elements: &[Element],
+    size: Size<i32, Physical>,
+    scale: f64,
+    part: Rectangle<i32, Physical>,
+    widest: i32,
+) -> Result<Picture, Box<dyn std::error::Error>> {
+    let mut whole: GlesTexture =
+        renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into())?;
+    let mut target = renderer.bind(&mut whole)?;
+    OutputDamageTracker::new(size, scale, Transform::Normal).render_output(
+        renderer,
+        &mut target,
+        0,
+        elements,
+        BACKGROUND,
+    )?;
+    let read = |renderer: &mut GlesRenderer, from: &GlesTarget<'_>, area: Rectangle<i32, _>| {
+        let mapping = renderer.copy_framebuffer(from, area, Fourcc::Abgr8888)?;
+        let pixels = renderer.map_texture(&mapping)?.to_vec();
+        Ok::<Picture, GlesError>((pixels, area.size.w as usize, area.size.h as usize))
+    };
+    if part.size.w > widest {
+        let height = (i64::from(part.size.h) * i64::from(widest) / i64::from(part.size.w)).max(1);
+        let small: Size<i32, Physical> = (widest, height as i32).into();
+        let mut texture: GlesTexture =
+            renderer.create_buffer(Fourcc::Abgr8888, (small.w, small.h).into())?;
+        let mut shrunk = renderer.bind(&mut texture)?;
+        let to = Rectangle::from_size(small);
+        // An old card cannot, and gives the whole.
+        if renderer
+            .blit(&target, &mut shrunk, part, to, TextureFilter::Linear)
+            .is_ok()
+        {
+            let area = Rectangle::from_size((small.w, small.h).into());
+            return Ok(read(renderer, &shrunk, area)?);
+        }
+    }
+    let area = Rectangle::new(
+        (part.loc.x, part.loc.y).into(),
+        (part.size.w, part.size.h).into(),
+    );
+    Ok(read(renderer, &target, area)?)
 }
 
 pub fn programs(renderer: &mut GlesRenderer) -> Result<Programs, GlesError> {

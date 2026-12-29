@@ -684,8 +684,6 @@ msgstr "Idioma e região"
 msgid "Accessibility"
 msgstr "Acessibilidade"
 
-
-
 msgid "Effects & Animations"
 msgstr "Efeitos e animações"
 
@@ -2378,9 +2376,6 @@ msgstr "Mostrar"
 msgid "Permissions"
 msgstr "Permissões"
 
-msgid "Ask comes once for each connection. Commands ask every time."
-msgstr "Perguntar vale uma vez por conexão. Comandos perguntam sempre."
-
 msgid "Ask"
 msgstr "Perguntar"
 
@@ -2432,17 +2427,11 @@ msgstr "Injeção de código pode banir contas de jogos, roubar logins e perder 
 msgid "Code injection"
 msgstr "Injeção de código"
 
-msgid "Runs code inside another program. Always asks"
-msgstr "Roda código dentro de outro programa. Sempre pergunta"
-
 msgid "Injection turns itself off"
 msgstr "A injeção desliga sozinha"
 
 msgid "Administrator"
 msgstr "Administrador"
-
-msgid "One command as root. Always asks for the password"
-msgstr "Um comando como root. Sempre pede a senha"
 
 msgid "What was done"
 msgstr "O que foi feito"
@@ -2542,3 +2531,63 @@ msgstr "Forçar entrada"
 
 msgid "Your mouse and keyboard do not stop it. The shortcut that cuts it still does"
 msgstr "Seu mouse e teclado não a param. O atalho que corta ainda para"
+
+msgid "Runs code inside another program"
+msgstr "Roda código dentro de outro programa"
+
+msgid "Commands as root. Allow wants no password"
+msgstr "Comandos como root. Permitir não pede senha"
+
+msgid "Ask comes once for each connection, and for each command."
+msgstr "Perguntar vale uma vez por conexão, e a cada comando."
+
+msgid "Administrator goes back to Ask"
+msgstr "Administrador volta para Perguntar"
+
+msgid "A harmful program could pass for one that always connects, and control the whole system."
+msgstr "Um programa malicioso poderia se passar por um que sempre conecta, e controlar o sistema inteiro."
+
+msgid "Always connect"
+msgstr "Sempre conectam"
+
+msgid "Always connect this program"
+msgstr "Sempre conectar este programa"
+
+msgid "Filter"
+msgstr "Filtro"
+
+msgid "Ignore area"
+msgstr "Ignorar área"
+
+msgid "Ignore picture"
+msgstr "Ignorar imagem"
+
+msgid "Wait for picture"
+msgstr "Esperar imagem"
+
+msgid "Filter added"
+msgstr "Filtro adicionado"
+
+msgid "Filter not added"
+msgstr "Filtro não adicionado"
+
+msgid "Choose a small part with details"
+msgstr "Escolha uma parte pequena, com detalhes"
+
+msgid "Select inside a window"
+msgstr "Selecione dentro de uma janela"
+
+msgid "Picture filters"
+msgstr "Filtros de imagem"
+
+msgid "Made with Filter, in the screenshot tool: what the pictures of assistants ignore or wait for."
+msgstr "Criados com Filtro, na ferramenta de captura: o que os prints dos assistentes ignoram ou esperam."
+
+msgid "Offline games"
+msgstr "Jogos offline"
+
+msgid "Code goes into a game only if it is listed here. A game that goes online can ban your account."
+msgstr "Código só entra em um jogo se ele estiver nesta lista. Um jogo que fica online pode banir a sua conta."
+
+msgid "Add game"
+msgstr "Adicionar jogo"

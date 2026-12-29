@@ -45,6 +45,11 @@ const MONITORS: usize = 4;
 const KEEP: (i32, i32, i32, i32) = (228, 138, 188, 38);
 const REVERT: (i32, i32, i32, i32) = (24, 138, 188, 38);
 
+/// Over the other two, when a program can be remembered.
+const ALWAYS: (i32, i32, i32, i32) = (24, 92, 392, 38);
+/// The room that it takes.
+const ALWAYS_ROOM: i32 = 46;
+
 pub struct Confirm {
     since: Instant,
     change: Change,
@@ -160,6 +165,14 @@ fn framed(size: Size<i32, Logical>, picture: (i32, i32)) -> (Rectangle<i32, Logi
 }
 
 impl Confirm {
+    /// The program that the question can remember.
+    fn program(&self) -> Option<String> {
+        match &self.change {
+            Change::Assistant(question) => question.remember.clone(),
+            _ => None,
+        }
+    }
+
     fn left(&self) -> u64 {
         let seconds = match self.change {
             Change::Share { .. } => SHARE_SECONDS,
@@ -510,7 +523,12 @@ impl Lume {
                 } else {
                     0
                 };
-                (SIZE.0, SIZE.1 + exact)
+                let always = if question.remember.is_some() {
+                    ALWAYS_ROOM
+                } else {
+                    0
+                };
+                (SIZE.0, SIZE.1 + exact + always)
             }
             _ => SIZE,
         }
@@ -544,7 +562,8 @@ impl Lume {
             return clickable(inside(welcome::CLOSE) || inside(welcome::BUTTON));
         }
         let unpicked = matches!(confirm.change, Change::Share { picked: None, .. });
-        clickable(row || button(REVERT) || button(KEEP) && !unpicked)
+        let always = confirm.program().is_some();
+        clickable(row || button(REVERT) || button(KEEP) && !unpicked || always && button(ALWAYS))
     }
 
     pub fn click_confirm(&mut self, position: Point<f64, Logical>) {
@@ -588,7 +607,11 @@ impl Lume {
         if unread {
             return;
         }
-        if inside(button(KEEP)) {
+        let program = self.shell.confirm.as_ref().and_then(Confirm::program);
+        if let Some(program) = program.filter(|_| inside(button(ALWAYS))) {
+            self.services.development.remember(program, true);
+            self.keep_changes();
+        } else if inside(button(KEEP)) {
             let unpicked = matches!(
                 self.shell.confirm,
                 Some(Confirm {
@@ -746,6 +769,16 @@ impl Lume {
             }
             let keep = (KEEP.0 + across, KEEP.1 + down, KEEP.2, KEEP.3);
             let revert = (REVERT.0 + across, REVERT.1 + down, REVERT.2, REVERT.3);
+            if asking
+                .as_ref()
+                .is_some_and(|(question, _)| question.remember.is_some())
+            {
+                let (x, y, w, h) = (ALWAYS.0, ALWAYS.1 + down, ALWAYS.2, ALWAYS.3);
+                canvas.button((x, y, w, h), 9, false);
+                let label = "Always connect this program";
+                let start = x + (w - theme::text_width(Some(font), label)) / 2;
+                canvas.text(font, label, (start, y + 24), x + w, text());
+            }
             canvas.button(revert, 9, false);
             let mut color = on_accent();
             if ready {
