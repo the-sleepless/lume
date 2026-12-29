@@ -51,6 +51,7 @@ pub enum Permission {
     Applications,
     Elements,
     Input,
+    ForceInput,
     Settings,
     Commands,
     Injection,
@@ -58,7 +59,7 @@ pub enum Permission {
 }
 
 /// With its name in the file, its setting, its title and what it gives.
-pub const PERMISSIONS: [(Permission, &str, &Setting, &str, &str); 10] = [
+pub const PERMISSIONS: [(Permission, &str, &Setting, &str, &str); 11] = [
     (
         Permission::Logs,
         "logs",
@@ -102,6 +103,13 @@ pub const PERMISSIONS: [(Permission, &str, &Setting, &str, &str); 10] = [
         "Keys, text and pointer: all you can do with them",
     ),
     (
+        Permission::ForceInput,
+        "force-input",
+        &settings::DEV_FORCE_INPUT,
+        "Force input",
+        "Your mouse and keyboard do not stop it. The shortcut that cuts it still does",
+    ),
+    (
         Permission::Settings,
         "settings",
         &settings::DEV_SETTINGS,
@@ -131,7 +139,7 @@ pub const PERMISSIONS: [(Permission, &str, &Setting, &str, &str); 10] = [
     ),
 ];
 
-pub const INJECTION: usize = 8;
+pub const INJECTION: usize = 9;
 
 /// The other values of the file.
 const OTHERS: [(&str, &Setting); 4] = [
@@ -249,6 +257,14 @@ impl Request {
             arguments: Value::Null,
             reply: mpsc::channel().0,
         }
+    }
+
+    /// Whether it asks for its input to go on whatever the user touches.
+    pub fn forced(&self) -> bool {
+        matches!(
+            self.tool.as_str(),
+            "pointer" | "keys" | "text" | "click" | "fill" | "choose"
+        ) && self.arguments["force"] == true
     }
 
     /// Refuses, and ends the connection once that was said.
@@ -779,6 +795,19 @@ mod tests {
             assert_eq!(PERMISSIONS[permission.index()].2.max, 1);
         }
         assert!(guarded("development") && !guarded("theme"));
+    }
+
+    #[test]
+    fn only_input_can_be_forced() {
+        let mut request = Request::for_test();
+        request.arguments = json!({ "force": true });
+        for (tool, forced) in [("text", true), ("click", true), ("run", false)] {
+            request.tool = tool.into();
+            assert_eq!(request.forced(), forced, "{tool}");
+        }
+        request.arguments = json!({ "force": "true" });
+        request.tool = "text".into();
+        assert!(!request.forced());
     }
 
     #[test]

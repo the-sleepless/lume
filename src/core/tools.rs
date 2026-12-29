@@ -463,7 +463,7 @@ impl Lume {
                         .into(),
                 );
             }
-            if self.user_is_busy() {
+            if !request.forced() && self.user_is_busy() {
                 return Err(hands::BUSY.into());
             }
             if self.space.element_location(&window).is_none()
@@ -509,7 +509,7 @@ impl Lume {
         let Some(element) = self.services.elements.known(number) else {
             return request.refuse("there is no such element: call elements");
         };
-        if self.user_is_busy() {
+        if !request.forced() && self.user_is_busy() {
             return request.refuse(hands::BUSY);
         }
         let option = request.arguments["option"].as_str().unwrap_or_default();

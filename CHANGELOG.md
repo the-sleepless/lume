@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0 Beta 11 (2026-12-29)
+
+- Assistants: a new permission, Force input, lets an action go on even if you touch the mouse or keyboard. Ctrl+Alt+Escape still cuts it.
+- Assistants: an action answers after 25 ms instead of up to 350 ms.
+- Fixed: opening the menu with Super over a full-screen window brought only the panel with the menu button. Every panel on that monitor now shows while the menu is open.
+
 ## 0.1.0 Beta 10 (2026-12-29)
 
 - Frame generation: three quality modes (Performance, Balanced, Quality) replace the scale and the performance mode. What you had chosen becomes the nearest one.

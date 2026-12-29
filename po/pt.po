@@ -2536,3 +2536,9 @@ msgstr "Injetar este código?"
 
 msgid "\"{}\" asks for this, only once:"
 msgstr "\"{}\" pede isto, só desta vez:"
+
+msgid "Force input"
+msgstr "Forçar entrada"
+
+msgid "Your mouse and keyboard do not stop it. The shortcut that cuts it still does"
+msgstr "Seu mouse e teclado não a param. O atalho que corta ainda para"

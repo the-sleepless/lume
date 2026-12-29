@@ -2536,3 +2536,9 @@ msgstr "Diesen Code einschleusen?"
 
 msgid "\"{}\" asks for this, only once:"
 msgstr "\"{}\" bittet einmalig darum:"
+
+msgid "Force input"
+msgstr "Eingabe erzwingen"
+
+msgid "Your mouse and keyboard do not stop it. The shortcut that cuts it still does"
+msgstr "Deine Maus und Tastatur halten sie nicht an. Die Tastenkombination zum Trennen schon"

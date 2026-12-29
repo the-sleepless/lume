@@ -5,12 +5,13 @@
 `windows` lists every window, also minimized and on other desktops; the first is the front one. Places are in logical pixels, the same as pointer positions, with the origin at the top left of the first monitor. `state` with `about`: `monitors`, `usage` (processor, memory, disk, battery) or `settings` (with `filter`, by the name of the key; one key alone also shows its options).
 
 # screen
-`screenshot` takes `window` (works even if it is covered or minimized), or `monitor` by name, or nothing for the monitor in use. `area` is [x, y, width, height] inside it, in logical pixels. `width` is that of the picture, 1000 by default; what is small needs `area`, not a larger width. `see` in an action is the same for the window in front, with its menus, taken once it reacted; what comes from the network may need a `wait`. The answer tells the scale: position = origin + picture position x scale.
+`screenshot` takes `window` (works even if it is covered or minimized), or `monitor` by name, or nothing for the monitor in use. `area` is [x, y, width, height] inside it, in logical pixels. `width` is that of the picture, 1000 by default; what is small needs `area`, not a larger width. `see` in an action is the same for the window in front, with its menus, taken right after the action; if the window had not reacted yet, `wait` and take another. The answer tells the scale: position = origin + picture position x scale.
 
 # elements
 `elements` reads a window as a screen reader does: reference, kind, name, text and state. `click` and `fill` with `window` and `name` find it themselves, and do nothing if several fit. With many, use `filter` (text) or `role` (part of the kind, such as "button"). References stay valid while the element exists; `click` and `fill` look again for its place first, and fail if it left. What an application does not tell (games, some Electron ones, the settings of Lume) needs `screenshot` and `pointer`. To pick from a list, use `choose`; where the application refuses it, click the list, look and click the item. Password fields are never read or filled.
 
 # input
+`force: true` (on `pointer`, `keys`, `text`, `click`, `fill`, `choose`) ignores the mouse and keyboard of the user while the action runs, and needs the permission Force input besides Input. Their shortcut that cuts assistants still works. In `batch`, put it on each step.
 `text` writes any language, whatever the keyboard: the field gets it whole when its application allows that. New lines are the Return key, which may send a message. `keys` is for combinations, by name: ctrl, shift, alt and super, then a letter or a name such as Return, Tab, Escape, Delete, Left, F5. Both take the `window` they are for and bring it to the front; `text` stops if another one comes over it. The pointer glides so that the user sees it. Shortcuts of the desktop work too.
 
 # windows

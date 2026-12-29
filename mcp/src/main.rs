@@ -106,6 +106,7 @@ impl Server {
                         "element": element,
                         "text": arguments["text"],
                         "option": arguments["option"],
+                        "force": arguments["force"],
                     });
                 }
                 Err(error) => return said(&error, true),

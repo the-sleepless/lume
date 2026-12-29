@@ -38,8 +38,8 @@ const GLIDE: u32 = 3;
 /// Those of a drag, which some applications only notice after several.
 const DRAG: u32 = 10;
 /// The most time for windows to react before the answer tells what changed.
-const SETTLE: Duration = Duration::from_millis(350);
-/// A window that drew and then nothing for this long has reacted.
+const SETTLE: Duration = Duration::from_millis(25);
+/// After a window opens, drawing and then nothing for this long is its reaction.
 const QUIET: Duration = Duration::from_millis(80);
 /// For a window that just opened to draw what it has.
 const FIRST: Duration = Duration::from_secs(1);
@@ -427,8 +427,35 @@ fn pointer_steps(arguments: &Value) -> Result<Vec<Step>, String> {
 }
 
 impl Lume {
+    /// Whether a forced action is going on, which the user's devices do not stop.
+    pub fn input_forced(&self) -> bool {
+        self.assistants
+            .gesture
+            .as_ref()
+            .is_some_and(|gesture| gesture.request.forced())
+    }
+
+    /// An event of a device of the user. While an action is forced, only keys go
+    /// on, to where `on_key` keeps the ones that end it.
+    pub fn user_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        if self.input_forced() {
+            match event {
+                InputEvent::Keyboard { .. }
+                | InputEvent::DeviceAdded { .. }
+                | InputEvent::DeviceRemoved { .. } => {}
+                // A release still goes, or the button would stay held.
+                InputEvent::PointerButton { ref event }
+                    if event.state() == ButtonState::Released => {}
+                _ => return,
+            }
+        } else {
+            self.user_acted(&event);
+        }
+        self.process_input_event(event);
+    }
+
     /// A device of the user was used.
-    pub fn user_acted<I: InputBackend>(&mut self, event: &InputEvent<I>) {
+    fn user_acted<I: InputBackend>(&mut self, event: &InputEvent<I>) {
         if !matches!(
             event,
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
@@ -590,7 +617,7 @@ impl Lume {
         if self.assistants.gesture.is_some() {
             return request.refuse("another action is still going on");
         }
-        if self.user_is_busy() {
+        if !request.forced() && self.user_is_busy() {
             return request.refuse(BUSY);
         }
         let before = self.windows_now();
@@ -976,8 +1003,10 @@ mod tests {
             opening: false,
         };
         let after = |millis| since + Duration::from_millis(millis);
-        assert!(!settling.done(None, after(200)));
-        assert!(settling.done(None, after(350)));
+        assert!(!settling.done(None, after(20)));
+        assert!(settling.done(None, after(25)));
+        // A window that just opened gets longer, until it is quiet.
+        settling.until = since + FIRST;
         // What it drew before the action does not count.
         assert!(!settling.done(Some(since), after(200)));
         assert!(!settling.done(Some(after(20)), after(90)));

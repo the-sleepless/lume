@@ -22,6 +22,7 @@ Off, Ask or Allow. Ask is one question for each connection, and one for each com
 | Applications | `open`, `window` | yes |
 | Elements | `elements` | yes |
 | Input | `pointer`, `keys`, `text`, `click`, `fill`, `choose` | yes |
+| Force input | `force: true` on an Input tool | yes |
 | Settings | `set` | yes |
 | Commands | `run` | yes |
 | Code injection | `inject` | no: its own password to turn on, and a question each time |
@@ -36,7 +37,7 @@ Each call costs the assistant seconds of thinking, and Lume a fraction of one, s
 - `see` in an action also answers with a picture of the window in front, with its menus. `lume-mcp` asks Lume for it as for any other picture, with the same permission and refusals. Without a picture, the answer says that the action was done, so that it is not repeated.
 - `click`, `fill` and `choose` find an element by window and name. `choose` asks the application to pick an option of a list, without opening it. When several fit, nothing is done and the answer lists them.
 - `batch` does known steps in one call.
-- An action answers once the window in front drew and was quiet for 80 ms, or after 350 ms. What comes later, as from the network, needs `wait`.
+- An action answers after 25 ms, so what the window does later needs `wait`. After `open`, it waits for the window and for it to be quiet for 80 ms, at most 1 s.
 
 ## Writing
 
@@ -57,7 +58,7 @@ Combinations (`keys`) use the active layout, then the user's other layouts, then
 - With the session locked everything is refused. Pictures, elements, windows and input are refused while a password window, a question of Lume or Settings > Developer is in sight, also in the middle of an action.
 - Questions are not answered by Enter, by a click in the first 0.7 s, nor by an assistant. Without an answer they are a no.
 - A command is shown whole, or refused: characters that would hide part of it are not accepted.
-- The user's hands win: a move of the mouse or a key stops the assistant and lets go of what it held.
+- The user's hands win: a move of the mouse or a key stops the assistant and lets go of what it held. With Force input, an action that asks for it goes on and their pointer and keys are ignored until it ends; the shortcut that cuts assistants and switching terminals still work.
 - A tray icon that cannot be hidden while the server is on, in another color while something is connected. Over a full-screen window nothing shows it. Panels without a tray get a mark on every monitor instead.
 - Password fields are never read or filled: the application tells which ones they are, to the accessibility service or with the field. One that tells neither is not known. Code injection refuses browsers, password managers, applications marked for frame generation and Lume.
 

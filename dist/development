@@ -26,7 +26,7 @@ case ${1:-} in
 set)
     shift
     for entry in "$@"; do
-        [[ $entry =~ ^(on|server|time|injection-time|logs|state|screen|applications|elements|input|settings|commands|administrator)=([0-9])$ ]] || refuse "$entry"
+        [[ $entry =~ ^(on|server|time|injection-time|logs|state|screen|applications|elements|input|force-input|settings|commands|administrator)=([0-9])$ ]] || refuse "$entry"
         key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
         case $key in
         time | injection-time) most=4 ;;

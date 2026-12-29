@@ -1,6 +1,6 @@
 pkgname=lume
 pkgver=0.1.0
-pkgrel=18.1
+pkgrel=19
 pkgdesc="Zzzyra graphical interface"
 arch=(x86_64)
 url="https://github.com/the-sleepless/lume"

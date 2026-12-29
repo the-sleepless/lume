@@ -576,6 +576,23 @@ impl Lume {
             || shell.panels.drag.as_ref().map(|drag| drag.panel) == Some(panel)
     }
 
+    /// The open menu brings every panel of its monitor, not only the one it came from.
+    fn menu_over(&self, spec: &Spec) -> bool {
+        if !self.shell.menu.open {
+            return false;
+        }
+        let from = self.shell.panels.menu_from;
+        let source = self
+            .shell
+            .panels
+            .list
+            .iter()
+            .find(|source| Some(source.id) == from);
+        source.is_some_and(|source| {
+            self.output_area(&source.monitor) == self.output_area(&spec.monitor)
+        })
+    }
+
     fn hidden(&self, spec: &Spec, area: Rectangle<i32, Logical>) -> bool {
         let covered = self
             .output_area(&spec.monitor)
@@ -583,7 +600,7 @@ impl Lume {
         let visibility = if covered { 1 } else { spec.visibility };
         // Over a full-screen window the pointer brings no panel.
         let pointed = !covered && self.shell.panels.revealed.contains(&spec.id);
-        let revealed = pointed || self.holds_open(spec.id);
+        let revealed = pointed || self.menu_over(spec) || self.holds_open(spec.id);
         self.tucked_away(visibility, revealed, area)
     }
 

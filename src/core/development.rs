@@ -136,10 +136,11 @@ impl Assistants {
         let Some(needed) = needs(&request.tool) else {
             return Verdict::Refuse(format!("there is no tool named {}", request.tool));
         };
+        // Forcing needs its own permission, on top of that of the tool.
+        let forced = request.forced().then_some(Permission::ForceInput);
+        let wanted = needed.into_iter().chain(forced);
         // Said before anything is asked, so that it is not asked for nothing.
-        if let Some(permission) = needed
-            && permission.level() == 0
-        {
+        if let Some(permission) = wanted.clone().find(|permission| permission.level() == 0) {
             return Verdict::Refuse(format!(
                 "the permission \"{}\" is off. Only the user can turn it on, in Settings > \
                  Developer. Do not look for another way around it",
@@ -160,16 +161,14 @@ impl Assistants {
                 },
             );
         }
-        let Some(permission) = needed else {
+        let given = self.given.get(&request.client);
+        let missing = wanted.into_iter().find(|permission| {
+            permission.level() != 2 && !given.is_some_and(|given| given.contains(permission))
+        });
+        // One question at a time: the request is decided again after each.
+        let Some(permission) = missing else {
             return Verdict::Go;
         };
-        let given = self
-            .given
-            .get(&request.client)
-            .is_some_and(|given| given.contains(&permission));
-        if permission.level() == 2 || given {
-            return Verdict::Go;
-        }
         if let Some(title) = each_time(permission) {
             let target = request.arguments["window"]
                 .as_u64()
@@ -313,7 +312,8 @@ impl Lume {
         {
             return request.refuse(reason);
         }
-        if let Some(Some(permission)) = needs(&request.tool) {
+        let forced = request.forced().then_some(Permission::ForceInput);
+        for permission in needs(&request.tool).flatten().into_iter().chain(forced) {
             let used = self.assistants.used.entry(client.id).or_default();
             if !used.contains(&permission) {
                 used.push(permission);

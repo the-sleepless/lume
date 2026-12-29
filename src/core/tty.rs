@@ -322,8 +322,7 @@ pub fn init(
                 }
                 _ => {}
             }
-            state.user_acted(&event);
-            state.process_input_event(event);
+            state.user_input(event);
         },
     )?;
 

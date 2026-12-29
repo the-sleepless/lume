@@ -682,6 +682,7 @@ fn page_settings(page: usize) -> Vec<&'static Setting> {
             &DEV_APPLICATIONS,
             &DEV_ELEMENTS,
             &DEV_INPUT,
+            &DEV_FORCE_INPUT,
             &DEV_SETTINGS,
             &DEV_COMMANDS,
             &DEV_INJECTION,

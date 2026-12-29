@@ -46,6 +46,13 @@ fn number(about: &str) -> Value {
     json!({ "type": "integer", "description": about })
 }
 
+fn force() -> Value {
+    json!({
+        "type": "boolean",
+        "description": "Go on even if the user touches the mouse or keyboard. Needs Force input",
+    })
+}
+
 fn see() -> Value {
     json!({
         "description": "Also answer with a picture of the window in front, once it reacted",
@@ -137,6 +144,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "name": text("Its text, whole or a part"),
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
+                "force": force(),
             }),
             vec![],
         ),
@@ -150,6 +158,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "name": text("Name of the field, whole or a part"),
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
+                "force": force(),
             }),
             vec!["text"],
         ),
@@ -163,6 +172,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "name": text("Name of the list, whole or a part"),
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
+                "force": force(),
             }),
             vec!["option"],
         ),
@@ -180,6 +190,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "by": number("Steps of the wheel, down is positive"),
                 "across": { "type": "boolean", "description": "Scroll sideways" },
                 "see": see(),
+                "force": force(),
             }),
             vec!["action"],
         ),
@@ -190,6 +201,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "keys": text("Such as ctrl+a Delete"),
                 "window": number("Id of the window, brought to the front. The one there if absent"),
                 "see": see(),
+                "force": force(),
             }),
             vec!["keys"],
         ),
@@ -200,6 +212,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "text": text("At most 4000 characters"),
                 "window": number("Id of the window. Absent only for a field of the desktop itself"),
                 "see": see(),
+                "force": force(),
             }),
             vec!["text"],
         ),

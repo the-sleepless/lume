@@ -191,6 +191,7 @@ pub static DEV_SCREEN: Setting = Setting::choice("development-screen", 0, LEVELS
 pub static DEV_APPLICATIONS: Setting = Setting::choice("development-applications", 0, LEVELS);
 pub static DEV_ELEMENTS: Setting = Setting::choice("development-elements", 0, LEVELS);
 pub static DEV_INPUT: Setting = Setting::choice("development-input", 0, LEVELS);
+pub static DEV_FORCE_INPUT: Setting = Setting::choice("development-force-input", 0, LEVELS);
 pub static DEV_SETTINGS: Setting = Setting::choice("development-settings", 0, LEVELS);
 pub static DEV_COMMANDS: Setting = Setting::choice("development-commands", 0, LEVELS);
 pub static DEV_INJECTION: Setting = Setting::choice("development-injection", 0, ASKS);
@@ -215,7 +216,7 @@ pub static MENU_VIEW: Setting = Setting::choice("menu-view", 0, &["List", "Grid"
 pub static MENU_PLACE: Setting = Setting::choice("menu-place", 0, &["At the button", "Centered"]);
 pub static MENU_NEW: Setting = Setting::choice("menu-new-apps", 1, &["No", "Yes"]);
 
-pub const ALL: [&Setting; 84] = [
+pub const ALL: [&Setting; 85] = [
     &UPDATES,
     &DEVELOPMENT,
     &DEV_SERVER,
@@ -227,6 +228,7 @@ pub const ALL: [&Setting; 84] = [
     &DEV_APPLICATIONS,
     &DEV_ELEMENTS,
     &DEV_INPUT,
+    &DEV_FORCE_INPUT,
     &DEV_SETTINGS,
     &DEV_COMMANDS,
     &DEV_INJECTION,
