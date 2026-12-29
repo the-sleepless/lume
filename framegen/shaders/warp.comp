@@ -195,7 +195,8 @@ void main() {
     }
     // A double image is less visible than blocks out of place.
     float doubt = doubt_at(centre);
-    color = mix(color, unmoved, doubt);
+    // Between two places there is nothing in the middle: the nearest frame stays.
+    color = mix(color, mix(unmoved, at < 128 ? previous : next, cut), doubt);
     confirmed = confirmed && doubt < SURE;
     // Only an object that crosses a still background covers a still pixel; over a moving one, what
     // is still is text.

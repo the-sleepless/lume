@@ -26,6 +26,8 @@ layout(push_constant) uniform Push {
     int level;
     // Frame, or field of vectors. In the last step, how many searches there were before.
     int frame;
+    // Whether the vectors of the two real frames before these are still in `steps`.
+    int past;
 };
 
 layout(set = 0, binding = 0) uniform sampler2D frames[2];
@@ -63,6 +65,8 @@ layout(set = 0, binding = 10, std430) buffer Meetings { Meeting meetings[]; };
 layout(set = 0, binding = 11, std430) buffer Landed {
     // What each frame is multiplied by to be compared, when the picture fades.
     vec2 light;
+    // Whether they show different places, from 0 to 1.
+    float cut;
     uint landed[];
 };
 const uint NOTHING = 0xffffffff;

@@ -157,7 +157,9 @@ fn card() -> Option<PathBuf> {
         .find(|device| device.join("mem_info_vram_used").exists())
 }
 
-fn usage(card: Option<&PathBuf>) -> String {
+/// Memory of the card in use, its own and the one it shares, and how busy it is:
+/// empty where the driver does not tell.
+pub fn usage(card: Option<&PathBuf>) -> String {
     let read = |name: &str| -> Option<u64> {
         fs::read_to_string(card?.join(name))
             .ok()?

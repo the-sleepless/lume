@@ -15,15 +15,21 @@ const MARGIN: Duration = Duration::from_millis(2);
 pub const MOST: usize = 6;
 /// The rate a game without a limit is taken to have until it is measured.
 const UNKNOWN: f64 = 60.0;
-/// Places for the frames that are made and not yet shown.
-pub const OUTPUTS: usize = 10;
+/// Places for the frames that are made and not yet shown. Each frame of the queue
+/// takes one more.
+pub fn outputs(queue: usize) -> usize {
+    10 + queue
+}
 /// How late a frame may be and still be waited for, on fast outputs.
 const LATE: Duration = Duration::from_millis(4);
 /// How long until more frames are tried again after the card could not keep up.
 const PATIENCE: Duration = Duration::from_secs(10);
 const MOST_PATIENCE: Duration = Duration::from_secs(80);
-/// Places for real frames: shown, shown before, last, two in the card and one to come.
-pub const INPUTS: usize = 6;
+/// Places for real frames: shown, shown before, last, two in the card, one to
+/// come, and those of the queue, which may all be real.
+pub fn inputs(queue: usize) -> usize {
+    6 + queue
+}
 /// A frame this near a real one is that one.
 const SAME: f64 = 0.06;
 /// Results looked at to tell whether the card keeps up.
@@ -115,6 +121,8 @@ struct Item {
 
 pub struct Timeline {
     rates: Rates,
+    /// Shown frames that everything waits for besides.
+    held_back: u32,
     outputs: usize,
     queue: VecDeque<Item>,
     shown: Option<Picture>,
@@ -146,13 +154,18 @@ pub struct Timeline {
     resting: Option<Instant>,
     rests: u32,
     rested: Instant,
+    /// Frames dropped since the last time it was asked.
+    late: u32,
+    /// From the arrival of the last real frame to its turn on the screen.
+    delay: Duration,
 }
 
 impl Timeline {
-    pub fn new(rates: Rates, outputs: usize, now: Instant) -> Self {
+    pub fn new(rates: Rates, queue: usize, now: Instant) -> Self {
         Self {
             rates,
-            outputs,
+            held_back: queue as u32,
+            outputs: outputs(queue),
             queue: VecDeque::new(),
             shown: None,
             before: None,
@@ -173,7 +186,19 @@ impl Timeline {
             resting: None,
             rests: 0,
             rested: now,
+            late: 0,
+            delay: Duration::ZERO,
         }
+    }
+
+    /// Frames that were not there at their time, since the last call.
+    pub fn take_late(&mut self) -> u32 {
+        std::mem::take(&mut self.late)
+    }
+
+    /// How long the last real frame waits for its turn.
+    pub fn delay(&self) -> Duration {
+        self.delay
     }
 
     /// Time between two pictures on the screen.
@@ -239,6 +264,7 @@ impl Timeline {
             self.queue.clear();
             self.tick = None;
             self.last = Some((slot, now));
+            self.delay = Duration::ZERO;
             self.push(Picture::Real(slot), now, None);
             return Vec::new();
         };
@@ -268,13 +294,17 @@ impl Timeline {
         }
         if self.resting.is_some() || self.held {
             self.queue.clear();
+            self.delay = Duration::ZERO;
             self.push(Picture::Real(slot), now, None);
             return Vec::new();
         }
 
-        // More work would only pile up on a card that is behind.
+        // More work would only pile up on a card that is behind. What waits in the
+        // queue gives it that much more time.
+        let spare = self.step() * self.held_back;
+        let patience = gap / 2 + spare;
         let behind =
-            !self.orders.is_empty() && self.orders.iter().all(|asked| now - asked.at >= gap / 2);
+            !self.orders.is_empty() && self.orders.iter().all(|asked| now - asked.at >= patience);
         if behind {
             self.result(false, now);
         }
@@ -312,6 +342,8 @@ impl Timeline {
                 self.interval + cost
             }
         };
+        let delay = delay + spare;
+        self.delay = (time + delay).saturating_duration_since(now);
         if places.len() > room {
             // As many as there can be, evenly, instead of a hole at the end.
             places = (1..=room)
@@ -437,6 +469,7 @@ impl Timeline {
                     break;
                 }
                 self.queue.pop_front();
+                self.late += 1;
                 self.result(false, now);
                 continue;
             }
@@ -554,8 +587,20 @@ mod tests {
         refresh: Duration,
         seconds: f64,
     ) -> (Vec<Option<Picture>>, Timeline) {
+        play_queued(rates, real, |_| cost, refresh, seconds, 0)
+    }
+
+    /// The same with a queue, and a cost for each real frame.
+    fn play_queued(
+        rates: Rates,
+        real: f64,
+        cost: impl Fn(usize) -> Duration,
+        refresh: Duration,
+        seconds: f64,
+        queue: usize,
+    ) -> (Vec<Option<Picture>>, Timeline) {
         let start = Instant::now();
-        let mut line = Timeline::new(rates, OUTPUTS, start);
+        let mut line = Timeline::new(rates, queue, start);
         let mut done: VecDeque<(Instant, u64)> = VecDeque::new();
         let mut shown = Vec::new();
         let step = Duration::from_micros(500);
@@ -564,13 +609,13 @@ mod tests {
         while now < start + Duration::from_secs_f64(seconds) {
             while done.front().is_some_and(|(at, _)| *at <= now) {
                 let (at, id) = done.pop_front().unwrap();
-                line.made(id, cost, at);
+                line.made(id, cost(0), at);
             }
             if now >= arrival {
-                let slot = line.free_input(INPUTS).expect("a free place");
+                let slot = line.free_input(inputs(queue)).expect("a free place");
                 let mut free = done.back().map_or(now, |(at, _)| (*at).max(now));
                 for order in line.arrive(slot, now) {
-                    free += cost;
+                    free += cost(count);
                     done.push_back((free, order.id));
                 }
                 count += 1;
@@ -692,7 +737,7 @@ mod tests {
         let start = Instant::now();
         let gap = Duration::from_micros(16_667);
         let rates = Rates::new(Mode::Adaptive, 60.0, 240.0, None);
-        let mut line = Timeline::new(rates, OUTPUTS, start);
+        let mut line = Timeline::new(rates, 0, start);
         let mut last = 0;
         for frame in 0..240u32 {
             let now = start + gap * frame;
@@ -700,7 +745,7 @@ mod tests {
                 let now = now - FAST * (3 - part);
                 line.choose(now, now, FAST);
             }
-            let slot = line.free_input(INPUTS).unwrap();
+            let slot = line.free_input(inputs(0)).unwrap();
             let orders = line.arrive(slot, now);
             last = orders.len();
             // The first one builds the programs of the card.
@@ -744,7 +789,7 @@ mod tests {
     fn new_settings_keep_the_picture_moving() {
         let start = Instant::now();
         let rates = Rates::new(Mode::Fixed(2), 30.0, 0.0, Some(60.0));
-        let mut line = Timeline::new(rates, OUTPUTS, start);
+        let mut line = Timeline::new(rates, 0, start);
         line.arrive(0, start);
         line.choose(start, start + HZ, HZ);
         let orders = line.arrive(1, start + HZ * 2);
@@ -773,10 +818,53 @@ mod tests {
     }
 
     #[test]
+    fn a_queue_absorbs_a_late_frame_and_delays_the_rest() {
+        let rates = Rates::new(Mode::Fixed(2), 30.0, 0.0, Some(60.0));
+        // Now and then the game keeps the card for itself.
+        let cost = |frame: usize| Duration::from_millis(if frame % 40 == 39 { 28 } else { 5 });
+        let run = |queue| {
+            let (shown, mut line) = play_queued(rates, 30.0, cost, HZ, 20.0, queue);
+            let steady = &shown[120..];
+            (steady.len() - moved(steady), line.take_late(), line.delay())
+        };
+        let (holes, late, delay) = run(0);
+        let (fewer, none, more) = run(2);
+        assert!(late > 5 && none == 0, "{late} late, then {none}");
+        assert!(fewer * 2 < holes, "{holes} repeated, then {fewer}");
+        let added = more.saturating_sub(delay).as_secs_f64() / HZ.as_secs_f64();
+        assert!((1.5..2.5).contains(&added), "{added} refreshes");
+    }
+
+    #[test]
+    fn every_queue_has_places_enough() {
+        for queue in 0..=3 {
+            for (mode, real, output) in [
+                (Mode::Fixed(2), 60.0, 120.0),
+                (Mode::Fixed(4), 60.0, 240.0),
+                (Mode::Adaptive, 60.0, 60.0),
+                (Mode::Adaptive, 50.0, 240.0),
+            ] {
+                let rates = Rates::new(mode, real, output, None);
+                let refresh = Duration::from_secs_f64(1.0 / output);
+                let cost = |_| Duration::from_micros(2_000);
+                let (shown, mut line) = play_queued(rates, real, cost, refresh, 6.0, queue);
+                let steady = &shown[shown.len() / 2..];
+                assert!(
+                    moved(steady) * 10 >= steady.len() * 9,
+                    "{mode:?} with {queue}: {} of {}",
+                    moved(steady),
+                    steady.len()
+                );
+                assert!(line.take_late() <= 2, "{mode:?} with {queue}");
+            }
+        }
+    }
+
+    #[test]
     fn a_pause_shows_the_new_frame_at_once() {
         let start = Instant::now();
         let rates = Rates::new(Mode::Fixed(2), 30.0, 0.0, Some(60.0));
-        let mut line = Timeline::new(rates, 4, start);
+        let mut line = Timeline::new(rates, 0, start);
         assert!(line.arrive(0, start).is_empty());
         assert_eq!(
             line.choose(start, start + HZ, HZ),
@@ -794,7 +882,7 @@ mod tests {
     fn a_frame_in_use_is_not_overwritten() {
         let start = Instant::now();
         let rates = Rates::new(Mode::Fixed(2), 30.0, 0.0, Some(60.0));
-        let mut line = Timeline::new(rates, 4, start);
+        let mut line = Timeline::new(rates, 0, start);
         line.arrive(0, start);
         line.choose(start, start + HZ, HZ);
         let orders = line.arrive(1, start + HZ * 2);

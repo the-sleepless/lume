@@ -318,10 +318,51 @@ impl Plane {
     }
 }
 
+/// Parts of the picture on each side, and shades in the histogram of each part.
+const PARTS: usize = 4;
+const SHADES: usize = 16;
+/// Share of the samples that changed of shade from which the frames show different places, and the
+/// range until it is certain. Motion alone rarely gets there.
+const CUT: (f32, f32) = (0.45, 0.15);
+/// Share of the samples in one shade from which a frame is plain: a flash or a black screen.
+const PLAIN: f32 = 0.9;
+
+/// Whether the frames show different places, from 0 to 1.
+fn cut(previous: &RgbaImage, next: &RgbaImage, light: Light) -> f32 {
+    let samples = (SAMPLES * SAMPLES) as f32;
+    // With both as bright as each other, or a fade would look like another place.
+    let [a, b] = [(previous, light.previous), (next, light.next)].map(|(image, times)| {
+        let mut shades = [0i32; PARTS * PARTS * SHADES];
+        for index in 0..SAMPLES * SAMPLES {
+            let (column, row) = (index % SAMPLES, index / SAMPLES);
+            let at = |count: usize, size: u32| (2 * count as u32 + 1) * size / (2 * SAMPLES as u32);
+            let pixel = image.get_pixel(at(column, image.width()), at(row, image.height()));
+            let [r, g, b, _] = pixel.0.map(|c| (f32::from(c) / 255.0 * times).min(1.0));
+            let shade = ((0.25 * r + 0.5 * g + 0.25 * b) * SHADES as f32) as usize;
+            let part = row * PARTS / SAMPLES * PARTS + column * PARTS / SAMPLES;
+            shades[part * SHADES + shade.min(SHADES - 1)] += 1;
+        }
+        shades
+    });
+    let plain = |shades: &[i32]| {
+        (0..SHADES).any(|shade| {
+            let sum: i32 = shades.iter().skip(shade).step_by(SHADES).sum();
+            sum as f32 >= PLAIN * samples
+        })
+    };
+    if plain(&a) || plain(&b) {
+        return 0.0;
+    }
+    let changed: i32 = a.iter().zip(&b).map(|(a, b)| (a - b).abs()).sum();
+    ramp(changed as f32 / (2.0 * samples), CUT)
+}
+
 /// Reduced copies of both frames, as bright as each other.
 pub struct Levels {
     levels: Vec<Level>,
     pub light: Light,
+    /// Whether the frames show different places, from 0 to 1.
+    pub cut: f32,
 }
 
 impl Levels {
@@ -339,7 +380,11 @@ impl Levels {
             };
             levels.push(level);
         }
-        Self { levels, light }
+        Self {
+            levels,
+            light,
+            cut: cut(previous, next, light),
+        }
     }
 }
 
@@ -451,7 +496,7 @@ struct Best {
 /// `covered` marks the blocks hidden by still text, which take the motion around them when their
 /// own is not clear. `moving` marks the blocks that change between the frames.
 pub fn estimate(levels: &Levels, at: Position, covered: &[bool], moving: &[bool]) -> Field {
-    let Levels { levels, light } = levels;
+    let Levels { levels, light, .. } = levels;
 
     let at = Weight((at.value() * 256.0).round() as i32);
     let forward = from_real(levels, Weight::PREVIOUS);

@@ -2108,9 +2108,6 @@ msgstr "Qualität"
 msgid "Scale"
 msgstr "Skalierung"
 
-msgid "Lower is lighter; above 100% is better and much heavier"
-msgstr "Niedriger ist leichter; über 100 % besser, aber schwer"
-
 msgid "Frames shown for each one of the game"
 msgstr "Gezeigte Bilder für jedes Bild des Spiels"
 
@@ -2294,11 +2291,23 @@ msgstr "Fest"
 msgid "Adaptive rate"
 msgstr "Adaptiv"
 
-msgid "Performance mode"
-msgstr "Leistungsmodus"
+msgid "Quality mode"
+msgstr "Qualitätsmodus"
 
-msgid "A lighter search: less load, a little less quality"
-msgstr "Leichtere Suche: weniger Last, etwas weniger Qualität"
+msgid "Performance leaves more of the graphics card to the game"
+msgstr "Leistung lässt dem Spiel mehr von der Grafikkarte"
+
+msgid "Frame queue"
+msgstr "Bildwarteschlange"
+
+msgid "Each frame that waits steadies the motion and adds delay"
+msgstr "Jedes wartende Bild macht die Bewegung gleichmäßiger und erhöht die Verzögerung"
+
+msgid "Performance"
+msgstr "Leistung"
+
+msgid "Balanced"
+msgstr "Ausgewogen"
 
 msgid "Off goes over the refresh rate, and the picture can tear"
 msgstr "Aus geht über die Hz hinaus, und das Bild kann reißen"

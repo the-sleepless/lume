@@ -239,6 +239,7 @@ impl Gpu {
             .submit(shared.arrived, [previous, next, output], (at, again), ready)
             .map_err(failed("GPU"))?;
         self.known = true;
+        self.past = true;
         Ok(time)
     }
 

@@ -29,10 +29,15 @@ pub enum Scene {
     Glass,
     /// A character that stays in the middle and moves its limbs, while the camera turns.
     Follow,
+    /// A wide wall that passes in front of the turning camera, the other way: hides and shows much of
+    /// what is behind it at once.
+    Reveal,
+    /// The camera jumps to another place half way.
+    Cut,
 }
 
 impl Scene {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Object,
         Self::Camera,
         Self::Hud,
@@ -41,6 +46,8 @@ impl Scene {
         Self::Fade,
         Self::Glass,
         Self::Follow,
+        Self::Reveal,
+        Self::Cut,
     ];
 
     pub fn name(self) -> &'static str {
@@ -53,6 +60,8 @@ impl Scene {
             Self::Fade => "fade",
             Self::Glass => "glass",
             Self::Follow => "follow",
+            Self::Reveal => "reveal",
+            Self::Cut => "cut",
         }
     }
 
@@ -150,6 +159,16 @@ impl Scene {
                 let from_pole = x + travel * 2.0;
                 if matches!(self, Self::Poles) && from_pole.rem_euclid(220.0) < 12.0 {
                     return texture(from_pole + 5000.0, dy + 5000.0);
+                }
+                let from_wall = x - width * 0.4 - travel;
+                if matches!(self, Self::Reveal) && (0.0..width / 4.0).contains(&from_wall) {
+                    return texture(from_wall + 5000.0, dy + 5000.0);
+                }
+                if matches!(self, Self::Cut) && time >= 0.5 {
+                    // Outdoors: a bright sky over dark ground.
+                    let color = texture(focal * dx.atan() + travel + 20_000.0, dy / dx.hypot(1.0));
+                    let (least, range) = if dy < 0.0 { (0.7, 0.25) } else { (0.1, 0.3) };
+                    return color.map(|channel| least + range * channel);
                 }
                 texture(focal * dx.atan() + travel, dy / dx.hypot(1.0))
             }

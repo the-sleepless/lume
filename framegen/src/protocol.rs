@@ -10,8 +10,9 @@ use rustix::net::{
     SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
 };
 
-pub const VERSION: u64 = 3;
-const MOST_FILES: usize = 16;
+pub const VERSION: u64 = 4;
+/// The real and the generated frames of a session with the longest queue.
+const MOST_FILES: usize = 24;
 const MOST_WORDS: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

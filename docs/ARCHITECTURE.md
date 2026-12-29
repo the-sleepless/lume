@@ -82,6 +82,8 @@ One scene (`core::render::elements`) is shifted by each monitor's position: shel
 
 - Lume allocates the memory of the frames (dmabuf, in a layout both drivers accept) and draws the window into it as soon as it commits, not at the next refresh, so arrival times are true.
 - `timeline.rs` holds real frames back for as long as making the ones before takes, and picks one picture per refresh. It has no graphics in it and is tested by playing a simulated game.
+- A queue makes every frame due later, so a late one still arrives in time, and takes one more place in memory for real and for generated frames. Changing it starts another session.
+- `stats.rs` counts and sends a line a second to a thread, which writes the log; when the disk is slow, lines are lost instead of time.
 - How many frames fit is decided by the time the card says it worked, not by how long the answer took: that includes the wait for the game. At least one is always asked for, because without asking nothing is measured.
 - Another game or monitor starts another process; other settings go to the running one (`Tune`), and until it answers the game's own frames are shown.
 - Invariants: the compositor never waits for the generator; a frame on the screen, queued or in use by the card is not written to; a late frame is dropped; any failure shows the game's own frames.

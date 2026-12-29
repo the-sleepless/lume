@@ -1,6 +1,6 @@
 # Privacy
 
-Lume has no telemetry, account, ads or server. It does not send data to the project or to anyone else, and it opens two kinds of network connection. While the Spotify widget is on the desktop, it downloads the cover of the current album from Spotify's image server (`i.scdn.co`), which sees your IP address. Remove the widget to stop it. On Zzzyra, Settings > Updates looks for new versions on GitHub, which sees your IP address: when you press the button, or once a day if you choose to be reminded or to update automatically.
+Lume has no telemetry, account, ads or server. It does not send data to the project or to anyone else, and it starts few network connections. While the Spotify widget is on the desktop, it downloads the cover of the current album from Spotify's image server (`i.scdn.co`), which sees your IP address. Remove the widget to stop it. On Zzzyra, Settings > Updates looks for new versions on GitHub, which sees your IP address: when you press the button, or once a day if you choose to be reminded or to update automatically. Updating programs and the kernel there, or installing an icon pack, runs `pacman`, which downloads from your Arch mirrors.
 
 ## What stays on your computer
 
@@ -11,6 +11,7 @@ Lume has no telemetry, account, ads or server. It does not send data to the proj
 | Resized copy of your profile picture | `~/.cache/lume/` |
 | Count of failed unlock attempts | `~/.local/state/lume/attempts` |
 | Crash log: error messages and backtraces, never sent anywhere | `~/.local/state/lume/crash.log` |
+| Log of frame generation, a line for each second while it is on: frame counts, times and use of the graphics card, never which game. The last 2 MB | `~/.local/state/lume/framegen.log`, `framegen.log.1` |
 | Last 60 frames of a game, only if you set `LUME_FRAMEGEN_RECORD` | The folder you set |
 | Profile picture | Handed to AccountsService when you choose one |
 

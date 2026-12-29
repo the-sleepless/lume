@@ -593,13 +593,18 @@ fn log_line(shared: &Mutex<Shared>, program: &str, action: &str, result: &'stati
     }
 }
 
-pub fn log_path() -> PathBuf {
+/// Where Lume keeps its logs.
+pub fn state_folder() -> PathBuf {
     std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
         })
-        .join("lume/assistants.log")
+        .join("lume")
+}
+
+pub fn log_path() -> PathBuf {
+    state_folder().join("assistants.log")
 }
 
 fn record(line: &str) -> io::Result<()> {

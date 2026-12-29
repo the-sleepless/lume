@@ -152,9 +152,14 @@ pub static FRAMEGEN_LIMIT: Setting = Setting::range("framegen-limit", 60, 30, 12
 pub static FRAMEGEN_LIMITED: Setting = Setting::choice("framegen-limited", 1, &["Off", "On"]);
 /// Frames shown for each one of the game, with a fixed rate.
 pub static FRAMEGEN_TIMES: Setting = Setting::choice("framegen-times", 0, &["2x", "3x", "4x"]);
-pub static FRAMEGEN_SCALE: Setting = Setting::range("framegen-scale", 50, 25, 150, 25);
-/// A lighter search, for cards that the game leaves little of.
-pub static FRAMEGEN_LIGHT: Setting = Setting::choice("framegen-light", 0, &["Off", "On"]);
+/// How much work the search of the motion is.
+pub static FRAMEGEN_QUALITY: Setting = Setting::choice(
+    "framegen-quality",
+    1,
+    &["Performance", "Balanced", "Quality"],
+);
+/// Shown frames that everything waits for besides, to absorb a late one.
+pub static FRAMEGEN_QUEUE: Setting = Setting::choice("framegen-queue", 0, &["0", "1", "2", "3"]);
 /// Off, frames are shown at once, even in the middle of a refresh.
 pub static FRAMEGEN_VSYNC: Setting = Setting::choice("framegen-vsync", 1, &["Off", "On"]);
 /// The game is held before it draws a frame, not after.
@@ -226,7 +231,7 @@ pub const ALL: [&Setting; 84] = [
     &DEV_COMMANDS,
     &DEV_INJECTION,
     &DEV_ADMINISTRATOR,
-    &FRAMEGEN_LIGHT,
+    &FRAMEGEN_QUALITY,
     &FRAMEGEN_VSYNC,
     &FRAMEGEN,
     &FRAMEGEN_MODE,
@@ -235,7 +240,7 @@ pub const ALL: [&Setting; 84] = [
     &FRAMEGEN_LIMITED,
     &FRAMEGEN_EARLY,
     &FRAMEGEN_TIMES,
-    &FRAMEGEN_SCALE,
+    &FRAMEGEN_QUEUE,
     &FRAMEGEN_FPS,
     &FRAMEGEN_FPS_KIND,
     &MENU_SIZE,
@@ -512,6 +517,8 @@ pub fn xkb() -> (String, String, String) {
 pub fn load() {
     let content = fs::read_to_string(directory().join("settings")).unwrap_or_default();
     let mut legacy_keyboard = None;
+    let mut legacy_search = [None; 2];
+    let mut quality = false;
     for line in content.lines() {
         let Some((key, value)) = line.split_once('=') else {
             continue;
@@ -523,12 +530,18 @@ pub fn load() {
         if let Some(setting) = ALL.iter().find(|setting| setting.key == key) {
             if let Ok(value) = value.parse() {
                 setting.set(value);
+                quality |= key == FRAMEGEN_QUALITY.key;
             }
         } else if key == "keyboard" {
             legacy_keyboard = value.parse::<usize>().ok();
+        } else if let Some(old) = LEGACY_SEARCH.iter().position(|old| *old == key) {
+            legacy_search[old] = value.parse::<usize>().ok();
         } else {
             set_text(key, value);
         }
+    }
+    if !quality && let Some(quality) = quality_of(legacy_search) {
+        FRAMEGEN_QUALITY.set(quality);
     }
     if layouts().is_empty() {
         let fallback = match legacy_keyboard {
@@ -539,6 +552,23 @@ pub fn load() {
         };
         set_text(LAYOUTS, &fallback);
     }
+}
+
+/// What came before `FRAMEGEN_QUALITY`: the scale, and whether the search was the
+/// lighter one.
+const LEGACY_SEARCH: [&str; 2] = ["framegen-scale", "framegen-light"];
+
+/// The mode nearest to what the older settings asked for, if there were any.
+fn quality_of([scale, light]: [Option<usize>; 2]) -> Option<usize> {
+    if light == Some(1) {
+        return Some(0);
+    }
+    Some(match scale? {
+        ..50 => 0,
+        // About as good as 50.
+        50..=75 => 1,
+        _ => 2,
+    })
 }
 
 fn system_layouts() -> String {
@@ -618,6 +648,20 @@ pub fn save() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_searches_become_the_nearest_mode() {
+        for (old, mode) in [
+            ([None, None], None),
+            ([Some(50), Some(0)], Some(1)),
+            ([Some(25), Some(0)], Some(0)),
+            ([Some(75), Some(0)], Some(1)),
+            ([Some(150), None], Some(2)),
+            ([Some(100), Some(1)], Some(0)),
+        ] {
+            assert_eq!(quality_of(old), mode, "{old:?}");
+        }
+    }
 
     #[test]
     fn the_default_keyboard_follows_the_system() {

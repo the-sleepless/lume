@@ -165,6 +165,8 @@ pub struct Gpu {
     portable: bool,
     /// The motion between the last two frames is still in the surfaces.
     known: bool,
+    /// The motion of the pair of frames before is in the surfaces, to start from.
+    past: bool,
     /// Whether frames can be shared with another process.
     sharing: bool,
     tick: f32,
@@ -367,6 +369,7 @@ impl Gpu {
             light: false,
             portable,
             known: false,
+            past: false,
             tick: chosen.tick,
             device,
             card: chosen.device,
@@ -399,7 +402,7 @@ impl Gpu {
             .collect();
         let constants = [vk::PushConstantRange::default()
             .stage_flags(vk::ShaderStageFlags::COMPUTE)
-            .size(size_of::<[i32; 3]>() as u32)];
+            .size(size_of::<[i32; 4]>() as u32)];
         let sampler = vk::SamplerCreateInfo::default()
             .mag_filter(vk::Filter::LINEAR)
             .min_filter(vk::Filter::LINEAR);
@@ -526,6 +529,17 @@ impl Gpu {
         next: &RgbaImage,
         at: Position,
     ) -> Result<(RgbaImage, Duration), String> {
+        self.past = false;
+        self.follow(previous, next, at)
+    }
+
+    /// The same, for frames that come after those of the last time: their motion helps to find this one.
+    pub fn follow(
+        &mut self,
+        previous: &RgbaImage,
+        next: &RgbaImage,
+        at: Position,
+    ) -> Result<(RgbaImage, Duration), String> {
         same_size(previous, next)?;
         if previous.is_empty() {
             return Ok((previous.clone(), Duration::ZERO));
@@ -592,7 +606,7 @@ impl Gpu {
             blocks * 2 * 16,
             blocks * 2 * 16,
             blocks * 24,
-            8 + blocks * 4,
+            12 + blocks * 4,
             blocks * 12,
         ] {
             self.add_buffer(
@@ -834,6 +848,7 @@ impl Gpu {
             output.copy_from_slice(slice::from_raw_parts(source, bytes));
             device.unmap_memory(download);
             self.known = true;
+            self.past = true;
             Ok((output, Duration::from_nanos(nanoseconds as u64)))
         }
     }
@@ -1167,7 +1182,7 @@ impl Gpu {
 
     /// Records one step. The command buffer has to be recording, with the descriptors bound.
     fn dispatch(&self, shader: Shader, at: i32, level: usize, frame: i32, groups: (u32, u32)) {
-        let constants: Vec<u8> = [at, level as i32, frame]
+        let constants: Vec<u8> = [at, level as i32, frame, i32::from(self.past)]
             .into_iter()
             .flat_map(i32::to_ne_bytes)
             .collect();
@@ -1224,6 +1239,7 @@ impl Gpu {
 
     fn release(&mut self) {
         self.known = false;
+        self.past = false;
         if self.surfaces.is_empty() {
             return;
         }
@@ -1423,7 +1439,9 @@ mod tests {
     fn the_lighter_search_still_finds_the_motion() {
         let Some(mut gpu) = gpu() else { return };
         gpu.set_light(true).unwrap();
-        for scene in Scene::ALL {
+        // There is no motion to find across a cut, which has a test of its own.
+        let moving = |scene: &Scene| !matches!(scene, Scene::Cut);
+        for scene in Scene::ALL.into_iter().filter(moving) {
             let [previous, next, reference] =
                 [0.0, 1.0, 0.5].map(|at| scene.render(SIZE, 12.0, at));
             let (output, _) = gpu.interpolate(&previous, &next, Position::MIDDLE).unwrap();
@@ -1488,6 +1506,44 @@ mod tests {
         let (output, _) = gpu.interpolate(&white, &scene, Position::MIDDLE).unwrap();
         let average = blend(&white, &scene, Position::MIDDLE).unwrap();
         assert!(quality::psnr(&output, &average) > 45.0);
+    }
+
+    #[test]
+    fn a_cut_shows_the_nearest_frame() {
+        let Some(mut gpu) = gpu() else { return };
+        let [previous, next] = [0.0, 1.0].map(|at| Scene::Cut.render(SIZE, 12.0, at));
+        for (at, shown) in [(0.25, &previous), (0.75, &next)] {
+            let at = Position::new(at).unwrap();
+            let (output, _) = gpu.interpolate(&previous, &next, at).unwrap();
+            let score = quality::ssim(&output, shown).mean;
+            assert!(score > 0.95, "{score} at {}", at.value());
+        }
+    }
+
+    /// Only the frames of `follow` start from the motion before, which may be of something else.
+    #[test]
+    fn a_motion_before_helps_and_never_harms() {
+        let Some(mut gpu) = gpu() else { return };
+        gpu.set_scale(50);
+        gpu.set_light(true).unwrap();
+        let score = |image: &RgbaImage, exact: &RgbaImage| quality::ssim(image, exact).mean;
+        for (before, least) in [(Scene::Camera, 0.02), (Scene::Object, -0.01)] {
+            let frames = [-2.0, -1.0].map(|at| before.render(SIZE, 60.0, at));
+            let [first, second, exact] =
+                [0.0, 1.0, 0.5].map(|at| Scene::Camera.render(SIZE, 60.0, at));
+            let (alone, _) = gpu.interpolate(&first, &second, Position::MIDDLE).unwrap();
+            gpu.interpolate(&frames[0], &frames[1], Position::MIDDLE)
+                .unwrap();
+            gpu.follow(&frames[1], &first, Position::MIDDLE).unwrap();
+            let (after, _) = gpu.follow(&first, &second, Position::MIDDLE).unwrap();
+            let (alone, after) = (score(&alone, &exact), score(&after, &exact));
+            eprintln!("{}: {alone}, then {after}", before.name());
+            assert!(
+                after > alone + least,
+                "{}: {alone}, then {after}",
+                before.name()
+            );
+        }
     }
 
     #[test]

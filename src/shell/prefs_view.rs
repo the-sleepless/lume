@@ -566,17 +566,16 @@ fn framegen_rows(prefs: &Prefs, screen: &str) -> Vec<Row> {
         }
     }
     list.push(heading("Quality"));
-    list.push(slider(
-        "Scale",
-        "Lower is lighter; above 100% is better and much heavier",
-        &FRAMEGEN_SCALE,
-        percent(prefs, &FRAMEGEN_SCALE),
+    let quality = FRAMEGEN_QUALITY.options[prefs.value(&FRAMEGEN_QUALITY)];
+    list.push(row(
+        "Quality mode",
+        "Performance leaves more of the graphics card to the game",
+        Control::Select(quality.into(), Menu::FramegenQuality),
     ));
-    list.push(switch(
-        prefs,
-        "Performance mode",
-        "A lighter search: less load, a little less quality",
-        &FRAMEGEN_LIGHT,
+    list.push(segments(
+        "Frame queue",
+        "Each frame that waits steadies the motion and adds delay",
+        &FRAMEGEN_QUEUE,
     ));
     if let Some(index) = shortcuts::index_of(shortcuts::Command::Framegen) {
         list.push(heading("Shortcut"));
@@ -2543,6 +2542,7 @@ pub fn paint(
             Menu::Timezone => vec![prefs.read(settings::TIMEZONE)],
             Menu::Program | Menu::Shortcut | Menu::Framegen => Vec::new(),
             Menu::FramegenFps => vec![prefs.read(settings::FRAMEGEN_FPS_KIND.key)],
+            Menu::FramegenQuality => vec![prefs.read(settings::FRAMEGEN_QUALITY.key)],
             Menu::Output => vec![status.sound.output.clone()],
             Menu::Input => vec![status.sound.input.clone()],
             Menu::Profile(index) => display(index, "profile").into_iter().collect(),

@@ -153,10 +153,12 @@ Settings > Frame generation, off by default, for the applications added there (o
 | FPS limit | The most the game itself draws, 30 to 120. With VSync and twice the frames at 60 Hz, 30 of them are used; letting the game draw 60 makes those 30 more recent, so the controls answer sooner |
 | Less delay | Experimental, off. Holds the game by its buffers, so that it waits before it draws. Turns itself off for a game that does not follow it |
 | VSync | Off shows each frame at once, over the refresh rate, and the picture can tear |
-| Scale | Size at which motion is searched, 25% to 150%. 50% costs less than half of 100% with about the same quality; 125% and 150% average two and three searches |
-| Performance mode | A lighter search: 28% to 40% less time on an RX 550, a little less quality |
+| Quality mode | How motion is searched. Balanced, the default, does it at half of the size; Performance tries fewer motions there, for about a third less time; Quality does it at the whole size, more than twice the time for a little more quality |
+| Frame queue | 0 to 3 shown frames that everything waits for, 0 by default. It hides a frame that comes late, and each one adds the time of one frame on the screen to the delay |
 | Shortcut | Ctrl+Alt+G by default: on or off for the game in full screen in front. Turning it on also marks the game |
 | Show FPS | On by default. Real frames, all the frames on the screen, or both, at the top left; only the real ones while frame generation is off |
+
+While it is on, a line for each second goes to `~/.local/state/lume/framegen.log` (at 1 MiB it becomes `framegen.log.1`): frames drawn by the game, used, generated, shown and late, time of the card for each frame, delay added by Lume (not the whole delay from the controls to the screen, which it cannot measure), and memory and use of the card, only with `amdgpu`.
 
 If the graphics card cannot keep up, only real frames are shown for some seconds; after the third time it turns off with a notification, and the shortcut tries again.
 

@@ -11,6 +11,9 @@ const int COARSE = 2;
 const int WIDE = LEVELS - 2;
 const ivec2 SPAN = ivec2(28, 14);
 const float FURTHER = 768.0;
+// How many motions of the pair of frames before are tried, and how far from the block, in blocks.
+const int PLACES = LIGHT ? 5 : 1;
+const int SPREAD = 2;
 
 ivec2 origin;
 ivec2 expected;
@@ -54,6 +57,18 @@ void main() {
         }
         if (!seen) {
             consider(around[i]);
+        }
+    }
+    if (past != 0 && frame != GENERATED) {
+        // What moved goes on moving. The previous frame was the next one of the pair before, whose vectors
+        // are there until `median.comp` writes those of this level.
+        int before = field_start(1, level);
+        const ivec2 places[5] = {ivec2(0), ivec2(-SPREAD, 0), ivec2(SPREAD, 0), ivec2(0, -SPREAD), ivec2(0, SPREAD)};
+        for (int i = 0; i < PLACES; i++) {
+            ivec2 vector = steps[before + index_in(grid, clamp(block + places[i], ivec2(0), grid - 1))];
+            if (vector != best) {
+                consider(vector);
+            }
         }
     }
     for (int round = 0; round < (LIGHT ? 1 : 2); round++) {

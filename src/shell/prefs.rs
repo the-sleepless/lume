@@ -135,6 +135,7 @@ pub enum Menu {
     /// An application to generate frames for.
     Framegen,
     FramegenFps,
+    FramegenQuality,
     Mode(usize),
     Profile(usize),
     Output,
@@ -590,14 +591,17 @@ impl Prefs {
                 .iter()
                 .map(|app| (app.name.clone(), framegen::key_of(app)))
                 .collect(),
-            Menu::FramegenFps => settings::FRAMEGEN_FPS_KIND
-                .options
-                .iter()
-                .enumerate()
-                .map(|(index, label)| (i18n::tr(label).to_string(), index.to_string()))
-                .collect(),
+            Menu::FramegenFps => choices(&settings::FRAMEGEN_FPS_KIND),
+            Menu::FramegenQuality => choices(&settings::FRAMEGEN_QUALITY),
         }
     }
+}
+
+fn choices(setting: &settings::Setting) -> Vec<(String, String)> {
+    let options = setting.options.iter().enumerate();
+    options
+        .map(|(index, label)| (i18n::tr(label).to_string(), index.to_string()))
+        .collect()
 }
 
 fn programs() -> Vec<(String, String, String)> {
@@ -659,8 +663,8 @@ fn page_settings(page: usize) -> Vec<&'static Setting> {
             &FRAMEGEN_LIMITED,
             &FRAMEGEN_EARLY,
             &FRAMEGEN_TIMES,
-            &FRAMEGEN_SCALE,
-            &FRAMEGEN_LIGHT,
+            &FRAMEGEN_QUALITY,
+            &FRAMEGEN_QUEUE,
             &FRAMEGEN_VSYNC,
             &FRAMEGEN_FPS,
             &FRAMEGEN_FPS_KIND,
@@ -1189,6 +1193,7 @@ impl Lume {
                 return;
             }
             Menu::FramegenFps => Some(settings::FRAMEGEN_FPS_KIND.key.into()),
+            Menu::FramegenQuality => Some(settings::FRAMEGEN_QUALITY.key.into()),
             Menu::Output | Menu::Input | Menu::Program | Menu::Shortcut | Menu::Framegen => None,
         };
         if let Some(key) = key {

@@ -70,6 +70,7 @@ pub fn interpolate(
         varied: Varied::new(&field),
         at: at.value(),
         light,
+        cut: levels.cut,
     };
     let width = previous.width() as usize;
     let mut output = RgbaImage::new(previous.width(), previous.height());
@@ -274,6 +275,8 @@ struct Frames<'a> {
     varied: Varied,
     at: f32,
     light: Light,
+    /// Whether the frames show different places, from 0 to 1.
+    cut: f32,
 }
 
 /// Finds quickly the parts of the frame where everything moves alike.
@@ -496,7 +499,7 @@ impl Frames<'_> {
         y: usize,
         field: &Field,
         meeting: Option<&Meeting>,
-        unmoved: Color,
+        (unmoved, nearest): (Color, Color),
     ) -> (Color, bool) {
         let centre = (x as f32 + 0.5, y as f32 + 0.5);
         let near = Near::new(centre, field);
@@ -562,7 +565,8 @@ impl Frames<'_> {
         // A double image is less visible than blocks out of place.
         let doubt = near.mean(|index| field.doubts[index]);
         (
-            blend(color, unmoved, doubt),
+            // Between two places there is nothing in the middle: the nearest frame stays.
+            blend(color, blend(unmoved, nearest, self.cut), doubt),
             mixed.least <= AGREE && doubt < SURE,
         )
     }
@@ -587,8 +591,11 @@ impl Frames<'_> {
                     let [r, g, b, _] = frame.pixels[place].map(f32::from);
                     [r, g, b]
                 };
-                let unmoved = blend(shown(&self.previous), shown(&self.next), self.at);
-                let (color, confirmed) = self.pixel(x, y, field, meeting.as_ref(), unmoved);
+                let (before, after) = (shown(&self.previous), shown(&self.next));
+                let unmoved = blend(before, after, self.at);
+                let nearest = if self.at < 0.5 { before } else { after };
+                let (color, confirmed) =
+                    self.pixel(x, y, field, meeting.as_ref(), (unmoved, nearest));
                 // Only an object that crosses a still background covers a still pixel; over a
                 // moving one, what is still is text.
                 let (a, b) = (self.previous.pixels[place], self.next.pixels[place]);
@@ -694,6 +701,16 @@ mod tests {
         let output = interpolate(&white, &scene, Position::MIDDLE).unwrap();
         let average = average(&white, &scene, Position::MIDDLE).unwrap();
         assert!(quality::psnr(&output, &average) > 45.0);
+    }
+
+    #[test]
+    fn a_cut_shows_the_nearest_frame() {
+        let (previous, next) = frames(Scene::Cut, 12.0);
+        for (at, shown) in [(0.25, &previous), (0.75, &next)] {
+            let output = interpolate(&previous, &next, Position::new(at).unwrap()).unwrap();
+            let score = quality::ssim(&output, shown).mean;
+            assert!(score > 0.95, "{score} at {at}");
+        }
     }
 
     #[test]

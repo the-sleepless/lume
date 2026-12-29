@@ -6,10 +6,10 @@
 mod hold;
 #[path = "../../../framegen/src/protocol.rs"]
 mod protocol;
+mod stats;
 mod timeline;
 
 use std::{
-    cmp::Reverse,
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
@@ -52,7 +52,8 @@ use smithay::{
 use self::{
     hold::Hold,
     protocol::{Message, Plane, receive, send},
-    timeline::{Gate, INPUTS, Meter, Mode, OUTPUTS, Picture, Rates, Timeline},
+    stats::Stats,
+    timeline::{Gate, Meter, Mode, Picture, Rates, Timeline, inputs, outputs},
 };
 use crate::{
     core::{
@@ -106,8 +107,10 @@ struct Tuning {
     rates: Rates,
     /// Infinite without a limit.
     limit: f64,
-    scale: u32,
-    light: bool,
+    /// The number of the mode in `QUALITIES`.
+    quality: usize,
+    /// Shown frames that wait, to absorb a late one.
+    queue: usize,
     synced: bool,
     /// The game waits for its buffers, not for its frame callbacks.
     early: bool,
@@ -129,11 +132,15 @@ impl Tuning {
         Self {
             rates: Rates::new(mode, limit, target, synced.then_some(refresh)),
             limit,
-            scale: value(&settings::FRAMEGEN_SCALE) as u32,
-            light: value(&settings::FRAMEGEN_LIGHT) == 1,
+            quality: value(&settings::FRAMEGEN_QUALITY),
+            queue: value(&settings::FRAMEGEN_QUEUE),
             synced,
             early: value(&settings::FRAMEGEN_EARLY) == 1 && limit.is_finite(),
         }
+    }
+
+    fn search(&self) -> Search {
+        QUALITIES[self.quality.min(QUALITIES.len() - 1)]
     }
 
     fn hold(&self, now: Instant) -> Option<Hold<GameBuffer>> {
@@ -143,8 +150,45 @@ impl Tuning {
 
 impl Wanted {
     fn same_game(&self, other: &Self) -> bool {
-        let of = |wanted: &Self| (wanted.place, wanted.size, wanted.refresh);
+        // The queue decides how much memory is shared.
+        let of = |wanted: &Self| {
+            let Self {
+                place,
+                size,
+                refresh,
+                ..
+            } = *wanted;
+            (place, size, refresh, wanted.tuning.queue)
+        };
         self.window == other.window && of(self) == of(other)
+    }
+
+    /// For the log.
+    fn told(&self) -> String {
+        let Self {
+            size,
+            refresh,
+            tuning,
+            ..
+        } = self;
+        let game = if tuning.limit.is_finite() {
+            format!("up to {} FPS", tuning.limit)
+        } else {
+            "no limit".into()
+        };
+        let output = match tuning.rates.mode {
+            Mode::Fixed(times) => format!("{times}x"),
+            Mode::Adaptive => format!("aiming at {:.0} FPS", tuning.rates.output),
+        };
+        format!(
+            "{}x{} at {refresh:.0} Hz, game {game}, {output}, {}, queue {}, VSync {}{}",
+            size.w,
+            size.h,
+            settings::FRAMEGEN_QUALITY.options[tuning.quality],
+            tuning.queue,
+            if tuning.synced { "on" } else { "off" },
+            if tuning.early { ", less delay" } else { "" },
+        )
     }
 }
 
@@ -194,6 +238,7 @@ struct Session {
     callbacks: Gate,
     hold: Option<Hold<GameBuffer>>,
     made: Meter,
+    stats: Stats,
     /// Since when the process is changing its settings.
     tuning: Option<Instant>,
 }
@@ -213,17 +258,16 @@ impl Session {
     /// Takes other settings without stopping.
     fn tune(&mut self, tuning: Tuning, now: Instant) -> std::io::Result<()> {
         let before = std::mem::replace(&mut self.wanted.tuning, tuning);
-        let quality = (before.scale, before.light) != (tuning.scale, tuning.light);
+        let quality = before.quality != tuning.quality;
+        self.stats.about(self.wanted.told());
         self.used = Gate::new(tuning.rates.real, now);
         self.callbacks = Gate::new(tuning.limit, now);
         self.hold = tuning.hold(now);
         self.timeline.retune(tuning.rates, now);
         // One that was not told its settings yet hears of these in the setup.
         if quality && matches!(self.phase, Phase::Offered | Phase::Working) {
-            let message = Message::Tune {
-                scale: tuning.scale,
-                light: tuning.light,
-            };
+            let Search { scale, light } = tuning.search();
+            let message = Message::Tune { scale, light };
             send(&self.socket, &message, &[])?;
             self.tuning = Some(now);
         } else if self.tuning.is_none() {
@@ -361,12 +405,36 @@ pub fn recommend(
     suggest(&costs, refresh).ok_or_else(|| "This card cannot generate frames".into())
 }
 
-/// What a scale and a search cost, in milliseconds: the first frame between two
+/// How motion is searched: at which size, in hundredths of the frame, and whether
+/// fewer motions are tried.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Search {
+    scale: u32,
+    light: bool,
+}
+
+/// In the order of the options of `FRAMEGEN_QUALITY`.
+const QUALITIES: [Search; 3] = [
+    Search {
+        scale: 50,
+        light: true,
+    },
+    Search {
+        scale: 50,
+        light: false,
+    },
+    Search {
+        scale: 100,
+        light: false,
+    },
+];
+
+/// What a mode costs, in milliseconds: the first frame between two
 /// real ones and each of the others.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Cost {
-    scale: usize,
-    light: bool,
+    /// The number of the mode in `QUALITIES`.
+    quality: usize,
     first: f64,
     next: f64,
 }
@@ -382,9 +450,13 @@ fn costs(text: &str) -> Vec<Cost> {
             let &[scale, light, first, next] = words.as_slice() else {
                 return None;
             };
-            Some(Cost {
-                scale,
+            let search = Search {
+                scale: scale as u32,
                 light: light == 1,
+            };
+            let quality = QUALITIES.iter().position(|mode| *mode == search)?;
+            Some(Cost {
+                quality,
                 first: first as f64 / 1000.0,
                 next: next as f64 / 1000.0,
             })
@@ -410,15 +482,12 @@ fn suggest(costs: &[Cost], refresh: f64) -> Option<Vec<(&'static settings::Setti
         let made = (target / limit).ceil() - 1.0;
         cost.first + (made - 1.0).max(0.0) * cost.next <= 1000.0 / limit * SHARE
     };
-    // The whole search is better than the lighter one at the same scale, and
-    // half of the size is about as good as all of it.
-    let order = |cost: &&Cost| (cost.scale.min(50), !cost.light, Reverse(cost.scale));
     // A slow card gets less to do: first a lower limit, then a lower target.
     let (limit, target, cost) = [(60.0, target), (30.0, target), (30.0, 60.0)]
         .into_iter()
         .find_map(|(limit, target)| {
             let fit = costs.iter().filter(|cost| fits(cost, limit, target));
-            Some((limit, target, fit.max_by_key(order)?))
+            Some((limit, target, fit.max_by_key(|cost| cost.quality)?))
         })?;
     let double = target == limit * 2.0;
     Some(vec![
@@ -428,8 +497,7 @@ fn suggest(costs: &[Cost], refresh: f64) -> Option<Vec<(&'static settings::Setti
         (&settings::FRAMEGEN_LIMITED, 1),
         (&settings::FRAMEGEN_LIMIT, limit as usize),
         (&settings::FRAMEGEN_VSYNC, usize::from(synced)),
-        (&settings::FRAMEGEN_SCALE, cost.scale),
-        (&settings::FRAMEGEN_LIGHT, usize::from(cost.light)),
+        (&settings::FRAMEGEN_QUALITY, cost.quality),
     ])
 }
 
@@ -590,6 +658,10 @@ impl Lume {
         if let Some(session) = &mut self.framegen.session
             && session.wanted.same_game(&wanted)
         {
+            session.stats.late(session.timeline.take_late());
+            if session.working() {
+                session.stats.advance(now);
+            }
             if session.wanted != wanted
                 && let Err(error) = session.tune(wanted.tuning, now)
             {
@@ -683,7 +755,12 @@ impl Lume {
             },
         )?;
         let now = Instant::now();
-        let Tuning { rates, limit, .. } = wanted.tuning;
+        let Tuning {
+            rates,
+            limit,
+            queue,
+            ..
+        } = wanted.tuning;
         Ok(Session {
             phase: Phase::Starting,
             started: now,
@@ -692,7 +769,7 @@ impl Lume {
             handle: self.handle.clone(),
             inputs: Vec::new(),
             outputs: Vec::new(),
-            timeline: Timeline::new(rates, OUTPUTS, now),
+            timeline: Timeline::new(rates, queue, now),
             shown: None,
             copied: Vec::new(),
             arrived: None,
@@ -700,6 +777,7 @@ impl Lume {
             callbacks: Gate::new(limit, now),
             hold: wanted.tuning.hold(now),
             made: Meter::default(),
+            stats: Stats::new(wanted.told(), card, now),
             tuning: None,
             wanted,
         })
@@ -715,8 +793,10 @@ impl Lume {
                     wake::wake();
                 }
                 Ok(Some((Message::Accepted, _))) if matches!(session.phase, Phase::Offered) => {
+                    let now = Instant::now();
                     session.phase = Phase::Working;
-                    session.arrived = Some(Instant::now());
+                    session.arrived = Some(now);
+                    session.stats.restart(now);
                     wake::wake();
                 }
                 Ok(Some((Message::Tuned, _))) => {
@@ -726,6 +806,7 @@ impl Lume {
                 Ok(Some((Message::Done { id, time }, _))) => {
                     let work = Duration::from_micros(time);
                     session.timeline.made(id, work, Instant::now());
+                    session.stats.made(work);
                     wake::poke();
                 }
                 Ok(Some(_)) => return self.framegen_failed("it sent something unexpected"),
@@ -754,6 +835,7 @@ impl Lume {
             && look_of(window) != session.copied
         {
             let now = Instant::now();
+            session.stats.drawn();
             session.arrived.get_or_insert(now);
             if let Some(hold) = &mut session.hold
                 && let Some(buffer) = buffer_of(window)
@@ -797,6 +879,7 @@ impl Lume {
         if let Some(picture) = picture.filter(|_| changed) {
             session.shown = Some((picture, Id::new()));
             session.made.add(now);
+            session.stats.shown();
         }
     }
 
@@ -916,15 +999,12 @@ fn offer(
     renderer: &mut GlesRenderer,
     gbm: &GbmDevice<DrmDeviceFd>,
 ) -> Result<(), Failure> {
-    let Wanted {
-        size,
-        tuning: Tuning { scale, light, .. },
-        ..
-    } = session.wanted;
-    let count = INPUTS + OUTPUTS;
+    let Wanted { size, tuning, .. } = session.wanted;
+    let real = inputs(tuning.queue);
+    let count = real + outputs(tuning.queue);
     let mut frames = frames(count, size, modifiers, renderer, gbm)?;
-    setup(&session.socket, &frames, size, (scale, light))?;
-    session.outputs = frames.split_off(INPUTS);
+    setup(&session.socket, &frames, real, size, tuning.search())?;
+    session.outputs = frames.split_off(real);
     session.inputs = frames;
     session.phase = Phase::Offered;
     Ok(())
@@ -964,8 +1044,9 @@ fn frames(
 fn setup(
     socket: &OwnedFd,
     frames: &[Frame],
+    inputs: usize,
     size: Size<i32, Physical>,
-    (scale, light): (u32, bool),
+    Search { scale, light }: Search,
 ) -> std::io::Result<()> {
     let memory = || frames.iter().map(|frame| &frame.memory);
     let planes = memory()
@@ -987,7 +1068,7 @@ fn setup(
         scale,
         light,
         modifier,
-        inputs: INPUTS,
+        inputs,
         planes,
     };
     send(socket, &message, &files)
@@ -1006,7 +1087,8 @@ fn copy(session: &mut Session, renderer: &mut GlesRenderer) -> Result<(), Failur
         return Ok(());
     }
     // Every place is in use: the card is behind, and this frame is left out.
-    let Some(slot) = session.timeline.free_input(INPUTS) else {
+    let places = session.inputs.len();
+    let Some(slot) = session.timeline.free_input(places) else {
         return Ok(());
     };
     let size = session.wanted.size;
@@ -1033,7 +1115,9 @@ fn copy(session: &mut Session, renderer: &mut GlesRenderer) -> Result<(), Failur
         drawn.sync.wait()?;
     }
     drop(target);
-    for (index, order) in session.timeline.arrive(slot, arrived).iter().enumerate() {
+    let orders = session.timeline.arrive(slot, arrived);
+    session.stats.used(session.timeline.delay());
+    for (index, order) in orders.iter().enumerate() {
         let message = Message::Generate {
             id: order.id,
             previous: order.previous,
@@ -1106,10 +1190,8 @@ mod tests {
     #[test]
     fn the_suggestion_leaves_room_for_the_game() {
         // Measured on an RX 550 at 1366x768.
-        let text = "25 0 2177 896\n50 0 3518 1540\n75 0 5823 2641\n100 0 8533 4049\n\
-                    25 1 1733 832\n50 1 2487 1330\n75 1 3935 2124\n100 1 5375 3198\n";
-        let costs = costs(text);
-        assert_eq!(costs.len(), 8);
+        let costs = costs("50 1 2487 1330\n50 0 3518 1540\n100 0 8533 4049\n");
+        assert_eq!(costs.len(), 3);
         let picked = |costs: &[Cost], refresh: f64, setting: &settings::Setting| {
             let values = suggest(costs, refresh).unwrap();
             let found = values
@@ -1120,7 +1202,7 @@ mod tests {
         assert_eq!(picked(&costs, 60.0, &settings::FRAMEGEN_VSYNC), 0);
         assert_eq!(picked(&costs, 60.0, &settings::FRAMEGEN_MODE), 0);
         assert_eq!(picked(&costs, 60.0, &settings::FRAMEGEN_LIMIT), 60);
-        assert_eq!(picked(&costs, 60.0, &settings::FRAMEGEN_SCALE), 50);
+        assert_eq!(picked(&costs, 60.0, &settings::FRAMEGEN_QUALITY), 1);
         assert_eq!(picked(&costs, 144.0, &settings::FRAMEGEN_TARGET), 140);
         assert_eq!(picked(&costs, 144.0, &settings::FRAMEGEN_VSYNC), 1);
         // Four times slower: the game is held to less.
@@ -1133,6 +1215,7 @@ mod tests {
             })
             .collect();
         assert_eq!(picked(&slow, 60.0, &settings::FRAMEGEN_LIMIT), 30);
+        assert_eq!(picked(&slow, 60.0, &settings::FRAMEGEN_QUALITY), 0);
         assert!(suggest(&[], 60.0).is_none());
         for (setting, value) in suggest(&costs, 239.76).unwrap() {
             assert!(
@@ -1173,8 +1256,8 @@ mod tests {
             panic!("no greeting");
         };
         let size = SIZE.into();
-        let mut frames = frames(INPUTS + 1, size, &modifiers, &mut renderer, &gbm).unwrap();
-        setup(&socket, &frames, size, (50, false)).unwrap();
+        let mut frames = frames(inputs(0) + 1, size, &modifiers, &mut renderer, &gbm).unwrap();
+        setup(&socket, &frames, inputs(0), size, QUALITIES[1]).unwrap();
         assert_eq!(answer(&socket), Message::Accepted);
 
         draw(&mut renderer, &mut frames[0], 200);
@@ -1192,7 +1275,7 @@ mod tests {
         send(&socket, &order, &files).unwrap();
         assert!(matches!(answer(&socket), Message::Done { id: 1, .. }));
 
-        let target = renderer.bind(&mut frames[INPUTS].memory).unwrap();
+        let target = renderer.bind(&mut frames[inputs(0)].memory).unwrap();
         let area = Rectangle::from_size(SIZE.into());
         let copy = renderer
             .copy_framebuffer(&target, area, Fourcc::Abgr8888)

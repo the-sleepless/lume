@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.0 Beta 10 (2026-12-29)
+
+- Frame generation: three quality modes (Performance, Balanced, Quality) replace the scale and the performance mode. What you had chosen becomes the nearest one.
+- Frame generation: a queue of up to 3 frames, off by default. It hides frames that come late, and each one adds delay.
+- Frame generation: each search starts from the motion of the frames before, which helps in fast turns, most of all in the Performance mode. When the scene cuts to another place, the picture no longer becomes a mix of both.
+- Frame generation keeps a log of frames, times and use of the graphics card in `~/.local/state/lume/framegen.log`, to find out what makes a game stutter. It never says which game.
+
 ## 0.1.0 Beta 9 (2026-12-28)
 
 - Frame generation: Lume creates frames between those of a game, for the applications you mark in Settings > Frame generation, while one fills the screen. It is off by default and needs a graphics card with Vulkan 1.3. Intel cards should work, but none was tested.

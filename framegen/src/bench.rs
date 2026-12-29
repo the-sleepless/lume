@@ -11,13 +11,21 @@ use crate::{load, quality, save, warp};
 const SIZE: (u32, u32) = (1280, 720);
 /// The last ones are turns of the camera at a low frame rate.
 const SPEEDS: [f32; 5] = [5.0, 20.0, 50.0, 100.0, 150.0];
-const RUNS: usize = 9;
+const RUNS: usize = 5;
 /// A recording seldom has its frames at even times, so each one is compared at the place that fits
 /// it best.
 const PLACES: [f32; 5] = [0.1, 0.3, 0.5, 0.7, 0.9];
+/// The quality modes of Lume: the scale and whether the search is the lighter one.
+const MODES: [(&str, u32, bool); 3] = [
+    ("light", 50, true),
+    ("half", 50, false),
+    ("gpu", 100, false),
+];
 
+/// Frames that follow each other: the new one goes between the last two.
+type Sequence = [RgbaImage; 4];
 /// Creates a frame, and tells how long it took if the wall clock is not the right measure.
-type Interpolate<'a> = Box<dyn FnMut(&RgbaImage, &RgbaImage, Position) -> Outcome + 'a>;
+type Interpolate<'a> = Box<dyn FnMut(&Sequence, Position) -> Outcome + 'a>;
 type Outcome = Result<(RgbaImage, Option<Duration>), String>;
 
 /// Scores the generated middle frame of every scene against the exact one.
@@ -29,32 +37,40 @@ pub fn run(images: Option<&Path>) -> Result<(), String> {
     }
     println!("{}x{}, median of {RUNS} runs", SIZE.0, SIZE.1);
     println!("scene   px/frame  method  PSNR dB    SSIM  worst region   focus flicker      ms");
-    let mut gpu = Gpu::new()
-        .inspect_err(|error| eprintln!("lume-framegen: GPU skipped: {error}"))
-        .ok();
+    let gpus = MODES.map(|(name, scale, light)| {
+        let mut gpu = Gpu::new()?;
+        gpu.set_scale(scale);
+        gpu.set_light(light)?;
+        Ok::<_, String>((name, gpu))
+    });
     let mut methods: Vec<(&str, Interpolate)> = vec![
         (
             "blend",
-            Box::new(|a, b, at| Ok((interpolate::blend(a, b, at)?, None))),
+            Box::new(|[.., a, b], at| Ok((interpolate::blend(a, b, at)?, None))),
         ),
         (
             "cpu",
-            Box::new(|a, b, at| Ok((warp::interpolate(a, b, at)?, None))),
+            Box::new(|[.., a, b], at| Ok((warp::interpolate(a, b, at)?, None))),
         ),
     ];
-    if let Some(gpu) = &mut gpu {
-        methods.push((
-            "gpu",
-            Box::new(|a, b, at| {
-                let (frame, time) = gpu.interpolate(a, b, at)?;
-                Ok((frame, Some(time)))
-            }),
-        ));
+    for gpu in gpus {
+        match gpu {
+            Ok((name, mut gpu)) => methods.push((
+                name,
+                Box::new(move |[first, second, a, b], at| {
+                    // As in a game, it starts from the motion of the frames before.
+                    gpu.interpolate(first, second, at)?;
+                    gpu.follow(second, a, at)?;
+                    let (frame, time) = gpu.follow(a, b, at)?;
+                    Ok((frame, Some(time)))
+                }),
+            )),
+            Err(error) => eprintln!("lume-framegen: GPU skipped: {error}"),
+        }
     }
     for scene in Scene::ALL {
         for speed in SPEEDS {
-            let previous = scene.render(SIZE, speed, 0.0);
-            let next = scene.render(SIZE, speed, 1.0);
+            let frames = [-2.0, -1.0, 0.0, 1.0].map(|at| scene.render(SIZE, speed, at));
             let places = [0.25, 0.5, 0.75];
             let exact = places.map(|at| scene.render(SIZE, speed, at));
             let reference = &exact[1];
@@ -63,11 +79,11 @@ pub fn run(images: Option<&Path>) -> Result<(), String> {
                 save(reference, &folder.join(format!("{name}-reference.png")))?;
             }
             for (method, interpolate) in &mut methods {
-                let (output, milliseconds) = measure(interpolate, &previous, &next)?;
+                let (output, milliseconds) = measure(interpolate, &frames)?;
                 let similarity = quality::ssim(&output, reference);
                 let mut made = Vec::new();
                 for at in places.into_iter().filter_map(Position::new) {
-                    made.push(interpolate(&previous, &next, at)?.0);
+                    made.push(interpolate(&frames, at)?.0);
                 }
                 let flicker = quality::flicker(&made, &exact);
                 let focus = scene
@@ -94,29 +110,27 @@ pub fn run(images: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
-/// Prints what this card takes, in microseconds, for each scale and search: for the first frame
+/// Prints what this card takes, in microseconds, for each quality mode: for the first frame
 /// between two real ones and for each of the others. Lume picks its suggestion from it.
 pub fn probe(size: (u32, u32), card: Option<(i64, i64)>) -> Result<(), String> {
     let mut gpu = Gpu::on(card)?;
     let [previous, next] = [0.0, 1.0].map(|at| Scene::Camera.render(size, 20.0, at));
-    for light in [false, true] {
+    for (_, scale, light) in MODES {
         gpu.set_light(light)?;
-        for scale in [25, 50, 75, 100] {
-            gpu.set_scale(scale);
-            let mut times = [[Duration::ZERO; 5]; 2];
-            // The clock of the card goes up with work, so the first ones do not count.
-            for turn in 0..10 {
-                let first = gpu.interpolate(&previous, &next, Position::MIDDLE)?.1;
-                let other = gpu.another(Position::MIDDLE)?.1;
-                times[0][turn % 5] = first;
-                times[1][turn % 5] = other;
-            }
-            let [first, other] = times.map(|mut times| {
-                times.sort();
-                times[2].as_micros()
-            });
-            println!("{scale} {} {first} {other}", u8::from(light));
+        gpu.set_scale(scale);
+        let mut times = [[Duration::ZERO; 5]; 2];
+        // The clock of the card goes up with work, so the first ones do not count.
+        for turn in 0..10 {
+            let first = gpu.interpolate(&previous, &next, Position::MIDDLE)?.1;
+            let other = gpu.another(Position::MIDDLE)?.1;
+            times[0][turn % 5] = first;
+            times[1][turn % 5] = other;
         }
+        let [first, other] = times.map(|mut times| {
+            times.sort();
+            times[2].as_micros()
+        });
+        println!("{scale} {} {first} {other}", u8::from(light));
     }
     Ok(())
 }
@@ -151,9 +165,10 @@ pub fn score(folder: &Path, scale: u32) -> Result<(), String> {
     for index in (1..paths.len() - 1).step_by(2) {
         let (reference, next) = (load(&paths[index])?, load(&paths[index + 1])?);
         let mut best = [None::<Score>; 2];
-        for at in PLACES.into_iter().filter_map(Position::new) {
+        for (turn, at) in PLACES.into_iter().filter_map(Position::new).enumerate() {
             let made = match &mut gpu {
-                Some(gpu) => gpu.interpolate(&previous, &next, at)?.0,
+                Some(gpu) if turn == 0 => gpu.follow(&previous, &next, at)?.0,
+                Some(gpu) => gpu.another(at)?.0,
                 None => warp::interpolate(&previous, &next, at)?,
             };
             let outputs = [interpolate::blend(&previous, &next, at)?, made];
@@ -201,16 +216,12 @@ pub fn score(folder: &Path, scale: u32) -> Result<(), String> {
     Ok(())
 }
 
-fn measure(
-    interpolate: &mut Interpolate,
-    previous: &RgbaImage,
-    next: &RgbaImage,
-) -> Result<(RgbaImage, f64), String> {
+fn measure(interpolate: &mut Interpolate, frames: &Sequence) -> Result<(RgbaImage, f64), String> {
     let mut times = [0.0; RUNS];
     let mut output = None;
     for time in &mut times {
         let start = Instant::now();
-        let (frame, measured) = interpolate(previous, next, Position::MIDDLE)?;
+        let (frame, measured) = interpolate(frames, Position::MIDDLE)?;
         *time = measured.unwrap_or_else(|| start.elapsed()).as_secs_f64() * 1000.0;
         output = Some(frame);
     }
