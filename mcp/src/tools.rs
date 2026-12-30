@@ -24,6 +24,21 @@ const READS: [&str; 7] = [
 pub const ACTIONS: [&str; 8] = [
     "click", "fill", "choose", "pointer", "keys", "text", "open", "window",
 ];
+/// Those that answer with a picture when `see` is not said.
+pub const SEEING: [&str; 7] = ["click", "fill", "choose", "pointer", "keys", "text", "open"];
+/// Those loaded from the start, where the program would fetch tools when needed.
+const ALWAYS: [&str; 10] = [
+    "guide",
+    "windows",
+    "screenshot",
+    "elements",
+    "click",
+    "keys",
+    "text",
+    "open",
+    WAIT,
+    BATCH,
+];
 /// Roles that do something when clicked, by a part of their name.
 const CLICKED: [&str; 14] = [
     "button",
@@ -59,13 +74,6 @@ fn number(about: &str) -> Value {
     json!({ "type": "integer", "description": about })
 }
 
-fn force() -> Value {
-    json!({
-        "type": "boolean",
-        "description": "Go on even if the user touches the mouse or keyboard. Needs Force input",
-    })
-}
-
 fn focus() -> Value {
     json!({
         "type": "boolean",
@@ -93,7 +101,7 @@ fn steps() -> Value {
 
 fn see() -> Value {
     json!({
-        "description": "Also answer with a picture of the window in front, if it changed",
+        "description": "Answer with a picture of what changed. On by default; false for none",
         "anyOf": [
             { "type": "boolean" },
             {
@@ -117,7 +125,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
         (
             "guide",
             "Read this first, once. How to work on this computer.",
-            json!({ "topic": text("logs, state, screen, elements, input, windows, commands or together") }),
+            json!({ "topic": text("screen, watch, input, windows, commands or logs") }),
             vec![],
         ),
         (
@@ -177,6 +185,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "window": number("Id of the window"),
                 "filter": text("Only those with this text"),
                 "role": text("Only this kind, such as button, text or menu item"),
+                "element": text("Only what is inside this element"),
             }),
             vec!["window"],
         ),
@@ -189,7 +198,6 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "name": text("Its text, whole or a part"),
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
-                "force": force(),
                 "focus": focus(),
             }),
             vec![],
@@ -204,7 +212,6 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "name": text("Name of the field, whole or a part"),
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
-                "force": force(),
                 "focus": focus(),
             }),
             vec!["text"],
@@ -219,7 +226,6 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "name": text("Name of the list, whole or a part"),
                 "role": text("Its kind, if several have the name"),
                 "see": see(),
-                "force": force(),
                 "focus": focus(),
             }),
             vec!["option"],
@@ -241,7 +247,6 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "seconds": { "type": "number", "description": "How long a look takes, 0.3 by default, 10 at most" },
                 "across": { "type": "boolean", "description": "Scroll sideways" },
                 "see": see(),
-                "force": force(),
                 "focus": focus(),
             }),
             vec!["action"],
@@ -254,7 +259,6 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "hold": { "type": "number", "description": "Seconds to hold them all down together, 10 at most" },
                 "window": number("Id of the window. The one in front if absent"),
                 "see": see(),
-                "force": force(),
                 "focus": focus(),
             }),
             vec!["keys"],
@@ -266,7 +270,6 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "text": text("At most 4000 characters"),
                 "window": number("Id of the window. Absent only for a field of the desktop itself"),
                 "see": see(),
-                "force": force(),
                 "focus": focus(),
             }),
             vec!["text"],
@@ -361,15 +364,18 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
         ),
         (
             WAIT,
-            "Wait until a window or an element with a text appears, or leaves.",
+            "Wait for a text or window to appear or leave, or watch a window or element and get what changed in it.",
             json!({
-                "text": text("In the title of a window or in an element"),
-                "window": number("Look at the elements of this window, not at titles"),
+                "text": text("In a window title or an element; when watching, only report once something new has it"),
+                "window": number("Look at the elements of this window, not at titles. Alone, watch all of it"),
+                "element": text("Watch what is inside it, such as e12: a message list, a status"),
+                "name": text("Or the element's name, with window"),
+                "role": text("Its kind, if several have the name"),
                 "gone": { "type": "boolean", "description": "Until it leaves" },
                 "seconds": number("10 by default, 50 at most, 3600 as a job"),
                 "background": background(),
             }),
-            vec!["text"],
+            vec![],
         ),
         (
             BATCH,
@@ -398,7 +404,7 @@ pub fn list() -> Vec<Value> {
     all()
         .into_iter()
         .map(|(name, about, parameters, required)| {
-            json!({
+            let mut tool = json!({
                 "name": name,
                 "description": about,
                 "annotations": { "readOnlyHint": READS.contains(&name) },
@@ -407,7 +413,11 @@ pub fn list() -> Vec<Value> {
                     "properties": parameters,
                     "required": required,
                 },
-            })
+            });
+            if ALWAYS.contains(&name) {
+                tool["_meta"] = json!({ "anthropic/alwaysLoad": true });
+            }
+            tool
         })
         .collect()
 }

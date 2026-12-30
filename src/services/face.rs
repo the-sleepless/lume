@@ -71,11 +71,7 @@ pub fn load(user: &str, side: u32) -> Option<Vec<u8>> {
 fn prepare(source: &str) -> Result<PathBuf, String> {
     let image = decode(Path::new(source), SOURCE_LIMIT)
         .ok_or("The picture cannot be read or is larger than 20 MB")?;
-    let cache = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))
-        .ok_or("No home folder")?
-        .join("lume");
+    let cache = crate::services::dirs::cache().join("lume");
     fs::create_dir_all(&cache).map_err(|error| error.to_string())?;
     let target = cache.join("face.png");
     image

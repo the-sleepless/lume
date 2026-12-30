@@ -1,13 +1,19 @@
 //! Alt+Tab: the windows of the current desktop, most recently used first,
 //! shown with their contents while the modifier is held.
 
+use std::time::Instant;
+
 use smithay::{
     desktop::Window,
     utils::{Logical, Point, Size},
 };
 
 use crate::{
-    core::xwayland::{is_overlay, unmanaged},
+    core::{
+        render,
+        wake::wake,
+        xwayland::{is_overlay, unmanaged},
+    },
     services::apps,
     shell::{
         decor::title_and_app,
@@ -27,6 +33,8 @@ const INSET: i32 = 8;
 /// Row under the picture with the icon and the title.
 const LABEL: i32 = 34;
 const ICON: i32 = 20;
+/// Seconds it takes to appear, at normal speed.
+const OPENING: f32 = 0.16;
 
 type Layer = (Sprite, Point<i32, Logical>, f32);
 
@@ -35,6 +43,7 @@ pub struct Switcher {
     pub index: usize,
     /// Modifiers that keep it open.
     pub hold: u32,
+    opened: Instant,
 }
 
 /// The candidates of `available`, those in `recent` first and in that order.
@@ -98,6 +107,7 @@ impl Lume {
             windows,
             index,
             hold,
+            opened: Instant::now(),
         });
         if hold == 0 {
             self.finish_switch();
@@ -135,8 +145,17 @@ impl Lume {
             count.min(columns) as i32 * step.0 - GAP + PADDING * 2,
             rows as i32 * step.1 - GAP + PADDING * 2,
         ));
-        let location =
-            screen.loc + Point::from(((screen.size.w - size.w) / 2, (screen.size.h - size.h) / 2));
+        let progress = render::ease(switcher.opened.elapsed().as_secs_f32() / OPENING);
+        if progress < 1.0 {
+            wake();
+        }
+        // It rises a little as it appears, like the menu.
+        let rise = ((1.0 - progress) * 14.0).round() as i32;
+        let location = screen.loc
+            + Point::from((
+                (screen.size.w - size.w) / 2,
+                (screen.size.h - size.h) / 2 + rise,
+            ));
         let place = |at: usize| {
             (
                 PADDING + (at % columns) as i32 * step.0,
@@ -162,7 +181,7 @@ impl Lume {
                         x + INSET + (picture.0 - shown.0) / 2,
                         y + INSET + (picture.1 - shown.1) / 2,
                     ));
-                Piece::Window(window.clone(), corner, (factor, 6))
+                Piece::Window(window.clone(), corner, (factor, 6), progress)
             })
             .collect();
         let entries: Vec<(String, String, String)> = switcher
@@ -215,7 +234,7 @@ impl Lume {
                     canvas.raw(&font, title, start, x + tile.0 - INSET, color);
                 }
             });
-        Some(((sprite, location, 1.0), windows))
+        Some(((sprite, location, progress), windows))
     }
 }
 

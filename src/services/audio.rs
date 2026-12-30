@@ -6,7 +6,10 @@ use std::{
     time::Duration,
 };
 
-use crate::{core::wake::wake, services::apps};
+use crate::{
+    core::wake::wake,
+    services::{apps, settings, voice},
+};
 use serde_json::Value;
 
 const NAME_LIMIT: usize = 60;
@@ -396,6 +399,7 @@ fn captures(outputs: &str, sources: &str) -> bool {
     entries(outputs).iter().any(|stream| {
         stream["corked"].as_bool() != Some(true)
             // Volume meters listen without recording anything.
+            && stream["properties"]["application.name"] != voice::METER
             && stream["properties"]["application.id"] != "org.PulseAudio.pavucontrol"
             && stream["source"]
                 .as_u64()
@@ -417,6 +421,7 @@ fn refresh() {
         output: pactl(&["get-default-sink"]).unwrap_or_default(),
         input: pactl(&["get-default-source"]).unwrap_or_default(),
     };
+    voice::follow(state.recording && settings::TRAY_MICROPHONE.get() == 1);
     if let Ok(mut shared) = SHARED.lock() {
         shared.answer(state, asked);
     }

@@ -350,7 +350,7 @@ impl Lume {
             .windows
             .transitions
             .iter()
-            .any(|t| &t.window == window && t.effect == Effect::Open);
+            .any(|t| &t.window == window && matches!(t.effect, Effect::Open | Effect::Restore));
         if let Some(location) = self.space.element_location(window)
             && size.w > 0
             && !opening
@@ -367,6 +367,13 @@ impl Lume {
         self.last_frame = Instant::now();
         let travel = settings::motion().map_or(1.0, |_| elapsed.min(0.05) / duration());
         self.advance_panels(travel);
+        // The panel comes first, then the menu that opens from it.
+        if self.shell.menu.open
+            && let Some(from) = self.shell.panels.menu_from
+            && self.arriving(from)
+        {
+            self.shell.menu.wait();
+        }
         self.advance_overview(travel);
         let step = settings::motion().map_or(1.0, |m| (elapsed * 18.0 / m).min(1.0));
         theme::set_density(self.scale());
@@ -399,6 +406,7 @@ impl Lume {
         self.clamp_desktops();
         self.advance_windows();
         self.advance_farewells();
+        self.advance_priority();
         self.advance_flyout();
         self.advance_preview();
         self.advance_tray();
@@ -474,7 +482,7 @@ impl Lume {
         });
     }
 
-    fn layer_elements(
+    pub(crate) fn layer_elements(
         renderer: &mut GlesRenderer,
         scale: f64,
         origin: Point<i32, Logical>,
@@ -652,7 +660,7 @@ impl Lume {
         elements
     }
 
-    fn shadow_elements(
+    pub(crate) fn shadow_elements(
         renderer: &mut GlesRenderer,
         scale: f64,
         picture: &Sprite,
@@ -663,6 +671,9 @@ impl Lume {
             picture.pixels.0 as f64 / picture.size.w as f64,
             picture.pixels.1 as f64 / picture.size.h as f64,
         ));
+        if settings::SHADOWS.get() == 0 {
+            return Ok(Vec::new());
+        }
         shadow::pieces(area)
             .into_iter()
             .map(|(from, to)| {
@@ -681,7 +692,7 @@ impl Lume {
 
     /// Windows with our bar that are neither maximized, snapped nor full
     /// screen. Others draw their own shadow or have none.
-    fn floating(&self, window: &Window) -> bool {
+    pub(crate) fn floating(&self, window: &Window) -> bool {
         self.bar_height(window) > 0
             && surface_of(window).is_some_and(|surface| {
                 !self.is_maximized(&surface) && !self.is_fullscreen(&surface)
@@ -694,7 +705,7 @@ impl Lume {
         scale: f64,
         window: &Window,
         location: Point<i32, Logical>,
-        (factor, radius): (f64, i32),
+        ((factor, radius), alpha): ((f64, i32), f32),
         corners: &GlesTexProgram,
     ) -> Vec<Element> {
         let Some(surface) = surface_of(window) else {
@@ -714,7 +725,7 @@ impl Lume {
             &surface,
             origin - offset,
             scale,
-            1.0,
+            alpha,
             Kind::Unspecified,
         )
         .into_iter()
@@ -749,12 +760,12 @@ impl Lume {
                     .map(Element::Memory)
                     .collect()
             }
-            Piece::Window(window, location, shape) => Self::thumbnail_elements(
+            Piece::Window(window, location, shape, alpha) => Self::thumbnail_elements(
                 renderer,
                 scale,
                 &window,
                 location - origin,
-                shape,
+                (shape, alpha),
                 corners,
             ),
         })
@@ -1144,7 +1155,9 @@ impl Lume {
                 renderer, zoom, origin, &layer,
             )?));
         }
-        for piece in self.preview_pieces() {
+        // What the pointer brought up is no part of a window's picture.
+        let bare = self.shell.panels.still == Some(panels::Still::Bare);
+        for piece in self.preview_pieces().into_iter().filter(|_| !bare) {
             elements.extend(Self::piece_elements(
                 renderer,
                 zoom,
@@ -1153,7 +1166,7 @@ impl Lume {
                 &programs.corners,
             )?);
         }
-        if let Some(area) = self.preview_area() {
+        if let Some(area) = self.preview_area().filter(|_| !bare) {
             let sheet = Sheet {
                 layers: Vec::new(),
                 glass: (area, 14.0),
@@ -1161,7 +1174,7 @@ impl Lume {
             };
             push(renderer, &mut self.shell.art, &mut elements, sheet, firm)?;
         }
-        if let Some(layer) = self.tooltip_layer() {
+        if let Some(layer) = self.tooltip_layer().filter(|_| !bare) {
             let sheet = Sheet::whole(layer, 8.0);
             push(renderer, &mut self.shell.art, &mut elements, sheet, firm)?;
         }

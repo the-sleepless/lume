@@ -3,7 +3,6 @@ use crate::shell::pointer::clickable;
 use smithay::input::pointer::CursorIcon;
 use std::{
     io::Write,
-    path::PathBuf,
     process::{Command, Stdio},
     sync::mpsc,
     thread,
@@ -163,12 +162,7 @@ fn check(user: &str, password: &str) -> std::io::Result<bool> {
 }
 
 fn session_attempts() -> Attempts {
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/state")));
-    state.map_or_else(Attempts::default, |state| {
-        Attempts::load(state.join("lume/attempts"))
-    })
+    Attempts::load(crate::services::dirs::state().join("lume/attempts"))
 }
 
 struct Areas {

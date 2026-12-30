@@ -14,8 +14,8 @@ const RIGHT: i32 = MARGIN + COLUMN + 28;
 
 const UPDATES: [(&str, &str); 3] = [
     (
-        "sudo zzzyra-update",
-        "Zzzyra and Lume, from signed releases.",
+        "Settings > Updates",
+        "Zzzyra, Lume and programs, or: sudo zzzyra-update",
     ),
     ("sudo pacman -Syu", "Every other package of the system."),
     ("sleep-aur install <name>", "Programs from the AUR."),
@@ -83,7 +83,7 @@ pub fn paint(canvas: &mut Canvas, font: &Font) {
     let mut y = 132;
     for (command, what) in UPDATES {
         canvas.rounded((MARGIN, y, COLUMN, 28), 7, key());
-        canvas.raw(&strong, command, (MARGIN + 12, y + 19), end - 8, text());
+        canvas.text(&strong, command, (MARGIN + 12, y + 19), end - 8, text());
         y = paragraph(canvas, font, what, (MARGIN + 2, y + 46), end, dim()) - 2;
     }
     y += 24;

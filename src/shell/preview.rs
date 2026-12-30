@@ -221,7 +221,7 @@ impl Lume {
             );
             let at = card.area.loc
                 + Point::from(((CARD.0 - shown.0) / 2, TITLE + (room.1 - shown.1) / 2));
-            pieces.push(Piece::Window(card.window.clone(), at, (factor, 6)));
+            pieces.push(Piece::Window(card.window.clone(), at, (factor, 6), 1.0));
             let label = self.card_label(&card.window, hovered);
             pieces.push(Piece::Layer((label, card.area.loc, 1.0)));
         }

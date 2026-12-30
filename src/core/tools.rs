@@ -47,6 +47,8 @@ pub const SECRET: [&str; 8] = [
 const OPENING: Duration = Duration::from_secs(8);
 /// For an application to notice that it has the keyboard.
 const HEARD: Duration = Duration::from_millis(80);
+/// Characters of the names of applications told when one is not found.
+const NAMES: usize = 2000;
 const LINES: u64 = 40;
 const MOST_LINES: u64 = 400;
 
@@ -275,7 +277,15 @@ impl Lume {
             self.shell.menu.find(id.trim_end_matches(".desktop"))
         });
         let Some(index) = index else {
-            return request.refuse("no installed application has this name");
+            let names: Vec<String> = apps::list().iter().map(|app| app.name.clone()).collect();
+            let mut names = names.join(", ");
+            if let Some((end, _)) = names.char_indices().nth(NAMES) {
+                names.truncate(end);
+                names.push('…');
+            }
+            return request.refuse(&format!(
+                "no installed application has this name. There are: {names}"
+            ));
         };
         let before = self.windows_now();
         self.launch(index);
@@ -373,7 +383,17 @@ impl Lume {
     }
 
     fn read_elements(&mut self, request: Request) {
-        let id = request.arguments["window"].as_u64().unwrap_or(0);
+        let element = elements::number(&request.arguments["element"]);
+        let inside = element.and_then(|number| self.services.elements.known(number));
+        if element.is_some() && inside.is_none() {
+            return request.refuse("there is no such element: read the elements");
+        }
+        let window = request.arguments["window"].as_u64();
+        let id = inside
+            .as_ref()
+            .map(|element| u64::from(element.window))
+            .or(window)
+            .unwrap_or(0);
         let Some(window) = self.assistants.known.window(id) else {
             return request.refuse("there is no such window: call windows");
         };
@@ -396,6 +416,8 @@ impl Lume {
             title: title_and_app(&window).0,
             filter: lower("filter"),
             role: lower("role"),
+            inside,
+            all: request.arguments["all"] == true,
         };
         let elements = self.services.elements.clone();
         thread::spawn(move || match elements.read(&search) {
@@ -407,8 +429,12 @@ impl Lume {
     /// Puts a window in front: for good, or for a moment when it is one of X11
     /// that nobody asked to stay.
     fn bring(&mut self, request: &Request, window: &Window) -> Result<(), String> {
+        // While their window still has the keyboard.
+        if request.priority {
+            self.let_go_of_user();
+        }
         if self.needs_loan(request, window) {
-            if self.shell_has_keys() || !request.forced() && self.user_holds() {
+            if self.shell_has_keys() || !request.priority && self.user_holds() {
                 return Err(hands::BUSY.into());
             }
             let pointed = !matches!(request.tool.as_str(), "keys" | "text");
@@ -477,6 +503,8 @@ impl Lume {
             title: title_and_app(&window).0,
             filter: String::new(),
             role: String::new(),
+            inside: None,
+            all: false,
         };
         let elements = self.services.elements.clone();
         let sender = self.services.development.sender();
@@ -514,7 +542,7 @@ impl Lume {
                         .into(),
                 );
             }
-            if !request.forced() && self.user_is_busy() {
+            if !request.priority && self.user_is_busy() {
                 return Err(hands::BUSY.into());
             }
             self.bring(request, &window)?;
@@ -579,17 +607,38 @@ impl Lume {
             return request.refuse("passwords are only for the user to type");
         }
         let elements = self.services.elements.clone();
-        if request.tool == "click" && Elements::in_menu(&element) {
-            thread::spawn(move || match elements.act(&element) {
-                Ok(()) => request.answer(json!({ "done": true, "window": element.window })),
-                Err(error) => request.refuse(&error),
+        let sender = self.services.development.sender();
+        if request.tool != "click" {
+            thread::spawn(move || {
+                let place = elements.place(&element);
+                let _ = sender.send(Event::Placed(request, element.window, place));
+                wake();
             });
             return;
         }
-        let sender = self.services.development.sender();
+        if request.arguments["focus"] == true
+            && let Some(window) = self.assistants.known.window(u64::from(element.window))
+            && let Err(error) = self.bring(&request, &window)
+        {
+            return request.refuse(&error);
+        }
+        let before = self.windows_now();
         thread::spawn(move || {
-            let place = elements.place(&element);
-            let _ = sender.send(Event::Placed(request, element.window, place));
+            // A menu is not where it says, so there the pointer is no way out.
+            let menu = Elements::in_menu(&element);
+            let pressed = match menu {
+                true => elements.act(&element).map(|()| true),
+                false => elements.press(&element),
+            };
+            let event = match pressed {
+                Ok(true) => Event::Pressed(request, element.window, before),
+                Ok(false) => {
+                    let place = elements.place(&element);
+                    Event::Placed(request, element.window, place)
+                }
+                Err(error) => return request.refuse(&error),
+            };
+            let _ = sender.send(event);
             wake();
         });
     }

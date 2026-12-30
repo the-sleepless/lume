@@ -2,8 +2,9 @@
 //! screen readers (AT-SPI). Slow applications make this slow, so it runs in
 //! threads, with a limit of time.
 
+use crate::services::sync::lock;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     future::{Future, poll_fn},
     pin::Pin,
     sync::{Arc, Mutex, MutexGuard},
@@ -36,6 +37,7 @@ const TOGETHER: usize = 32;
 const PASSWORD: u32 = 40;
 /// Before writing, only so long is spent on looking for one.
 const GLANCE: Duration = Duration::from_millis(1200);
+const LEFT: &str = "the element is not there any more: read the elements again";
 /// Coordinates inside the window.
 const WINDOW: u32 = 1;
 
@@ -45,6 +47,7 @@ const EDITABLE: u32 = 7;
 const ENABLED: u32 = 8;
 const FOCUSED: u32 = 12;
 const SELECTED: u32 = 23;
+const SENSITIVE: u32 = 24;
 const SHOWING: u32 = 25;
 
 const SECRET: &str = "password";
@@ -71,6 +74,8 @@ struct Shared {
     last: u32,
     /// To the session and to the applications.
     buses: Option<(Connection, Connection)>,
+    /// Programs that told nothing after all the waiting for them.
+    mute: HashSet<i32>,
 }
 
 #[derive(Clone, Default)]
@@ -83,13 +88,26 @@ pub struct Search {
     pub title: String,
     pub filter: String,
     pub role: String,
+    /// Read only what is inside this element.
+    pub inside: Option<Element>,
+    /// Every one of them, to tell what changes.
+    pub all: bool,
 }
 
 impl Elements {
     fn lock(&self) -> MutexGuard<'_, Shared> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        lock(&self.0)
+    }
+
+    /// Says in advance that someone listens: an Electron application opened
+    /// before that tells nothing until it is opened again.
+    pub fn listen(&self) {
+        let elements = self.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = zbus::block_on(elements.connect()) {
+                eprintln!("assistants cannot read applications yet: {error}");
+            }
+        });
     }
 
     pub fn known(&self, id: u64) -> Option<Element> {
@@ -104,10 +122,16 @@ impl Elements {
     async fn walk(&self, search: &Search) -> zbus::Result<Result<String, String>> {
         let bus = self.connect().await?;
         let nothing = "this application tells nothing about its elements. Use a screenshot of \
-                       the window and the pointer";
+                       the window and the pointer. Electron and Chromium ones tell them when \
+                       started with --force-renderer-accessibility: the user may want that";
         // One that just opened, or just heard that someone listens, takes a while.
         let mut top = window_of(&bus, search).await?;
-        for _ in 0..5 {
+        let waits = if self.lock().mute.contains(&search.pid) {
+            0
+        } else {
+            5
+        };
+        for _ in 0..waits {
             if top.is_some() {
                 break;
             }
@@ -115,16 +139,30 @@ impl Elements {
             top = window_of(&bus, search).await?;
         }
         let Some(top) = top else {
+            self.lock().mute.insert(search.pid);
             return Ok(Err(nothing.into()));
         };
-        let (nodes, whole) = gather(&bus, top.clone(), TIME, |_| false).await;
+        let start = match &search.inside {
+            // Its name may be what changes, so its kind is enough to know it.
+            Some(element) => {
+                let there = look(&bus, &element.reference)
+                    .await
+                    .is_ok_and(|found| found.role == element.role && found.has(SHOWING));
+                if !there {
+                    return Ok(Err(LEFT.into()));
+                }
+                element.reference.clone()
+            }
+            None => top.clone(),
+        };
+        let (nodes, whole) = gather(&bus, start, TIME, |_| false).await;
         let seen = nodes.len();
         let (mut hidden, mut lines) = (0, Vec::new());
         for (reference, found) in in_order(nodes) {
             if !worth(&found, search) {
                 continue;
             }
-            if lines.len() == TOLD {
+            if lines.len() == TOLD && !search.all {
                 hidden += 1;
                 continue;
             }
@@ -137,7 +175,7 @@ impl Elements {
         if hidden > 0 {
             lines.push(format!("[{hidden} more: filter by text or role.]"));
         }
-        if seen <= 1 {
+        if seen <= 1 && search.inside.is_none() {
             return Ok(Err(nothing.into()));
         }
         if lines.is_empty() {
@@ -171,17 +209,16 @@ impl Elements {
 
     /// Where an element is now, in a thread. It may have moved, changed or left.
     pub fn place(&self, element: &Element) -> Result<Place, String> {
-        let left = "the element is not there any more: read the elements again";
         let (found, top) = zbus::block_on(async {
             let bus = self.connect().await?;
             let (found, top) = zip(look(&bus, &element.reference), look(&bus, &element.top)).await;
             Ok::<_, zbus::Error>((found?, top))
         })
-        .map_err(|_| left)?;
+        .map_err(|_| LEFT)?;
         if found.role != element.role || found.name != element.name || !found.has(SHOWING) {
-            return Err(left.into());
+            return Err(LEFT.into());
         }
-        if !found.has(ENABLED) {
+        if !found.enabled() {
             return Err("the element is disabled".into());
         }
         let frame = top.ok().and_then(|top| top.area);
@@ -223,6 +260,32 @@ impl Elements {
         }
     }
 
+    /// Clicks without the pointer, where the element is a control that says it
+    /// does that: in other places the first action may be another thing, such
+    /// as sending what a field holds. Returns whether it did.
+    pub fn press(&self, element: &Element) -> Result<bool, String> {
+        self.place(element)?;
+        if !pressable(&element.role) {
+            return Ok(false);
+        }
+        let (name, path) = &element.reference;
+        let pressed = zbus::block_on(async {
+            let bus = self.connect().await?;
+            let action = Proxy::new(&bus, name.as_str(), path.as_ref(), ACTION).await?;
+            let does: String = action.call("GetName", &(0i32,)).await?;
+            if !is_click(&does) {
+                return Ok(false);
+            }
+            action.call::<_, _, bool>("DoAction", &(0i32,)).await
+        });
+        match pressed {
+            Ok(pressed) => Ok(pressed),
+            // It closed, with what it was in, before it could answer.
+            Err(zbus::Error::MethodError(..)) => Ok(self.place(element).is_err()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
     pub fn secret(element: &Element) -> bool {
         element.role == SECRET
     }
@@ -255,6 +318,11 @@ struct Found {
 impl Found {
     fn has(&self, state: u32) -> bool {
         self.states & (1 << state) != 0
+    }
+
+    /// GTK 4 says only that it is sensitive.
+    fn enabled(&self) -> bool {
+        self.has(ENABLED) || self.has(SENSITIVE)
     }
 }
 
@@ -508,6 +576,27 @@ async fn pick_option(
     })
 }
 
+/// Whether a kind of element is something that a click only presses.
+fn pressable(role: &str) -> bool {
+    let kinds = [
+        "button",
+        "check",
+        "radio",
+        "switch",
+        "link",
+        "tab",
+        "menu item",
+    ];
+    !role.contains("spin") && kinds.iter().any(|kind| role.contains(kind))
+}
+
+/// Whether the name that an application gives an action is that of a click.
+fn is_click(action: &str) -> bool {
+    ["click", "press", "toggle", "activate", "jump", "select"]
+        .iter()
+        .any(|name| action.eq_ignore_ascii_case(name))
+}
+
 /// The window of the application: by its process, then by its title.
 async fn window_of(bus: &Connection, search: &Search) -> zbus::Result<Option<Reference>> {
     let root = root()?;
@@ -652,7 +741,7 @@ fn line(id: u32, found: &Found) -> String {
             line.push_str(&format!(" {name}"));
         }
     }
-    if !found.has(ENABLED) {
+    if !found.enabled() {
         line.push_str(" disabled");
     }
     line
@@ -688,7 +777,27 @@ mod tests {
             title: String::new(),
             filter: filter.into(),
             role: role.into(),
+            inside: None,
+            all: false,
         }
+    }
+
+    #[test]
+    fn only_controls_are_clicked_without_the_pointer() {
+        for role in [
+            "button",
+            "push button",
+            "check box",
+            "page tab",
+            "check menu item",
+            "link",
+        ] {
+            assert!(super::pressable(role), "{role}");
+        }
+        for role in ["text", "entry", "spin button", "list item", "panel"] {
+            assert!(!super::pressable(role), "{role}");
+        }
+        assert!(super::is_click("Press") && !super::is_click("ShowMenu"));
     }
 
     #[test]

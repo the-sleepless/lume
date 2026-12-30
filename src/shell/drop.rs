@@ -1,10 +1,6 @@
 use std::{
     io::Read,
-    os::{
-        fd::{AsFd, OwnedFd},
-        unix::ffi::OsStringExt,
-    },
-    path::PathBuf,
+    os::fd::{AsFd, OwnedFd},
     sync::mpsc,
     thread,
     time::Instant,
@@ -19,7 +15,8 @@ use smithay::{
 };
 
 use crate::{
-    services::launchers,
+    core::clipboard::Copied,
+    services::{desktop, launchers, uri},
     shell::theme::{self, text},
     state::Lume,
 };
@@ -53,35 +50,6 @@ impl Drops {
             receiver,
         }
     }
-}
-
-fn files(list: &str) -> Vec<PathBuf> {
-    list.lines()
-        .filter_map(|line| line.trim().strip_prefix("file://"))
-        .filter_map(|uri| uri.find('/').map(|at| &uri[at..]))
-        .map(|path| {
-            let mut bytes = Vec::new();
-            let mut rest = path.as_bytes();
-            while let Some((&first, tail)) = rest.split_first() {
-                let code = (first == b'%')
-                    .then(|| tail.get(..2))
-                    .flatten()
-                    .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
-                match code {
-                    Some(byte) => {
-                        bytes.push(byte);
-                        rest = &tail[2..];
-                    }
-                    None => {
-                        bytes.push(first);
-                        rest = tail;
-                    }
-                }
-            }
-            PathBuf::from(std::ffi::OsString::from_vec(bytes))
-        })
-        .take(MOST)
-        .collect()
 }
 
 impl Lume {
@@ -142,7 +110,7 @@ impl Lume {
 
     pub fn advance_drops(&mut self) {
         while let Ok(((panel, index), list)) = self.shell.drops.receiver.try_recv() {
-            for (offset, path) in files(&list).iter().enumerate() {
+            for (offset, path) in uri::files(&list, MOST).iter().enumerate() {
                 match launchers::from_file(path) {
                     Ok(id) => {
                         self.launchers_changed();
@@ -163,6 +131,14 @@ impl Lume {
             .to_i32_round::<i32>();
         let name = match &self.shell.drops.menu {
             Some((id, _, true)) => self.shell.menu.icon_for(id.trim_end_matches(".desktop")),
+            _ if let Some(copied) = self.clipboard.dragged() => match copied {
+                Copied::Files(files) => files
+                    .first()
+                    .map_or("text-x-generic", |path| desktop::icon_for(path))
+                    .to_string(),
+                Copied::Image(_) => "image-x-generic".to_string(),
+                Copied::Text(_) => "text-x-generic".to_string(),
+            },
             _ => {
                 let (panel, from) = self.shell.panels.dragged()?;
                 let item = self.shell.panels.get(panel)?.items.get(from)?.clone();
@@ -230,22 +206,5 @@ impl Lume {
             self.beside(Some(spot.panel), Some(center), size),
             1.0,
         ))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn uri_lists_become_paths() {
-        let list = "# comment\r\nfile:///tmp/a%20b.desktop\r\nhttps://example.com/x\r\nfile://host/bin/100%\r\n";
-        assert_eq!(
-            files(list),
-            [
-                PathBuf::from("/tmp/a b.desktop"),
-                PathBuf::from("/bin/100%")
-            ]
-        );
     }
 }

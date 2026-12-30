@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Updates Lume from its own releases, for systems without zzzyra-update (which,
+# where it exists, updates Lume with the rest of Zzzyra).
+set -euo pipefail
+
+key=/usr/share/lume/release.gpg
+url=${LUME_RELEASE_URL:-https://github.com/the-sleepless/lume/releases/latest/download}
+pkg=lume.pkg.tar.zst
+
+die() {
+    echo "lume-update: $*" >&2
+    exit 1
+}
+
+usage() {
+    cat <<'END'
+usage: update                      show the new version, ask and install
+       update --check              name, installed and new version, if newer
+       update --install            install without asking
+       update --start zzzyra       the same, as a system service
+       update --automatic on|off   install every day without asking
+END
+}
+
+mode=${1:-ask}
+case $mode in
+ask | --check | --install) (($# <= 1)) || { usage >&2; exit 2; } ;;
+--automatic) [[ $# -eq 2 && $2 == @(on|off) ]] || { usage >&2; exit 2; } ;;
+# The argument is the one zzzyra-update takes, so that Lume calls both alike.
+--start) [[ $# -eq 2 && $2 == zzzyra ]] || { usage >&2; exit 2; } ;;
+-h | --help) usage; exit 0 ;;
+*) usage >&2; exit 2 ;;
+esac
+
+if [[ $mode != --check && $EUID -ne 0 ]]; then
+    exec sudo -- "$0" "$@"
+fi
+# A service goes on even if the desktop closes in the middle.
+[[ $mode != --start ]] || exec systemctl start lume-update.service
+if [[ $mode == --automatic ]]; then
+    [[ $2 == on ]] && action=enable || action=disable
+    exec systemctl "$action" --now lume-update.timer
+fi
+
+# What Lume shows: the last result without a question, and how far it is.
+state=/var/lib/lume/update
+progress=/run/lume-update.progress
+publish() {
+    printf '%s\n' "${@:2}" >"$1.new"
+    chmod 644 "$1.new"
+    mv "$1.new" "$1"
+}
+report() {
+    [[ $mode == --install ]] || return 0
+    install -d -m755 "${state%/*}"
+    publish "$state" "$@"
+}
+
+tmp=$(mktemp -d)
+finished=
+finish() {
+    [[ -n $finished ]] || report failed
+    [[ $EUID -ne 0 ]] || rm -f "$progress"
+    rm -rf "$tmp"
+}
+trap finish EXIT
+
+fetch() {
+    curl -fsSL -o "$tmp/$1" "$url/$1" || die "could not download $1."
+}
+
+[[ $mode != --install ]] || publish "$progress" 0
+
+pacman -Qq lume >/dev/null 2>&1 || die "Lume was not installed as a package."
+read -r _ current < <(pacman -Q lume)
+
+# The package is downloaded to know its version, so what was found is kept with
+# its signature, which is small and changes with each version.
+cache=${XDG_CACHE_HOME:-${HOME:-/root}/.cache}/lume-update
+fetch "$pkg.sig"
+if [[ $mode == --check ]] && cmp -s "$tmp/$pkg.sig" "$cache/sig" && new=$(cat "$cache/version" 2>/dev/null); then
+    :
+else
+    fetch "$pkg"
+    gpgv --keyring "$key" "$tmp/$pkg.sig" "$tmp/$pkg" 2>/dev/null || die "invalid signature on $pkg. Nothing was installed."
+    read -r found new < <(pacman -Qp "$tmp/$pkg")
+    [[ $found == lume ]] || die "the downloaded package is not Lume."
+    if [[ $mode == --check ]]; then
+        mkdir -p "$cache"
+        cp "$tmp/$pkg.sig" "$cache/sig"
+        echo "$new" >"$cache/version"
+    fi
+fi
+
+if (($(vercmp "$new" "$current") <= 0)); then
+    finished=1
+    report current
+    [[ $mode == --check ]] || echo "Lume is already up to date."
+    exit 0
+fi
+if [[ $mode == --check ]]; then
+    finished=1
+    echo "lume $current $new"
+    exit 0
+fi
+
+# Beside older libraries the new version might not start.
+waiting=$(pacman -Qu 2>/dev/null | sed '/\[ignored\]$/d; s/ .*//' || true)
+if [[ $mode == --install && -n $waiting ]]; then
+    finished=1
+    report waiting
+    echo "lume-update: other packages are waiting to be updated. Run sudo pacman -Syu first." >&2
+    exit 3
+fi
+if [[ $mode == ask ]]; then
+    echo "New version: lume $current -> $new"
+    [[ -z $waiting ]] || echo "Other packages are waiting to be updated. Run sudo pacman -Syu first."
+    read -rp "Install? [y/N] " answer
+    [[ $answer == [yY]* ]] || exit 0
+fi
+
+target=/var/cache/pacman/pkg/lume-$new.pkg.tar.zst
+install -m644 "$tmp/$pkg" "$target"
+failure="pacman could not install it. If a package is missing, run sudo pacman -Syu and try again."
+if [[ $mode == --install ]]; then
+    publish "$progress" 50
+    run=(env LC_ALL=C pacman -U --noconfirm "$target")
+    if [[ -d /run/systemd/system ]]; then
+        run=(systemd-inhibit --what=shutdown:sleep --who=lume-update --why="Installing an update" "${run[@]}")
+    fi
+    "${run[@]}" || die "$failure"
+else
+    pacman -U "$target" || die "$failure"
+fi
+
+finished=1
+report installed "lume $current -> $new"
+echo "Sign out to start the new version of Lume."

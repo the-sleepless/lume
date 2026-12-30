@@ -46,8 +46,8 @@ type Layer = (Sprite, Point<i32, Logical>, f32);
 pub enum Piece {
     Layer(Layer),
     Shadow(Sprite, Rectangle<i32, Logical>, f32),
-    /// Where, how much of its size, and the radius of its corners.
-    Window(Window, Point<i32, Logical>, (f64, i32)),
+    /// Where, how much of its size and the radius of its corners, and how opaque.
+    Window(Window, Point<i32, Logical>, (f64, i32), f32),
 }
 
 #[derive(Default)]
@@ -438,6 +438,7 @@ impl Lume {
                 thumbnail.window.clone(),
                 location,
                 (factor, RADIUS),
+                1.0,
             ));
             let width = area.size.w.max(160);
             let below = location + Point::from(((area.size.w - width) / 2, area.size.h + 12));
@@ -495,7 +496,7 @@ impl Lume {
                     continue;
                 }
                 let at = card.loc + shrink(location - desktop.loc);
-                pieces.push(Piece::Window(window, at, (scale, MINI)));
+                pieces.push(Piece::Window(window, at, (scale, MINI), 1.0));
             }
             if active || !empty {
                 for monitor in &monitors {

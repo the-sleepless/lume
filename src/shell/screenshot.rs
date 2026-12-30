@@ -45,6 +45,7 @@ use crate::{
         annotate::{self, Editor, Tool},
         decor::title_and_app,
         font::Font,
+        panels::Still,
         prefs::page,
         shot_filter::{self, Choice},
     },
@@ -94,6 +95,9 @@ pub struct Shot {
     zoom: f64,
     screen: Rectangle<i32, Logical>,
     frozen: Sprite,
+    /// The same moment without panels, which pictures of windows are taken from.
+    bare: Vec<u8>,
+    bare_frozen: Sprite,
     shade: Sprite,
     windows: Vec<Rectangle<i32, Logical>>,
     mode: Mode,
@@ -568,24 +572,35 @@ impl Lume {
             _ => None,
         };
         let zoom = self.scale();
-        let captured = self
-            .elements(renderer, programs, size, screen.loc, true)
-            .and_then(|elements| render::capture(renderer, &elements, size, zoom));
-        let pixels = match captured {
-            Ok(pixels) => pixels,
+        let mut picture = |lume: &mut Lume, still| {
+            lume.shell.panels.still = Some(still);
+            let captured = lume
+                .elements(renderer, programs, size, screen.loc, true)
+                .and_then(|elements| render::capture(renderer, &elements, size, zoom));
+            lume.shell.panels.still = None;
+            captured
+        };
+        let captured = picture(self, Still::Resting)
+            .and_then(|pixels| Ok((pixels, picture(self, Still::Bare)?)));
+        let (pixels, bare) = match captured {
+            Ok(pictures) => pictures,
             Err(error) => {
                 eprintln!("failed to capture the screen: {error}");
                 return;
             }
         };
-        let frozen = MemoryRenderBuffer::from_slice(
-            &pixels,
-            smithay::backend::allocator::Fourcc::Abgr8888,
-            (size.w, size.h),
-            1,
-            smithay::utils::Transform::Normal,
-            None,
-        );
+        let frozen = |pixels: &[u8]| Sprite {
+            buffer: MemoryRenderBuffer::from_slice(
+                pixels,
+                smithay::backend::allocator::Fourcc::Abgr8888,
+                (size.w, size.h),
+                1,
+                smithay::utils::Transform::Normal,
+                None,
+            ),
+            size: screen.size,
+            pixels: (size.w, size.h),
+        };
         let mut shade = Canvas::new(screen.size.w, screen.size.h);
         shade.rounded((0, 0, screen.size.w, screen.size.h), 0, [0, 0, 0, 120]);
         let windows = self
@@ -614,15 +629,13 @@ impl Lume {
             .collect();
         self.cursor = CursorImageStatus::default_named();
         self.shell.screenshot = Screenshot::Open(Box::new(Shot {
+            frozen: frozen(&pixels),
+            bare_frozen: frozen(&bare),
             pixels,
+            bare,
             size: (size.w, size.h),
             zoom,
             screen,
-            frozen: Sprite {
-                buffer: frozen,
-                size: screen.size,
-                pixels: (size.w, size.h),
-            },
             shade: shade.into_buffer(),
             windows,
             mode: Mode::Area,
@@ -734,10 +747,14 @@ impl Lume {
                 (area.loc.x as f64 * zoom, area.loc.y as f64 * zoom).into(),
                 (w as f64 * zoom, h as f64 * zoom).into(),
             );
+            let lit = match shot.mode {
+                Mode::Window => &shot.bare_frozen,
+                _ => &shot.frozen,
+            };
             elements.extend(element(
                 renderer,
                 zoom,
-                &shot.frozen,
+                lit,
                 area.loc,
                 Some(source),
                 Some(area.size),
@@ -1038,6 +1055,9 @@ impl Lume {
         let Screenshot::Open(mut shot) = std::mem::take(&mut self.shell.screenshot) else {
             return;
         };
+        if shot.mode == Mode::Window {
+            std::mem::swap(&mut shot.pixels, &mut shot.bare);
+        }
         let physical = [
             (area.loc.x as f64 * shot.zoom).round() as i32,
             (area.loc.y as f64 * shot.zoom).round() as i32,

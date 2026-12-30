@@ -14,7 +14,7 @@ use crate::{core::wake::wake, services::settings, state::Lume};
 /// The longest the screen stays before fading, and the shortest.
 const HOLD: Duration = Duration::from_millis(900);
 const SHOWN: Duration = Duration::from_millis(200);
-const FADE: Duration = Duration::from_millis(400);
+const FADE: Duration = Duration::from_millis(250);
 const MARK: i32 = 96;
 const GROUND: [u8; 4] = [7, 17, 25, 255];
 const LAMP: [u8; 4] = [240, 179, 91, 255];

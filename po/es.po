@@ -1911,8 +1911,11 @@ msgstr "Continuar"
 msgid "A Linux system made for games and performance, with nothing you did not ask for."
 msgstr "Un sistema Linux hecho para juegos y rendimiento, sin nada que no hayas pedido."
 
-msgid "Zzzyra and Lume, from signed releases."
-msgstr "Zzzyra y Lume, desde versiones firmadas."
+msgid "Zzzyra, Lume and programs, or: sudo zzzyra-update"
+msgstr "Zzzyra, Lume y programas, o: sudo zzzyra-update"
+
+msgid "Settings > Updates"
+msgstr "Configuración > Actualizaciones"
 
 msgid "Every other package of the system."
 msgstr "Todos los demás paquetes del sistema."
@@ -2526,11 +2529,11 @@ msgstr "¿Inyectar este código?"
 msgid "\"{}\" asks for this, only once:"
 msgstr "\"{}\" pide esto, solo esta vez:"
 
-msgid "Force input"
-msgstr "Forzar entrada"
+msgid "Assistant first"
+msgstr "El asistente primero"
 
-msgid "Your mouse and keyboard do not stop it. The shortcut that cuts it still does"
-msgstr "Tu ratón y teclado no la detienen. El atajo que la corta sí"
+msgid "Your mouse and keyboard wait while it acts"
+msgstr "Tu ratón y teclado esperan mientras actúa"
 
 msgid "Runs code inside another program"
 msgstr "Ejecuta código dentro de otro programa"
@@ -2591,3 +2594,93 @@ msgstr "El código solo entra en un juego si está en esta lista. Un juego en l�
 
 msgid "Add game"
 msgstr "Añadir juego"
+
+msgid "8 hours"
+msgstr "8 horas"
+
+msgid "Added to apps opened from now on, wherever they are opened from."
+msgstr "Se añade a las aplicaciones abiertas a partir de ahora, desde donde sea."
+
+msgid "All apps"
+msgstr "Todas"
+
+msgid "Around windows, menus and popups"
+msgstr "Alrededor de ventanas, menús y avisos"
+
+msgid "Chosen apps"
+msgstr "Elegidas"
+
+msgid "Counts from when it is turned on"
+msgstr "Cuenta desde que se activa"
+
+msgid "Electron and Chromium apps, at a small cost"
+msgstr "Apps Electron y Chromium, con un pequeño coste"
+
+msgid "Every application"
+msgstr "Todas las aplicaciones"
+
+msgid "Every day"
+msgstr "Todos los días"
+
+msgid "{} files"
+msgstr "{} archivos"
+
+msgid "From"
+msgstr "Desde"
+
+msgid "Included"
+msgstr "Incluida"
+
+msgid "Let assistants read apps"
+msgstr "Permitir que los asistentes lean apps"
+
+msgid "Lume version"
+msgstr "Versión de Lume"
+
+msgid "Lume was updated"
+msgstr "Lume se actualizó"
+
+msgid "One application"
+msgstr "Una aplicación"
+
+msgid "Opening apps"
+msgstr "Apertura de apps"
+
+msgid "Saved"
+msgstr "Guardado"
+
+msgid "Sections"
+msgstr "Secciones"
+
+msgid "Selected"
+msgstr "Seleccionado"
+
+msgid "Shadows"
+msgstr "Sombras"
+
+msgid "Size, view, position and sections"
+msgstr "Tamaño, vista, posición y secciones"
+
+msgid "This copy of Lume was not installed from a package, so it cannot update itself."
+msgstr "Esta copia de Lume no se instaló desde un paquete y no puede actualizarse sola."
+
+msgid "Turn it off after"
+msgstr "Desactivar después de"
+
+msgid "Turn it on in"
+msgstr "Activar en"
+
+msgid "Turn on and off at set times"
+msgstr "Activar y desactivar a horas fijas"
+
+msgid "Until"
+msgstr "Hasta"
+
+msgid "Until turned off"
+msgstr "Hasta desactivarlo"
+
+msgid "e.g. --disable-gpu"
+msgstr "p. ej. --disable-gpu"
+
+msgid "e.g. --incognito"
+msgstr "p. ej. --incognito"

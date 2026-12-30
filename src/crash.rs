@@ -12,10 +12,7 @@ use std::{
 
 /// Where the reason for the last crashes is kept.
 pub fn log_path() -> Option<PathBuf> {
-    let state = env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".local/state")))?;
-    Some(state.join("lume/crash.log"))
+    Some(crate::services::dirs::state().join("lume/crash.log"))
 }
 
 /// Past this size the log starts over.

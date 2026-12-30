@@ -85,11 +85,13 @@ impl Item {
             | Item::NewWindow
             | Item::SoundSettings
             | Item::Tray(_) => 0,
-            Item::Minimize | Item::Maximize => 1,
-            Item::SendNext | Item::SendPrevious | Item::MoveLeft | Item::MoveRight => 2,
-            Item::Pin | Item::Unpin | Item::Favorite | Item::EditLauncher => 3,
-            Item::RuleDesktop | Item::RuleMaximized | Item::RuleFloating | Item::RuleFramegen => 4,
-            Item::NewLauncher => 5,
+            // The application's own, set apart right after opening it.
+            Item::AppAction(_) => 1,
+            Item::Minimize | Item::Maximize => 2,
+            Item::SendNext | Item::SendPrevious | Item::MoveLeft | Item::MoveRight => 3,
+            Item::Pin | Item::Unpin | Item::Favorite | Item::EditLauncher => 4,
+            Item::RuleDesktop | Item::RuleMaximized | Item::RuleFloating | Item::RuleFramegen => 5,
+            Item::NewLauncher => 6,
             Item::EditPanels
             | Item::ConfigureTray
             | Item::ClockTime
@@ -101,14 +103,14 @@ impl Item {
             | Item::ShowIcons
             | Item::HideIcons
             | Item::Wallpaper
-            | Item::Display => 6,
+            | Item::Display => 7,
             Item::Close
             | Item::CloseAll
             | Item::Remove
             | Item::RemoveWidget
             | Item::RestoreLauncher
             | Item::DeleteLauncher
-            | Item::Trash => 7,
+            | Item::Trash => 8,
         }
     }
 
@@ -148,6 +150,7 @@ impl Item {
             Item::RuleFloating => "window",
             Item::RuleFramegen => "frames",
             Item::Close | Item::CloseAll => "close",
+            Item::AppAction(_) => "open",
             Item::Tray(_) => return Symbol::Theme(String::new()),
         })
     }
@@ -189,6 +192,8 @@ pub enum Item {
     MenuSettings,
     Trash,
     Tray(i32),
+    /// An action the application declares in its desktop file, by its place.
+    AppAction(usize),
     SoundSettings,
     Overview,
     SendNext,
@@ -219,9 +224,19 @@ pub struct Context {
     pub panel: Option<u32>,
     items: Vec<(Item, &'static str)>,
     custom: Vec<Entry>,
+    /// What the items of the application's own actions do.
+    actions: Actions,
     pub hover: Option<usize>,
     drag: Option<audio::Target>,
     opened: Instant,
+}
+
+/// The actions of one application, and the desktop file they belong to.
+#[derive(Clone, Default)]
+struct Actions {
+    id: String,
+    terminal: bool,
+    list: Vec<apps::Action>,
 }
 
 fn launcher_items(id: &str) -> Vec<(Item, &'static str)> {
@@ -242,6 +257,38 @@ fn undo_item(origin: Origin) -> Option<(Item, &'static str)> {
 }
 
 impl Lume {
+    /// The application whose actions belong to what was clicked.
+    fn actions_of(&self, target: &Target) -> Actions {
+        let known = |id: String| {
+            let app = self.shell.menu.app_of(id.trim_end_matches(".desktop"))?;
+            Some(Actions {
+                id: app.id.clone(),
+                terminal: app.terminal,
+                list: app.actions.clone(),
+            })
+        };
+        let found = match target {
+            Target::App(id) => known(id.clone()),
+            Target::Item(panel, index) | Target::Volume(panel, index) => self
+                .shell
+                .panels
+                .get(*panel)
+                .and_then(|spec| spec.items.get(*index))
+                .and_then(|item| self.app_of_item(item))
+                .and_then(known),
+            Target::Window(window) => known(title_and_app(window).1),
+            Target::File(path) => apps::read(path).map(|app| Actions {
+                id: path
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+                terminal: app.terminal,
+                list: app.actions,
+            }),
+            _ => None,
+        };
+        found.unwrap_or_default()
+    }
+
     fn window_items(&self, window: &Window) -> Vec<(Item, &'static str)> {
         let Some(surface) = surface_of(window) else {
             return Vec::new();
@@ -483,6 +530,7 @@ impl Lume {
             panel: Some(panel),
             items: entries.iter().map(|e| (Item::Tray(e.id), "")).collect(),
             custom: entries,
+            actions: Actions::default(),
             hover: None,
             drag: None,
             opened: Instant::now(),
@@ -521,6 +569,8 @@ impl Lume {
             Target::Desktop => self.desktop_items(),
         };
         let mut items = items;
+        let actions = self.actions_of(&target);
+        items.extend((0..actions.list.len()).map(|at| (Item::AppAction(at), "")));
         if settings::OVERVIEW.get() == 0 {
             items.retain(|(item, _)| !matches!(item, Item::Overview));
         }
@@ -546,6 +596,7 @@ impl Lume {
             panel: None,
             items,
             custom: Vec::new(),
+            actions,
             hover: None,
             drag: None,
             opened: Instant::now(),
@@ -659,6 +710,13 @@ impl Lume {
             context.target = Target::Item(panel, index);
         }
         let item = context.items[row].0;
+        if let Item::AppAction(at) = item {
+            if let Some(action) = context.actions.list.get(at) {
+                let Actions { id, terminal, .. } = &context.actions;
+                self.launch_exec(id, &action.exec, *terminal);
+            }
+            return;
+        }
         match item {
             Item::Terminal => {
                 if let Err(error) = self.spawn_terminal() {
@@ -683,7 +741,10 @@ impl Lume {
             }
             Item::Wallpaper => self.open_page(page::DESKTOP),
             Item::Display => self.open_page(page::SCREEN),
-            Item::MenuSettings => self.open_page(page::DESKTOP),
+            Item::MenuSettings => {
+                self.toggle_flyout(Kind::MenuOptions, None);
+                return;
+            }
             Item::MenuView => {
                 settings::MENU_VIEW.set(1 - settings::MENU_VIEW.get());
                 if let Err(error) = settings::save() {
@@ -863,8 +924,20 @@ impl Lume {
         let height = height(&items) - PADDING * 2;
         let tops: Vec<i32> = (0..items.len()).map(|row| row_top(&items, row)).collect();
         let alarming: Vec<bool> = items.iter().map(|(item, _)| item.alarming()).collect();
+        // Names from desktop files are already in the user's language.
+        let own: Vec<bool> = items
+            .iter()
+            .map(|(item, _)| matches!(item, Item::AppAction(_)))
+            .collect();
+        let actions = context.actions.clone();
         let labels: Vec<&str> = if custom.is_empty() {
-            items.iter().map(|(_, label)| *label).collect()
+            items
+                .iter()
+                .map(|(item, label)| match item {
+                    Item::AppAction(at) => actions.list.get(*at).map_or("", |a| a.name.as_str()),
+                    _ => label,
+                })
+                .collect()
         } else {
             custom.iter().map(|entry| entry.label.as_str()).collect()
         };
@@ -915,7 +988,11 @@ impl Lume {
                             text()
                         };
                         let at = (left, tops[row] + ROW / 2 + 5);
-                        canvas.text(font, label, at, WIDTH - 12, color);
+                        if own.get(row) == Some(&true) {
+                            canvas.raw(font, label, at, WIDTH - 12, color);
+                        } else {
+                            canvas.text(font, label, at, WIDTH - 12, color);
+                        }
                     }
                 }
             },

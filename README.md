@@ -10,7 +10,7 @@ The graphical interface of [Zzzyra](https://github.com/the-sleepless/zzzyra): a 
 ## Installing
 
 - **With Zzzyra:** [download the installer ISO](https://github.com/the-sleepless/zzzyra/releases/latest), which offers Lume with a login screen.
-- **On Arch Linux** and systems with its repositories (x86_64): [download the package](https://github.com/the-sleepless/lume/releases/latest) and run `sudo pacman -U lume.pkg.tar.zst`, or build it:
+- **On Arch Linux** and systems with its repositories (x86_64): [download the package](https://github.com/the-sleepless/lume/releases/latest) and run `sudo pacman -U lume.pkg.tar.zst` (it then updates itself in Settings > Updates), or build it:
 
 ```bash
 sudo pacman -S --needed base-devel git
@@ -46,7 +46,7 @@ timeout 120 ./target/release/lume 2> ~/lume.log
 ## Features
 
 - [Frame generation](docs/INTERFACE.md#frame-generation) for games you choose, on graphics cards with Vulkan 1.3.
-- Updates from Settings on Zzzyra, with a progress bar, by hand, with a reminder or automatic.
+- Updates from Settings, with a progress bar, by hand, with a reminder or automatic.
 - [Assistants](docs/ASSISTANTS.md) such as Claude can use the desktop through MCP, off by default and within permissions that you give.
 - Classic floating windows with title bars, glass and smooth animations, snapping, virtual desktops, overview, tiling and rules by application.
 - Panels edited on screen, application menu with search and favorites, window previews, system tray and desktop widgets.
@@ -54,7 +54,7 @@ timeout 120 ./target/release/lume 2> ~/lume.log
 - Settings window with search; risky changes revert unless confirmed.
 - Alt+Tab with the contents of each window; global shortcuts for applications (push-to-talk) with keys you choose.
 - Brightness also on monitors without a backlight.
-- Screenshot application with marking, notifications (also of crashed programs), clipboard history of texts and images, microphone switch while in use, sound per device and application, screen sharing through the portal.
+- Screenshot application with marking, notifications (also of crashed programs), clipboard history of texts, images and files, microphone switch while in use, sound per device and application, screen sharing through the portal.
 - Lock screen with limited password attempts; X11 applications through XWayland.
 - Several monitors, resolution, rotation and ICC profiles (hardware session only).
 - Files with Dolphin and system monitor from Plasma.

@@ -1,6 +1,6 @@
 use std::{
     fs, io,
-    path::{Path, PathBuf},
+    path::Path,
     process::Command,
     sync::atomic::{AtomicU8, Ordering},
 };
@@ -29,7 +29,7 @@ pub fn sync(light: bool) {
     if APPLIED.swap(wanted, Ordering::Relaxed) == wanted {
         return;
     }
-    let Some(config) = config_home() else {
+    let Some(config) = Some(crate::services::dirs::config()) else {
         return;
     };
     if let Err(error) = kde(&config, light) {
@@ -65,7 +65,7 @@ pub fn sync(light: bool) {
 /// Keeps what Lume is about to overwrite, so that leaving gives the other
 /// desktops their look back. These files are shared by all of them.
 pub fn remember() {
-    let Some(config) = config_home() else {
+    let Some(config) = Some(crate::services::dirs::config()) else {
         return;
     };
     if let Err(error) = save(&config) {
@@ -87,7 +87,7 @@ pub fn remember() {
 }
 
 pub fn restore() {
-    let Some(config) = config_home() else {
+    let Some(config) = Some(crate::services::dirs::config()) else {
         return;
     };
     let saved = config.join("lume/before");
@@ -233,13 +233,6 @@ fn with_value(text: &str, section: &str, key: &str, value: Option<String>) -> St
     }
     list.retain(|(name, lines)| name != section || !lines.is_empty());
     join(&list)
-}
-
-fn config_home() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))
 }
 
 fn kde(config: &Path, light: bool) -> io::Result<()> {

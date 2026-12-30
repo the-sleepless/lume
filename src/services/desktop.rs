@@ -20,7 +20,7 @@ pub fn directory() -> PathBuf {
     userdirs::path("DESKTOP", "Desktop")
 }
 
-fn icon_for(path: &Path) -> &'static str {
+pub fn icon_for(path: &Path) -> &'static str {
     if path.is_dir() {
         return "folder";
     }

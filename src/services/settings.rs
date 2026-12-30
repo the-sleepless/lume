@@ -1,4 +1,5 @@
 use crate::services::development;
+use crate::services::sync::lock;
 use std::{
     collections::HashMap,
     fs,
@@ -131,6 +132,27 @@ pub static LOCK_SLEEP: Setting = Setting::choice("lock-on-suspend", 1, &["No", "
 pub static HISTORY: Setting = Setting::choice("clipboard-history", 1, &["No", "Yes"]);
 pub static SOUNDS: Setting = Setting::choice("sounds", 1, &["No", "Yes"]);
 pub static DISTURB: Setting = Setting::choice("do-not-disturb", 0, &["No", "Yes"]);
+/// Which Electron and Chromium applications open ready for assistants to read.
+pub static ACCESSIBLE: Setting =
+    Setting::choice("assistant-reading", 0, &["Off", "All apps", "Chosen apps"]);
+pub static DISTURB_FOR: Setting = Setting::choice(
+    "disturb-for",
+    0,
+    &[
+        "Until turned off",
+        "30 minutes",
+        "1 hour",
+        "4 hours",
+        "8 hours",
+    ],
+);
+pub static DISTURB_IN: Setting =
+    Setting::choice("disturb-in", 0, &["Off", "30 minutes", "1 hour", "4 hours"]);
+pub static DISTURB_SCHEDULE: Setting = Setting::choice("disturb-schedule", 0, &["No", "Yes"]);
+/// Times of the day in quarters of an hour.
+pub static DISTURB_FROM: Setting = Setting::range("disturb-from", 88, 0, 95, 1);
+pub static DISTURB_TO: Setting = Setting::range("disturb-to", 28, 0, 95, 1);
+pub static SHADOWS: Setting = Setting::choice("shadows", 1, &["No", "Yes"]);
 pub static CONTRAST: Setting = Setting::choice("contrast", 0, &["Normal", "High"]);
 pub static SHOT_SAVE: Setting = Setting::choice("screenshot-save", 1, &["No", "Yes"]);
 pub static SHOT_COPY: Setting = Setting::choice("screenshot-copy", 1, &["No", "Yes"]);
@@ -219,7 +241,7 @@ pub static MENU_VIEW: Setting = Setting::choice("menu-view", 0, &["List", "Grid"
 pub static MENU_PLACE: Setting = Setting::choice("menu-place", 0, &["At the button", "Centered"]);
 pub static MENU_NEW: Setting = Setting::choice("menu-new-apps", 1, &["No", "Yes"]);
 
-pub const ALL: [&Setting; 86] = [
+pub const ALL: [&Setting; 93] = [
     &UPDATES,
     &DEVELOPMENT,
     &DEV_SERVER,
@@ -266,6 +288,13 @@ pub const ALL: [&Setting; 86] = [
     &HISTORY,
     &SOUNDS,
     &DISTURB,
+    &DISTURB_FOR,
+    &DISTURB_IN,
+    &DISTURB_SCHEDULE,
+    &DISTURB_FROM,
+    &DISTURB_TO,
+    &SHADOWS,
+    &ACCESSIBLE,
     &CONTRAST,
     &THEME,
     &ACCENT,
@@ -359,7 +388,12 @@ pub fn told(filter: &str) -> serde_json::Value {
 pub fn choice_for(key: &str, value: &serde_json::Value) -> Result<(usize, usize), String> {
     let setting = setting_for(key)
         // Changing how the system updates asks for a password of its own.
-        .filter(|setting| !development::guarded(key) && !std::ptr::eq(*setting, &UPDATES))
+        // What applications are opened with is the user's own choice.
+        .filter(|setting| {
+            !development::guarded(key)
+                && !std::ptr::eq(*setting, &UPDATES)
+                && !std::ptr::eq(*setting, &ACCESSIBLE)
+        })
         .ok_or("there is no such setting: call state about settings")?;
     let number = match value {
         serde_json::Value::String(name) => setting
@@ -401,9 +435,7 @@ pub fn write(key: &str, value: &str) {
 static TEXTS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
 fn texts() -> MutexGuard<'static, Option<HashMap<String, String>>> {
-    TEXTS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    lock(&TEXTS)
 }
 
 pub fn text(key: &str) -> String {
@@ -425,10 +457,15 @@ pub fn set_text(key: &str, value: &str) {
 }
 
 pub fn hour() -> u32 {
+    minute_of_day() / 60
+}
+
+/// Minutes since midnight, in the user's time zone.
+pub fn minute_of_day() -> u32 {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |time| time.as_secs() as i64);
-    ((seconds + OFFSET.load(Ordering::Relaxed) as i64 - 86_400).rem_euclid(86_400) / 3600) as u32
+    ((seconds + OFFSET.load(Ordering::Relaxed) as i64 - 86_400).rem_euclid(86_400) / 60) as u32
 }
 
 pub static OFFSET: AtomicUsize = AtomicUsize::new(86_400);
@@ -472,12 +509,7 @@ pub fn motion() -> Option<f32> {
 }
 
 pub fn directory() -> PathBuf {
-    std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".config")
-        })
-        .join("lume")
+    crate::services::dirs::config().join("lume")
 }
 
 pub fn parse_layouts(value: &str) -> Vec<(String, String)> {
@@ -627,9 +659,7 @@ fn default_layouts(layout: &str, variant: &str, console: &str, models: &str) -> 
 pub fn save() -> std::io::Result<()> {
     /// More than one thread saves, through the same temporary file.
     static SAVING: Mutex<()> = Mutex::new(());
-    let _saving = SAVING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _saving = lock(&SAVING);
     let directory = directory();
     fs::create_dir_all(&directory)?;
     let mut content: String = ALL

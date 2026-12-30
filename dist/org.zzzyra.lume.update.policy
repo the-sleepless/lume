@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Lume</vendor>
+  <vendor_url>https://github.com/the-sleepless/lume</vendor_url>
+  <action id="org.zzzyra.lume.update">
+    <description>Update Lume</description>
+    <description xml:lang="pt_BR">Atualizar o Lume</description>
+    <description xml:lang="es">Actualizar Lume</description>
+    <description xml:lang="fr">Mettre à jour Lume</description>
+    <description xml:lang="de">Lume aktualisieren</description>
+    <message>The administrator password is needed to update Lume or change how it updates</message>
+    <message xml:lang="pt_BR">A senha de administrador é necessária para atualizar o Lume ou mudar como ele se atualiza</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para actualizar Lume o cambiar cómo se actualiza</message>
+    <message xml:lang="fr">Le mot de passe administrateur est nécessaire pour mettre à jour Lume ou changer sa mise à jour</message>
+    <message xml:lang="de">Das Administratorpasswort wird benötigt, um Lume zu aktualisieren oder die Aktualisierung zu ändern</message>
+    <icon_name>system-software-update</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/update</annotate>
+  </action>
+</policyconfig>

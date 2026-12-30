@@ -166,6 +166,28 @@ impl Lume {
         (surface == focus).then(|| (surface, inside - place.to_f64()))
     }
 
+    /// Whether an action with priority types where the user has the keyboard.
+    pub fn behind_has_priority(&self) -> bool {
+        self.assistants.ghosts.0.iter().any(|ghost| {
+            ghost
+                .task
+                .as_ref()
+                .is_some_and(|task| task.request.priority)
+                && self.real_keyboard(&ghost.client).is_some()
+        })
+    }
+
+    /// Whether such an action drags where the user's pointer is.
+    pub fn drags_under_pointer(&self) -> bool {
+        self.assistants.ghosts.0.iter().any(|ghost| {
+            ghost
+                .task
+                .as_ref()
+                .is_some_and(|task| task.request.priority && !task.buttons.is_empty())
+                && self.real_pointer(&ghost.client).is_some()
+        })
+    }
+
     /// Whether the user is writing in this application right now.
     pub fn user_is_in(&self, client: &Client) -> bool {
         self.user_is_busy() && self.real_keyboard(client).is_some()
@@ -272,7 +294,7 @@ impl Lume {
     }
 
     /// The user's keymap with nothing pressed, in the layout in use.
-    fn user_keys(&mut self) -> Option<xkb::State> {
+    pub fn user_keys(&mut self) -> Option<xkb::State> {
         let keyboard = self.seat.get_keyboard()?;
         keyboard.with_xkb_state(self, |context| {
             let held = context.xkb().lock().ok()?;
@@ -426,8 +448,11 @@ impl Lume {
         let Some(client) = self.client_of(window) else {
             return request.refuse("the window closed");
         };
-        if self.user_is_in(&client) {
+        if !request.priority && self.user_is_in(&client) {
             return request.refuse(BUSY);
+        }
+        if request.priority && self.real_keyboard(&client).is_some() {
+            self.let_go_of_user();
         }
         let before = self.windows_now();
         self.haunt(window);
@@ -470,12 +495,13 @@ impl Lume {
             };
             ghost.popups.retain(IsAlive::alive);
             let task = ghost.task.take();
+            let first = task.as_ref().is_some_and(|task| task.request.priority);
             let refused = match (&task, stop) {
                 (_, Some(reason)) => Some(reason),
                 _ if !ghost.window.alive() => Some("the window closed"),
                 (Some(task), _) if task.request.ticket.cancelled() => Some("it was cancelled"),
                 // The user came: the application goes back to them.
-                _ if writes && !ghost.shared.0 => Some(TAKEN),
+                _ if writes && !ghost.shared.0 && !first => Some(TAKEN),
                 (None, _) if ghost.last.elapsed() >= KEPT => Some(""),
                 _ => None,
             };

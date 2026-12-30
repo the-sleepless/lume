@@ -32,6 +32,7 @@ use smithay::{
     },
 };
 
+use crate::core::clipboard::{self, Offered};
 use crate::core::x11_state::Reader;
 use crate::{core::grab::Edges, core::layout::fit, core::render::Effect, state::Lume};
 
@@ -520,7 +521,7 @@ impl XwmHandler for Lume {
         mime_type: String,
         fd: OwnedFd,
     ) {
-        let own: Option<Arc<[u8]>> = match selection {
+        let own: Option<Offered> = match selection {
             SelectionTarget::Clipboard => {
                 current_data_device_selection_userdata(&self.seat).map(|data| data.clone())
             }
@@ -528,7 +529,7 @@ impl XwmHandler for Lume {
                 current_primary_selection_userdata(&self.seat).map(|data| data.clone())
             }
         };
-        if let Some(data) = own.filter(|data| !data.is_empty()) {
+        if let Some(data) = own.and_then(|own| clipboard::content(&own, &mime_type)) {
             thread::spawn(move || {
                 let _ = std::fs::File::from(fd).write_all(&data);
             });
@@ -547,7 +548,7 @@ impl XwmHandler for Lume {
     }
 
     fn new_selection(&mut self, _xwm: XwmId, selection: SelectionTarget, mime_types: Vec<String>) {
-        let empty: Arc<[u8]> = Arc::from([]);
+        let empty: Offered = Arc::from([]);
         match selection {
             SelectionTarget::Clipboard => {
                 set_data_device_selection(

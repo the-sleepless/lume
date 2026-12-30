@@ -98,9 +98,8 @@ pub fn load(path: &str, size: usize) -> Result<Ramps, String> {
 }
 
 pub fn profiles() -> Vec<String> {
-    let home = std::env::var("HOME").unwrap_or_default();
     let mut found: Vec<String> = [
-        PathBuf::from(home).join(".local/share/icc"),
+        crate::services::dirs::data().join("icc"),
         PathBuf::from("/usr/share/color/icc"),
     ]
     .iter()

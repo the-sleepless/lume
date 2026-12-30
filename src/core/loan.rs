@@ -6,7 +6,6 @@
 use std::{sync::Arc, time::Duration};
 
 use smithay::{
-    backend::input::KeyState,
     desktop::Window,
     utils::{IsAlive, Logical, Point, SERIAL_COUNTER},
 };
@@ -44,8 +43,6 @@ pub struct Loan {
     pointer: Point<f64, Logical>,
     /// The windows as they were, to tell what changed.
     pub before: Windows,
-    /// The keys of the user since then.
-    typed: Vec<(u32, bool)>,
 }
 
 impl Lume {
@@ -79,10 +76,10 @@ impl Lume {
             .as_ref()
             .and_then(surface_of)
             .is_some_and(|surface| self.is_fullscreen(&surface));
-        if full && !request.forced() {
+        if full && !request.priority {
             return Err(
                 "the user has an application in full screen, and this window needs the keyboard \
-                 for a moment. Ask them, or use force"
+                 for a moment. Ask them"
                     .into(),
             );
         }
@@ -111,7 +108,6 @@ impl Lume {
             recent,
             pointer: pointer.map_or_else(Point::default, |pointer| pointer.current_location()),
             before,
-            typed: Vec::new(),
             order: order.clone(),
             kept,
         });
@@ -164,19 +160,9 @@ impl Lume {
             .collect()
     }
 
-    /// Keeps a key of the user until the loan ends. Returns whether it did.
-    pub fn keep_key(&mut self, code: u32, state: KeyState) -> bool {
-        let Some(loan) = &mut self.assistants.loan else {
-            return false;
-        };
-        loan.typed.push((code, state == KeyState::Pressed));
-        true
-    }
-
     /// Whether the user types while their keyboard is lent.
     pub fn is_missed(&self) -> bool {
-        let loan = self.assistants.loan.as_ref();
-        loan.is_some_and(|loan| !loan.typed.is_empty())
+        self.assistants.loan.is_some() && !self.assistants.held.is_empty()
     }
 
     /// Ends a loan whose request ended by another way than its last step.
@@ -231,9 +217,7 @@ impl Lume {
         }
         let time = self.start_time.elapsed().as_millis() as u32;
         self.on_motion(loan.pointer, time);
-        for (code, down) in loan.typed {
-            self.type_again(code, down);
-        }
+        self.give_back();
         Some(loan.before)
     }
 

@@ -19,8 +19,10 @@ use smithay::{
 use crate::{
     core::render,
     services::apps::{self, App, CATEGORIES, SCREENSHOT_APP, SETTINGS_APP},
+    services::launching,
     shell::flyout::{Action, POWER, last_resort},
     shell::input::{Edit, Input, Style},
+    shell::menu_options,
     shell::theme::{self, Art, Canvas, dim, key, soft, text},
     state::Lume,
 };
@@ -261,9 +263,11 @@ impl Menu {
     fn collect_groups(&mut self) {
         self.groups = [Group::Favorites, Group::All]
             .into_iter()
+            .filter(|group| *group == Group::All || menu_options::shown(group.name()))
             .chain(
                 (0..CATEGORIES.len())
                     .filter(|&c| self.apps.iter().any(|app| app.category == c))
+                    .filter(|&c| menu_options::shown(CATEGORIES[c].0))
                     .map(Group::Category),
             )
             .collect();
@@ -342,8 +346,17 @@ impl Menu {
     }
 
     pub fn restyle(&mut self) {
+        self.collect_groups();
+        if !self.groups.contains(&self.group) {
+            self.show(Group::All);
+        }
         self.pill = pill(Shape::current());
         self.dirty = true;
+    }
+
+    /// Holds the opening animation while the panel it comes from is on its way.
+    pub fn wait(&mut self) {
+        self.opened = Instant::now();
     }
 
     pub fn advance(&mut self, step: f32) {
@@ -717,6 +730,7 @@ impl Menu {
             canvas.rounded((width - PADDING - 4, y, 4, thumb), 2, theme::faint());
         }
 
+        canvas.divider(PADDING, TOP - 5, width - PADDING * 2);
         canvas.divider(PADDING, shape.base(), width - PADDING * 2);
         for (index, (_, icon, action)) in POWER.into_iter().enumerate() {
             let area = (shape.power_x(index), shape.footer(), BUTTON, BUTTON);
@@ -857,24 +871,27 @@ impl Lume {
 
     /// Runs a command of an application.
     pub fn launch_line(&mut self, index: usize, exec: &str) {
-        let id = self
-            .shell
-            .menu
-            .id(index)
-            .trim_end_matches(".desktop")
-            .to_string();
+        let id = self.shell.menu.id(index).to_string();
         let terminal = self.shell.menu.app(index).1;
+        self.launch_exec(&id, exec, terminal);
+    }
+
+    /// Runs `exec` as the application with the desktop file `id`, with what
+    /// the user adds to how it opens.
+    pub fn launch_exec(&mut self, id: &str, exec: &str, terminal: bool) {
+        let exec = launching::command(id, exec);
+        let id = id.trim_end_matches(".desktop");
         let mut command = if terminal {
-            let mut command = self.app_command(&id, &self.terminal());
-            command.args(["-e", "sh", "-c", exec]);
+            let mut command = self.app_command(id, &self.terminal());
+            command.args(["-e", "sh", "-c", &exec]);
             command
         } else {
-            let mut command = self.app_command(&id, "sh");
-            command.args(["-c", exec]);
+            let mut command = self.app_command(id, "sh");
+            command.args(["-c", &exec]);
             command
         };
         match command.detach() {
-            Ok(_) => self.expect_app(&id),
+            Ok(_) => self.expect_app(id),
             Err(error) => eprintln!("failed to open the application: {error}"),
         }
         self.shell.menu.open = false;

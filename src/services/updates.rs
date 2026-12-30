@@ -1,6 +1,8 @@
-//! New versions of Zzzyra and Lume, through `zzzyra-update`. It checks the
-//! signatures and does the work; here it is started, and what it found is told.
+//! New versions of Zzzyra and Lume, through `zzzyra-update`, or of Lume alone
+//! through its own program. That checks the signatures and does the work; here
+//! it is started, and what it found is told.
 
+use crate::services::sync::lock;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -19,12 +21,33 @@ use crate::{
     services::{notify::Poster, settings},
 };
 
-const PROGRAM: &str = "/usr/bin/zzzyra-update";
-/// Comes with the version that can be used without a terminal.
-const POLICY: &str = "/usr/share/polkit-1/actions/org.zzzyra.update.policy";
-const TIMER: &str = "zzzyra-update.timer";
-const PROGRESS: &str = "/run/zzzyra-update.progress";
-pub const NEWS: &str = "https://github.com/the-sleepless/zzzyra/releases/latest";
+/// What does the updating: Zzzyra's own program where there is one, as it
+/// updates Lume too, and otherwise the one that comes with Lume.
+pub struct Backend {
+    program: &'static str,
+    /// Comes with the version that can be used without a terminal.
+    policy: &'static str,
+    timer: &'static str,
+    progress: &'static str,
+    report: &'static str,
+}
+
+const ZZZYRA: Backend = Backend {
+    program: "/usr/bin/zzzyra-update",
+    policy: "/usr/share/polkit-1/actions/org.zzzyra.update.policy",
+    timer: "zzzyra-update.timer",
+    progress: "/run/zzzyra-update.progress",
+    report: "/var/lib/zzzyra/update",
+};
+
+const LUME: Backend = Backend {
+    program: "/usr/lib/lume/update",
+    policy: "/usr/share/polkit-1/actions/org.zzzyra.lume.update.policy",
+    timer: "lume-update.timer",
+    progress: "/run/lume-update.progress",
+    report: "/var/lib/lume/update",
+};
+
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 /// After the session starts, so that it does not compete with it.
 const FIRST: Duration = Duration::from_secs(90);
@@ -75,7 +98,7 @@ impl Kind {
     /// Where the service writes its result.
     fn report(self) -> &'static Path {
         Path::new(match self {
-            Self::Zzzyra => "/var/lib/zzzyra/update",
+            Self::Zzzyra => backend().report,
             Self::Programs => "/var/lib/zzzyra/programs",
         })
     }
@@ -91,13 +114,33 @@ struct Shared {
 #[derive(Clone)]
 pub struct Updates(Arc<Mutex<Shared>>, Poster);
 
-pub fn supported() -> bool {
-    Path::new(PROGRAM).exists() && Path::new(POLICY).exists()
+/// Whether this is Zzzyra, where the updates bring the system along and the
+/// programs can be updated from here.
+pub fn zzzyra() -> bool {
+    Path::new(ZZZYRA.program).exists()
 }
 
-/// Whether there is a version without the parts this needs.
+fn backend() -> &'static Backend {
+    if zzzyra() { &ZZZYRA } else { &LUME }
+}
+
+pub fn supported() -> bool {
+    let backend = backend();
+    Path::new(backend.program).exists() && Path::new(backend.policy).exists()
+}
+
+/// Whether there is a version of Zzzyra without the parts this needs.
 pub fn old() -> bool {
-    Path::new(PROGRAM).exists() && !supported()
+    zzzyra() && !supported()
+}
+
+/// Where the changes of the newest version are told.
+pub fn news() -> &'static str {
+    if zzzyra() {
+        "https://github.com/the-sleepless/zzzyra/releases/latest"
+    } else {
+        "https://github.com/the-sleepless/lume/releases/latest"
+    }
 }
 
 impl Updates {
@@ -117,9 +160,7 @@ impl Updates {
     }
 
     fn lock(&self) -> MutexGuard<'_, Shared> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        lock(&self.0)
     }
 
     /// Of Zzzyra and of the programs, with a number that changes with them.
@@ -212,7 +253,7 @@ impl Updates {
     fn follow(&self, kind: Kind, running: &AtomicBool) {
         let mut shown = None;
         while running.load(Ordering::Relaxed) {
-            let percent = fs::read_to_string(PROGRESS)
+            let percent = fs::read_to_string(backend().progress)
                 .ok()
                 .and_then(|text| text.trim().parse::<u32>().ok())
                 .map(|percent| percent.min(100));
@@ -339,7 +380,11 @@ fn notice(kind: Kind, state: &State) -> Option<(&'static str, &'static str, &'st
     Some(match (kind, state) {
         (Kind::Zzzyra, State::Installed { restart }) => (
             "info",
-            "Zzzyra was updated",
+            if zzzyra() {
+                "Zzzyra was updated"
+            } else {
+                "Lume was updated"
+            },
             if *restart {
                 "Sign out to start the new version of Lume."
             } else {
@@ -366,7 +411,7 @@ fn notice(kind: Kind, state: &State) -> Option<(&'static str, &'static str, &'st
 }
 
 fn look() -> State {
-    let output = Command::new(PROGRAM)
+    let output = Command::new(backend().program)
         .arg("--check")
         .stdin(Stdio::null())
         .output();
@@ -406,7 +451,7 @@ fn packages(text: &str) -> Vec<Package> {
 
 fn elevated(arguments: &[&str]) -> io::Result<i32> {
     let output = Command::new("pkexec")
-        .arg(PROGRAM)
+        .arg(backend().program)
         .args(arguments)
         .stdin(Stdio::null())
         .output()?;
@@ -418,7 +463,7 @@ fn elevated(arguments: &[&str]) -> io::Result<i32> {
 
 fn automatic() -> bool {
     Command::new("systemctl")
-        .args(["is-enabled", "--quiet", TIMER])
+        .args(["is-enabled", "--quiet", backend().timer])
         .status()
         .is_ok_and(|status| status.success())
 }

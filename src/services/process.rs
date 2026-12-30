@@ -1,8 +1,14 @@
 use std::{io, process::Command, thread};
 
 pub fn installed(program: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).exists()))
+    find(program).is_some()
+}
+
+/// Where the program a name stands for is.
+pub fn find(program: &str) -> Option<std::path::PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join(program))
+        .find(|path| path.exists())
 }
 
 /// Whether this Lume is a window of another desktop.

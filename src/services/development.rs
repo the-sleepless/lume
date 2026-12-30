@@ -2,6 +2,7 @@
 //! are kept in a file of root's, which only the administrator's password
 //! changes. Everything asked for is decided in `core::development`.
 
+use crate::services::sync::lock;
 use std::{
     collections::{HashMap, VecDeque},
     fs,
@@ -109,8 +110,8 @@ pub const PERMISSIONS: [(Permission, &str, &Setting, &str, &str); 11] = [
         Permission::ForceInput,
         "force-input",
         &settings::DEV_FORCE_INPUT,
-        "Force input",
-        "Your mouse and keyboard do not stop it. The shortcut that cuts it still does",
+        "Assistant first",
+        "Your mouse and keyboard wait while it acts",
     ),
     (
         Permission::Settings,
@@ -298,6 +299,8 @@ struct Reply {
     id: Value,
     told: String,
     answer: Value,
+    /// From the request to its answer, with any waiting for the user.
+    took: Duration,
 }
 
 pub struct Request {
@@ -306,6 +309,8 @@ pub struct Request {
     pub arguments: Value,
     pub ticket: Arc<Ticket>,
     pub since: Instant,
+    /// Whether its input goes on whatever the user touches, set by the desktop.
+    pub priority: bool,
     id: Value,
     reply: mpsc::Sender<Reply>,
 }
@@ -320,6 +325,7 @@ impl Request {
             id: self.id.clone(),
             told: summary(&self.tool, &self.arguments),
             answer,
+            took: self.since.elapsed(),
         });
         // The next one may be waiting for this one to end.
         wake();
@@ -343,15 +349,8 @@ impl Request {
             id: Value::Null,
             reply: mpsc::channel().0,
             since: Instant::now(),
+            priority: false,
         }
-    }
-
-    /// Whether it asks for its input to go on whatever the user touches.
-    pub fn forced(&self) -> bool {
-        matches!(
-            self.tool.as_str(),
-            "pointer" | "keys" | "text" | "click" | "fill" | "choose"
-        ) && self.arguments["force"] == true
     }
 
     /// Refuses, and ends the connection once that was said.
@@ -382,6 +381,9 @@ pub enum Event {
     Left(u32),
     /// Where the element of a request is, inside its window.
     Placed(Request, u32, Result<Place, String>),
+    /// The element of a request did its click by itself, in this window, and
+    /// these were the window in front and the titles before.
+    Pressed(Request, u32, (Option<u64>, Vec<(u64, String)>)),
     /// Whether the text of a request would go to a password field.
     Looked(Request, bool),
 }
@@ -412,12 +414,6 @@ pub struct Development {
     administrating: Option<Instant>,
     /// One inside another desktop leaves the assistants to that one.
     nested: bool,
-}
-
-fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
-    shared
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 impl Development {
@@ -497,7 +493,7 @@ impl Development {
                 if lasts(&settings::DEV_TIME)
                     .is_some_and(|time| server.since.elapsed() >= time) =>
             {
-                log_line(&self.shared, "Lume", "Server", "its time ended", "");
+                log_line(&self.shared, "Lume", "Server", "its time ended", "", None);
                 self.halt();
             }
             _ => {}
@@ -514,7 +510,14 @@ impl Development {
             let since = *self.administrating.get_or_insert_with(Instant::now);
             if lasts(&settings::DEV_ADMINISTRATOR_TIME).is_some_and(|time| since.elapsed() >= time)
             {
-                log_line(&self.shared, "Lume", "Administrator", "its time ended", "");
+                log_line(
+                    &self.shared,
+                    "Lume",
+                    "Administrator",
+                    "its time ended",
+                    "",
+                    None,
+                );
                 self.stop("administrator");
                 self.changed();
             }
@@ -676,12 +679,23 @@ impl Development {
 
     /// Adds to the log: who did what, and how it went.
     pub fn note(&self, client: &Client, action: &str, result: &'static str) {
-        note(&self.shared, client.id, action, result, "");
+        note(&self.shared, client.id, action, result, "", None);
     }
 }
 
 /// Adds a request to the log and to what is known of who made it.
-fn note(shared: &Mutex<Shared>, client: u32, action: &str, result: &'static str, why: &str) {
+fn note(
+    shared: &Mutex<Shared>,
+    client: u32,
+    action: &str,
+    result: &'static str,
+    why: &str,
+    took: Option<Duration>,
+) {
+    // How things were before an action shows nothing to anyone.
+    if result == "done" && action.contains(" baseline=true") {
+        return;
+    }
     let name = {
         let mut shared = lock(shared);
         let Some(client) = shared.clients.iter_mut().find(|known| known.id == client) else {
@@ -690,7 +704,7 @@ fn note(shared: &Mutex<Shared>, client: u32, action: &str, result: &'static str,
         client.last = action.chars().take(60).collect();
         client.name.clone()
     };
-    log_line(shared, &name, action, result, why);
+    log_line(shared, &name, action, result, why, took);
 }
 
 /// A request for the log: the tool and what it was about. What is typed stays
@@ -709,7 +723,14 @@ fn summary(tool: &str, arguments: &Value) -> String {
     told.chars().take(900).collect()
 }
 
-fn log_line(shared: &Mutex<Shared>, program: &str, action: &str, result: &'static str, why: &str) {
+fn log_line(
+    shared: &Mutex<Shared>,
+    program: &str,
+    action: &str,
+    result: &'static str,
+    why: &str,
+    took: Option<Duration>,
+) {
     let clean = |text: &str| -> String {
         text.chars()
             .map(|c| if c.is_control() { ' ' } else { c })
@@ -726,6 +747,9 @@ fn log_line(shared: &Mutex<Shared>, program: &str, action: &str, result: &'stati
     let mut line = format!("{}: {}: {result}", entry.program, entry.action);
     if !why.is_empty() {
         line.push_str(&format!(" ({})", clean(why)));
+    }
+    if let Some(took) = took {
+        line.push_str(&format!(" {} ms", took.as_millis()));
     }
     let mut shared = lock(shared);
     // A tool used again and again, as to wait for something, is one line here.
@@ -757,12 +781,7 @@ fn log_line(shared: &Mutex<Shared>, program: &str, action: &str, result: &'stati
 
 /// Where Lume keeps its logs.
 pub fn state_folder() -> PathBuf {
-    std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
-        })
-        .join("lume")
+    crate::services::dirs::state().join("lume")
 }
 
 pub fn log_path() -> PathBuf {
@@ -940,8 +959,7 @@ fn serve(
 }
 
 fn open_of(open: &Open) -> MutexGuard<'_, HashMap<String, Arc<Ticket>>> {
-    open.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    lock(open)
 }
 
 /// Writes answers in a thread, so that a slow program holds nothing else.
@@ -958,7 +976,7 @@ fn send_replies(
         let error = answer["error"].as_str().unwrap_or_default();
         let result = if error.is_empty() { "done" } else { "refused" };
         if !reply.told.is_empty() {
-            note(shared, client, &reply.told, result, error);
+            note(shared, client, &reply.told, result, error, Some(reply.took));
         }
         answer["id"] = reply.id;
         if writeln!(writer, "{answer}").is_err() || answer["closed"] == true {
@@ -1002,6 +1020,7 @@ fn listen_to(
                 id,
                 told: String::new(),
                 answer: json!({ "error": reason }),
+                took: Duration::ZERO,
             });
         };
         let id = message["id"].take();
@@ -1036,6 +1055,7 @@ fn listen_to(
             arguments: message["arguments"].take(),
             ticket,
             since: Instant::now(),
+            priority: false,
             id,
             reply: reply.clone(),
         });
@@ -1059,19 +1079,6 @@ mod tests {
         assert_eq!(PERMISSIONS[INJECTION].0, Permission::Injection);
         assert!(PERMISSIONS.iter().all(|entry| entry.2.max == 2));
         assert!(guarded("development") && !guarded("theme"));
-    }
-
-    #[test]
-    fn only_input_can_be_forced() {
-        let mut request = Request::for_test();
-        request.arguments = json!({ "force": true });
-        for (tool, forced) in [("text", true), ("click", true), ("run", false)] {
-            request.tool = tool.into();
-            assert_eq!(request.forced(), forced, "{tool}");
-        }
-        request.arguments = json!({ "force": "true" });
-        request.tool = "text".into();
-        assert!(!request.forced());
     }
 
     #[test]

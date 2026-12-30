@@ -145,6 +145,20 @@ impl CompositorHandler for Lume {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        // A window taking its picture away is about to close: keep a copy of it.
+        let unmapping = with_states(surface, |states| {
+            let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+            matches!(attributes.current().buffer, Some(BufferAssignment::Removed))
+        });
+        let closing = unmapping.then(|| {
+            let mut windows = self.space.elements();
+            windows
+                .find(|window| surface_of(window).as_ref() == Some(surface))
+                .cloned()
+        });
+        if let Some(window) = closing.flatten() {
+            self.bid_farewell(&window);
+        }
         on_commit_buffer_handler::<Self>(surface);
 
         if !is_sync_subsurface(surface) {
@@ -550,7 +564,22 @@ impl ClientDndGrabHandler for Lume {
         self.shell.drops.icon = None;
     }
 }
-impl ServerDndGrabHandler for Lume {}
+/// Drags Lume starts, out of the clipboard history.
+impl ServerDndGrabHandler for Lume {
+    fn send(&mut self, mime: String, fd: std::os::fd::OwnedFd, _: Seat<Self>) {
+        self.send_dragged(&mime, fd);
+    }
+
+    fn dropped(&mut self, _: Seat<Self>) {}
+
+    fn cancelled(&mut self, _: Seat<Self>) {
+        self.clipboard.end_drag();
+    }
+
+    fn finished(&mut self, _: Seat<Self>) {
+        self.clipboard.end_drag();
+    }
+}
 impl OutputHandler for Lume {}
 impl TabletSeatHandler for Lume {}
 

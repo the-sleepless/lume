@@ -1,7 +1,8 @@
+use crate::services::dirs;
 use std::{env, fs, path::PathBuf};
 
 pub fn path(kind: &str, fallback: &str) -> PathBuf {
-    let home = PathBuf::from(env::var("HOME").unwrap_or_else(|_| "/".into()));
+    let home = dirs::home();
     let key = format!("XDG_{kind}_DIR");
     if let Some(chosen) = env::var_os(&key)
         .map(PathBuf::from)
@@ -9,11 +10,7 @@ pub fn path(kind: &str, fallback: &str) -> PathBuf {
     {
         return chosen;
     }
-    let config = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
-    let listed = fs::read_to_string(config.join("user-dirs.dirs")).unwrap_or_default();
+    let listed = fs::read_to_string(dirs::config().join("user-dirs.dirs")).unwrap_or_default();
     find(&listed, &key, &home).unwrap_or_else(|| home.join(fallback))
 }
 

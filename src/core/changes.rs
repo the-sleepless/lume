@@ -32,7 +32,7 @@ const LOOKS: usize = 3;
 /// Beyond what an animated cell usually shows.
 const BEYOND: u8 = 16;
 /// Places told, the largest first.
-const TOLD: usize = 5;
+pub const TOLD: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sensitivity {
@@ -145,6 +145,28 @@ fn difference(a: &Gray, b: &Gray, cell: usize, least: u8) -> Difference {
     for (x, y) in a.cell(cell) {
         let at = y * a.width + x;
         if a.pixels[at].abs_diff(b.pixels[at]) > least {
+            found = found.with(Difference {
+                count: 1,
+                left: x,
+                right: x,
+            });
+        }
+    }
+    found
+}
+
+/// The same for edges from one pixel to the next: a highlight tints a surface
+/// and draws lines along it, which keeps them, and what is new, such as text,
+/// does not.
+fn edges(a: &Gray, b: &Gray, cell: usize, least: u8) -> Difference {
+    let mut found = NONE;
+    for (x, y) in a.cell(cell) {
+        let at = y * a.width + x;
+        let edge = |gray: &Gray| match x {
+            0 => 0,
+            _ => i16::from(gray.pixels[at]) - i16::from(gray.pixels[at - 1]),
+        };
+        if edge(a).abs_diff(edge(b)) > u16::from(least) {
             found = found.with(Difference {
                 count: 1,
                 left: x,
@@ -419,7 +441,10 @@ impl View {
                 if self.cells[index].loops() && sensitivity != Sensitivity::High {
                     return NONE;
                 }
-                difference(told, last, index, least)
+                match sensitivity {
+                    Sensitivity::Low => edges(told, last, index, least),
+                    _ => difference(told, last, index, least),
+                }
             })
             .collect();
         // A letter may be in up to four cells.
@@ -833,6 +858,30 @@ mod tests {
             times += 1;
         }
         assert!((1..=RETURNS + 1).contains(&times), "{times}");
+    }
+
+    #[test]
+    fn a_hover_is_not_told_at_low_but_a_text_is() {
+        let button = |hovered: bool, label: usize| {
+            let mut picture = blank(30);
+            if hovered {
+                block(&mut picture, [40, 40, 140, 40], 150);
+                block(&mut picture, [41, 41, 138, 38], 55);
+            }
+            write(&mut picture, 60, 52, label);
+            picture
+        };
+        let look = |sensitivity, now: Gray| {
+            let mut view = View::default();
+            view.tell(button(false, 100));
+            view.see(now, Instant::now());
+            view.news(sensitivity, true, Instant::now())
+        };
+        assert!(look(Sensitivity::Normal, button(true, 100)).is_some());
+        assert!(look(Sensitivity::Low, button(true, 100)).is_none());
+        let mut message = button(false, 100);
+        write(&mut message, 60, 100, 4071);
+        assert!(look(Sensitivity::Low, message).is_some());
     }
 
     #[test]

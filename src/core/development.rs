@@ -18,6 +18,7 @@ use crate::{
         commands,
         ghost::Ghosts,
         hands::{Gesture, Settling},
+        held::Held,
         loan::Loan,
         shots::Shots,
         tools::Known,
@@ -71,6 +72,8 @@ pub struct Assistants {
     asking: Option<Asking>,
     accepted: HashSet<u32>,
     given: HashMap<u32, HashSet<Permission>>,
+    /// Those that the user did not want to give priority to.
+    declined: HashSet<u32>,
     used: HashMap<u32, Vec<Permission>>,
     pub known: Known,
     /// The actions that go on, each with its hand: the next for it waits.
@@ -82,6 +85,8 @@ pub struct Assistants {
     pub settling: Vec<Settling>,
     /// When the window in front last drew, while an answer waits for it.
     pub drawn: Option<Instant>,
+    /// What the user touched and waits.
+    pub held: Held,
     /// When the user last used the mouse or the keyboard.
     pub theirs: Option<Instant>,
 }
@@ -176,6 +181,18 @@ impl Assistants {
         })
     }
 
+    /// Whether the actions of a program go on whatever the user touches.
+    fn has_priority(&self, client: u32) -> bool {
+        match Permission::ForceInput.level() {
+            0 => false,
+            2 => true,
+            _ => self
+                .given
+                .get(&client)
+                .is_some_and(|given| given.contains(&Permission::ForceInput)),
+        }
+    }
+
     pub fn used(&self, client: u32) -> &[Permission] {
         self.used.get(&client).map_or(&[], Vec::as_slice)
     }
@@ -184,6 +201,7 @@ impl Assistants {
         self.waiting.retain(|request| request.client != client);
         self.accepted.remove(&client);
         self.given.remove(&client);
+        self.declined.remove(&client);
         self.used.remove(&client);
         self.shots.forget(client);
     }
@@ -192,9 +210,12 @@ impl Assistants {
         let Some(needed) = needs(&request.tool) else {
             return Verdict::Refuse(format!("there is no tool named {}", request.tool));
         };
-        // Forcing needs its own permission, on top of that of the tool.
-        let forced = request.forced().then_some(Permission::ForceInput);
-        let wanted = needed.into_iter().chain(forced);
+        // Priority is asked with the input, and a no leaves the input as it is.
+        let priority = (needed == Some(Permission::Input)
+            && Permission::ForceInput.level() == 1
+            && !self.declined.contains(&request.client))
+        .then_some(Permission::ForceInput);
+        let wanted = needed.into_iter().chain(priority);
         // Said before anything is asked, so that it is not asked for nothing.
         if let Some(permission) = wanted.clone().find(|permission| permission.level() == 0) {
             return Verdict::Refuse(format!(
@@ -278,6 +299,13 @@ impl Lume {
                     request.refuse("passwords are only for the user to type");
                 }
                 Event::Looked(request, false) => self.write_for(request, true),
+                Event::Pressed(request, window, before) => {
+                    match self.assistants.known.window(u64::from(window)) {
+                        Some(window) => self.settle_behind(request, before, &window),
+                        None => self.settle(request, before, None),
+                    }
+                    self.settle_pressed();
+                }
                 Event::Placed(request, window, place) => {
                     self.act_on_element(request, window, place);
                 }
@@ -292,6 +320,7 @@ impl Lume {
         self.advance_gesture();
         self.advance_ghosts();
         self.advance_loan();
+        self.advance_held();
         self.advance_settling();
         self.advance_shots();
         let mut at = 0;
@@ -339,7 +368,7 @@ impl Lume {
         if self.assistants.holds(&hand) || lent {
             return true;
         }
-        if request.forced() || request.since.elapsed() >= PATIENCE {
+        if self.assistants.has_priority(request.client) || request.since.elapsed() >= PATIENCE {
             return false;
         }
         match client {
@@ -444,14 +473,17 @@ impl Lume {
     }
 
     /// Does what was allowed, unless something private is in sight.
-    fn perform(&mut self, request: Request, client: &Program) {
+    fn perform(&mut self, mut request: Request, client: &Program) {
         if sees_or_touches(&request.tool)
             && let Some(reason) = self.private_in_sight()
         {
             return request.refuse(reason);
         }
-        let forced = request.forced().then_some(Permission::ForceInput);
-        for permission in needs(&request.tool).flatten().into_iter().chain(forced) {
+        let needed = needs(&request.tool).flatten();
+        request.priority =
+            needed == Some(Permission::Input) && self.assistants.has_priority(client.id);
+        let priority = request.priority.then_some(Permission::ForceInput);
+        for permission in needed.into_iter().chain(priority) {
             let used = self.assistants.used.entry(client.id).or_default();
             if !used.contains(&permission) {
                 used.push(permission);
@@ -480,6 +512,11 @@ impl Lume {
         };
         let result = if yes { "allowed" } else { "refused" };
         self.services.development.note(&client, what, result);
+        // Without priority the input still works.
+        if !yes && matches!(asking.about, About::Permission(Permission::ForceInput)) {
+            self.assistants.declined.insert(asking.client);
+            return;
+        }
         if !yes {
             let (refused, kept): (VecDeque<_>, _) = std::mem::take(&mut self.assistants.waiting)
                 .into_iter()

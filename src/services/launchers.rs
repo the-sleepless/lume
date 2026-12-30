@@ -1,5 +1,5 @@
 use std::{
-    env, fs, io,
+    fs, io,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
@@ -28,12 +28,7 @@ pub struct Launcher {
 }
 
 pub fn user_directory() -> PathBuf {
-    env::var_os("XDG_DATA_HOME")
-        .map_or_else(
-            || PathBuf::from(env::var("HOME").unwrap_or_default()).join(".local/share"),
-            PathBuf::from,
-        )
-        .join("applications")
+    crate::services::dirs::data().join("applications")
 }
 
 fn system_copy(id: &str) -> Option<PathBuf> {
@@ -324,6 +319,7 @@ pub fn from_file(path: &Path) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::env;
 
     #[test]
     fn composed_entries_keep_unrelated_keys() {

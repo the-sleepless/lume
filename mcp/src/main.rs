@@ -6,6 +6,7 @@
 mod jobs;
 mod lume;
 mod tools;
+mod watch;
 
 use std::{
     collections::HashMap,
@@ -31,7 +32,11 @@ const MOST_LANES: usize = 8;
 const LONGEST_CALL: u64 = 120;
 const LONGEST_WAIT: u64 = 50;
 /// What an action does shows in so long, or nothing changed.
-const SEEN: u64 = 1;
+const SEEN: u64 = 3;
+const NO_WINDOW: &str = "there is no such window";
+/// Between two readings of what is watched.
+const SETTLE: Duration = Duration::from_millis(300);
+const SLOWEST: Duration = Duration::from_secs(5);
 /// A wait in the background.
 const LONGEST_JOB: u64 = 3600;
 const LONGEST: u64 = 4 * 1024 * 1024;
@@ -49,6 +54,9 @@ struct Server {
     /// the instructions.
     guided: AtomicBool,
     jobs: Jobs,
+    /// What was last seen of what is watched, so that nothing that changes
+    /// between two waits is lost.
+    seen: Mutex<HashMap<String, String>>,
     /// Calls that are going on, by the id of their messages.
     running: Mutex<HashMap<String, Arc<Call>>>,
 }
@@ -168,8 +176,8 @@ impl Server {
         }
         let see = arguments
             .as_object_mut()
-            .and_then(|arguments| arguments.remove("see"))
-            .filter(|_| tools::ACTIONS.contains(&name));
+            .and_then(|arguments| arguments.remove("see"));
+        let see = seeing(name, see);
         if matches!(name, "click" | "fill" | "choose") && arguments["element"].is_null() {
             match self.find(call, name, &arguments) {
                 Ok(element) => {
@@ -177,28 +185,37 @@ impl Server {
                         "element": element,
                         "text": arguments["text"],
                         "option": arguments["option"],
-                        "force": arguments["force"],
                         "focus": arguments["focus"],
                     });
                 }
-                Err(error) => return said(&error, true),
+                Err(error) => return self.failed(call, &error),
             }
+        }
+        // How it was before, so that the picture tells what the action changed.
+        // What opens has no before.
+        if let Some(see) = &see
+            && name != "open"
+        {
+            let mut before = picture(see, &arguments["window"]);
+            before["element"] = arguments["element"].clone();
+            before["front"] = (before["window"].is_null() && before["element"].is_null()).into();
+            before["baseline"] = true.into();
+            // Without the permission there is no picture either, and that says so.
+            let _ = self.lume.ask(call, "screenshot", &before);
         }
         let (mut answer, done) = match self.lume.ask(call, name, &arguments) {
             Ok(answer) => (tools::content(&answer), answer),
-            Err(error) => return said(&error, true),
+            Err(error) => return self.failed(call, &error),
         };
-        if let Some(see) = see.filter(|see| *see != false && !see.is_null())
+        // Nothing opened, so there is nothing of it to see.
+        if let Some(see) = see.filter(|_| done["note"].is_null())
             && let Some(content) = answer["content"].as_array_mut()
         {
             // What was done behind is seen there.
-            let picture = json!({
-                "front": done["window"].is_null(),
-                "window": done["window"],
-                "width": see["width"],
-                "area": see["area"],
-                "seconds": SEEN,
-            });
+            let mut picture = picture(&see, &done["window"]);
+            picture["front"] = done["window"].is_null().into();
+            picture["after"] = true.into();
+            picture["seconds"] = SEEN.into();
             match self.lume.ask(call, "screenshot", &picture) {
                 Ok(picture) => {
                     if let Some(parts) = tools::content(&picture)["content"].as_array_mut() {
@@ -213,6 +230,17 @@ impl Server {
             }
         }
         answer
+    }
+
+    /// An error, with the windows there are when it named one that left.
+    fn failed(&self, call: &Call, error: &str) -> Value {
+        if !error.contains(NO_WINDOW) {
+            return said(error, true);
+        }
+        match self.lume.ask(call, "windows", &json!({})) {
+            Ok(windows) => said(&format!("{error}. There are: {windows}"), true),
+            Err(_) => said(error, true),
+        }
     }
 
     /// The reference of the element with a name. Asks for the elements as the
@@ -239,17 +267,13 @@ impl Server {
             .as_str()
             .unwrap_or_default()
             .to_lowercase();
-        if text.is_empty() {
-            return said("text is needed.", true);
+        let watched =
+            !arguments["element"].is_null() || !arguments["name"].is_null() || text.is_empty();
+        if watched {
+            return self.watch(call, arguments, &text);
         }
         let gone = arguments["gone"].as_bool().unwrap_or(false);
-        let seconds = arguments["seconds"].as_u64().unwrap_or(10);
-        let most = if call.background {
-            LONGEST_JOB
-        } else {
-            LONGEST_WAIT
-        };
-        let seconds = seconds.clamp(1, most);
+        let seconds = waited(call, arguments);
         let end = Instant::now() + Duration::from_secs(seconds);
         let window = &arguments["window"];
         loop {
@@ -295,6 +319,64 @@ impl Server {
                 Ok(_) if window.is_null() => call.pause(Duration::from_millis(150)),
                 Ok(_) => call.pause(Duration::from_millis(400)),
             }
+        }
+    }
+
+    /// Waits until the elements of a window, or inside one of them, change, and
+    /// tells how.
+    fn watch(&self, call: &Call, arguments: &Value, text: &str) -> Value {
+        let mut element = arguments["element"].clone();
+        let window = &arguments["window"];
+        if element.is_null() && !arguments["name"].is_null() {
+            element = match self.find(call, "wait", arguments) {
+                Ok(element) => element.into(),
+                Err(error) => return self.failed(call, &error),
+            };
+        }
+        if element.is_null() && window.is_null() {
+            return said("text, window or element is needed.", true);
+        }
+        let gone = arguments["gone"].as_bool().unwrap_or(false);
+        let seconds = waited(call, arguments);
+        let end = Instant::now() + Duration::from_secs(seconds);
+        let search = json!({ "window": window, "element": element, "all": true });
+        let key = search.to_string();
+        let read = || {
+            let answer = self.lume.ask(call, "elements", &search)?;
+            Ok::<_, String>(answer.as_str().unwrap_or_default().to_string())
+        };
+        let mut before = lock(&self.seen).get(&key).cloned();
+        loop {
+            let began = Instant::now();
+            let mut now = match read() {
+                Ok(now) => now,
+                Err(error) if gone && error.contains("not there any more") => {
+                    return said("It left.", false);
+                }
+                Err(error) => return self.failed(call, &error),
+            };
+            // An application that is slow to read is asked less often.
+            let pause = (began.elapsed() * 4).clamp(SETTLE, SLOWEST);
+            let first = before.get_or_insert_with(|| now.clone());
+            if !gone && watch::changes(first, &now, text).is_some() {
+                // What arrives is often drawn in parts.
+                for _ in 0..4 {
+                    call.pause(SETTLE);
+                    match read() {
+                        Ok(next) if next != now => now = next,
+                        _ => break,
+                    }
+                }
+                if let Some(told) = watch::changes(first, &now, text) {
+                    lock(&self.seen).insert(key, now);
+                    return said(&told, false);
+                }
+            }
+            if Instant::now() >= end || call.cancelled() {
+                lock(&self.seen).insert(key, first.clone());
+                return said(&format!("Nothing changed in {seconds} s."), true);
+            }
+            call.pause(pause);
         }
     }
 
@@ -400,10 +482,20 @@ impl Server {
         let mut content = Vec::new();
         for (index, step) in steps.iter().enumerate() {
             let tool = step["tool"].as_str().unwrap_or_default();
+            let mut arguments = step["arguments"].clone();
+            // Only the end of a lane is worth a picture that nobody asked for.
+            if index + 1 < steps.len() && tools::SEEING.contains(&tool) {
+                if arguments.is_null() {
+                    arguments = json!({});
+                }
+                if let Some(arguments) = arguments.as_object_mut() {
+                    arguments.entry("see").or_insert(false.into());
+                }
+            }
             let mut answer = if call.cancelled() {
                 said(CANCELLED, true)
             } else {
-                self.call(call, tool, &step["arguments"])
+                self.call(call, tool, &arguments)
             };
             let number = index + 1;
             content.push(text(&format!("{lane}{number}. {tool}:")));
@@ -418,6 +510,30 @@ impl Server {
         }
         (content, false)
     }
+}
+
+/// How long this call waits.
+fn waited(call: &Call, arguments: &Value) -> u64 {
+    let most = if call.background {
+        LONGEST_JOB
+    } else {
+        LONGEST_WAIT
+    };
+    arguments["seconds"].as_u64().unwrap_or(10).clamp(1, most)
+}
+
+/// The picture to take with an action, if one is: as `see` says, or else for
+/// those that change what is in sight.
+fn seeing(tool: &str, see: Option<Value>) -> Option<Value> {
+    match see {
+        Some(Value::Bool(false)) => None,
+        Some(see) if !see.is_null() => tools::ACTIONS.contains(&tool).then_some(see),
+        _ => tools::SEEING.contains(&tool).then_some(Value::Bool(true)),
+    }
+}
+
+fn picture(see: &Value, window: &Value) -> Value {
+    json!({ "window": window, "width": see["width"], "area": see["area"] })
 }
 
 /// A call in a few words, for the list of jobs.
@@ -478,6 +594,15 @@ mod tests {
             "params": { "name": name, "arguments": arguments },
         });
         server.answer(&message, &Call::default()).unwrap()["result"].clone()
+    }
+
+    #[test]
+    fn pictures_come_with_actions_unless_refused() {
+        assert!(seeing("click", None).is_some());
+        assert!(seeing("window", None).is_none());
+        assert!(seeing("window", Some(json!(true))).is_some());
+        assert!(seeing("click", Some(json!(false))).is_none());
+        assert!(seeing("windows", Some(json!(true))).is_none());
     }
 
     #[test]

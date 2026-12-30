@@ -2,8 +2,9 @@
 //! the next ones when something really changed (`core::changes`), so that nobody
 //! has to ask again and again.
 
+use crate::services::sync::lock;
 use std::{
-    sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -19,7 +20,7 @@ use smithay::{
 
 use crate::{
     core::{
-        changes::{Area, Gray, Sensitivity, View},
+        changes::{Area, Gray, Sensitivity, TOLD, View},
         filtering::Sieve,
         render::{self, Element, Programs},
         tools::area_in,
@@ -28,6 +29,7 @@ use crate::{
     },
     services::{
         development::Request,
+        elements,
         filters::{self, Filter, Rule},
     },
     shell::{decor::title_and_app, share},
@@ -43,6 +45,12 @@ const PACE: Duration = Duration::from_millis(125);
 const SECONDS: u64 = 10;
 /// For one that goes on in the background.
 const MOST_SECONDS: u64 = 3600;
+/// For a window without a picture from before an action to draw.
+const FIRST_DRAW: Duration = Duration::from_millis(300);
+/// The least of a picture of only what changed, and the room around that.
+const LEAST_WIDE: u32 = 320;
+const LEAST_HIGH: u32 = 200;
+const AROUND_CHANGE: u32 = 40;
 /// More than this many pictures that an assistant had are forgotten.
 const VIEWS: usize = 12;
 /// Numbers of the filters of assistants, above those of the user.
@@ -63,6 +71,8 @@ struct Key {
     window: Option<u32>,
     monitor: Option<(i32, i32)>,
     area: Option<Rectangle<i32, Logical>>,
+    /// Those around an action are apart from those that the assistant asks for.
+    around: bool,
 }
 
 struct Known {
@@ -107,6 +117,10 @@ struct Shot {
     window_at: Point<i32, Logical>,
     /// Makes a filter of the area instead of answering with a picture.
     cut: Option<(String, bool)>,
+    /// Keeps how it is before an action, and answers without a picture.
+    baseline: bool,
+    /// A window without a picture from before gets this long to draw.
+    hold: Instant,
 }
 
 /// Something to draw: the whole of it, the part that is wanted, and its place on
@@ -118,10 +132,6 @@ struct Scene {
     /// The part as the assistant counts it, from the corner of what it asked for.
     told: Rectangle<i32, Logical>,
     corner: Point<i32, Logical>,
-}
-
-fn lock(view: &Mutex<View>) -> MutexGuard<'_, View> {
-    view.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The window with its menus, which may go out of it.
@@ -210,7 +220,10 @@ impl Lume {
     pub fn queue_shot(&mut self, request: Request) {
         let arguments = &request.arguments;
         let (mut front, mut within) = (None, None);
-        let subject = if let Some(id) = arguments["window"].as_u64() {
+        let element = elements::number(&arguments["element"])
+            .and_then(|number| self.services.elements.known(number))
+            .map(|element| u64::from(element.window));
+        let subject = if let Some(id) = arguments["window"].as_u64().or(element) {
             self.assistants.known.window(id).map(Subject::Window)
         } else if arguments["front"] == true
             && !self.shell_has_keys()
@@ -280,7 +293,9 @@ impl Lume {
                 _ => None,
             },
             area: asked,
+            around: arguments["baseline"] == true || arguments["after"] == true,
         };
+        let baseline = arguments["baseline"] == true;
         let fresh = arguments["fresh"] == true;
         let app = window.and_then(|id| self.assistants.known.window(u64::from(id)));
         let app = app.map(|window| title_and_app(&window).1);
@@ -306,6 +321,8 @@ impl Lume {
             filters,
             window_at,
             cut: None,
+            baseline,
+            hold: Instant::now() + FIRST_DRAW,
         });
         self.look_again();
         wake();
@@ -389,7 +406,10 @@ impl Lume {
         let mut news = None;
         // A thread may hold it for a moment, and nothing waits here for that.
         let known = view.try_lock().map_or(true, |view| view.known());
-        let at_once = shot.fresh || !known || shot.cut.is_some();
+        if !known && shot.key.around && !shot.baseline && now < shot.hold {
+            return Some(shot);
+        }
+        let at_once = shot.fresh || !known || shot.cut.is_some() || shot.baseline;
         if !at_once {
             match shot.found.as_ref().map(mpsc::Receiver::try_recv) {
                 Some(Err(mpsc::TryRecvError::Empty)) => return Some(shot),
@@ -411,6 +431,11 @@ impl Lume {
         }
         let scene = match self.scene_of(renderer, programs, size, first, &shot) {
             Ok(scene) => scene,
+            // One that just opened still has no size.
+            Err(_) if shot.key.around && now < shot.until => {
+                shot.looked = Some(now);
+                return Some(shot);
+            }
             Err(error) => {
                 shot.request.refuse(&error);
                 return None;
@@ -422,6 +447,28 @@ impl Lume {
             return None;
         }
         let looked = (LOOKED.min(scene.part.size.w), WIDEST as i32);
+        if shot.baseline {
+            // What is drawn from now on is what changes.
+            self.drew(&shot, &scene);
+            let small = render::capture_part(
+                renderer,
+                &scene.elements,
+                scene.size,
+                zoom,
+                scene.part,
+                looked.0,
+            );
+            match small {
+                Ok(small) => {
+                    thread::spawn(move || {
+                        lock(&view).tell(Gray::from_rgba(&small.0, small.1, small.2));
+                        shot.request.answer(json!({ "text": "" }));
+                    });
+                }
+                Err(error) => shot.request.refuse(&format!("the picture failed: {error}")),
+            }
+            return None;
+        }
         if at_once || news.is_some() {
             // The one to compare with is made as those that will come.
             let small = render::capture_part(
@@ -581,6 +628,9 @@ impl Shot {
         if self.filters.iter().any(|filter| filter.watch) {
             return "what is watched for did not appear, so no picture".into();
         }
+        if self.key.around {
+            return format!("no visible change in {} s", self.seconds);
+        }
         if self.hurry {
             return "nothing changed since the last picture".into();
         }
@@ -665,6 +715,7 @@ impl Lume {
             window: Some(id),
             monitor: None,
             area: Some(area),
+            around: false,
         };
         let app = title_and_app(&window).1;
         self.assistants.shots.waiting.push(Shot {
@@ -684,6 +735,8 @@ impl Lume {
             filters: Vec::new(),
             window_at: Point::default(),
             cut: Some((app, watch)),
+            baseline: false,
+            hold: Instant::now(),
         });
         self.look_again();
         wake();
@@ -747,11 +800,28 @@ fn finish_shot(
         let height = (height / u64::from(picture.width())).max(1) as u32;
         picture = imageops::resize(&picture, shot.width, height, imageops::FilterType::Triangle);
     }
+    let scale = f64::from(told.size.w) / f64::from(picture.width().max(1));
+    // After an action, only the part that changed, unless that is most of it.
+    let grown = picture.width() as f64 / looked.max(1) as f64;
+    let part = news
+        .filter(|_| shot.key.around)
+        .and_then(|news| changed_part(news, grown, picture.dimensions()));
+    let (mut told, mut at, mut corner) = (told, at, (0, 0));
+    if let Some([x, y, wide, high]) = part {
+        picture = imageops::crop_imm(&picture, x, y, wide, high).to_image();
+        corner = (x, y);
+        let shift: Point<i32, Logical> = (
+            (f64::from(x) * scale).round() as i32,
+            (f64::from(y) * scale).round() as i32,
+        )
+            .into();
+        told.loc += shift;
+        at += shift;
+    }
     let mut png = std::io::Cursor::new(Vec::new());
     if let Err(error) = picture.write_to(&mut png, image::ImageFormat::Png) {
         return shot.request.refuse(&format!("the picture failed: {error}"));
     }
-    let scale = f64::from(told.size.w) / f64::from(picture.width().max(1));
     let place = format!("+ picture position x {scale:.3}");
     let mut text = match (shot.key.window, shot.front) {
         (Some(id), None) => format!(
@@ -762,23 +832,54 @@ fn finish_shot(
         _ => format!("position = [{}, {}] {place}", at.x, at.y),
     };
     if let Some(news) = news {
-        let grown = f64::from(told.size.w) / looked.max(1) as f64;
-        let places: Vec<String> = news
-            .iter()
-            .map(|area| {
-                format!(
-                    "{:?}",
-                    area.map(|side| (side as f64 * grown).round() as i32)
-                )
-            })
-            .collect();
-        text.push_str(&format!(
-            ". Changed, inside this picture x scale: {}",
-            places.join(", ")
-        ));
+        if part.is_some() {
+            text.push_str(". This is only the part that changed");
+        } else {
+            let grown = f64::from(told.size.w) / looked.max(1) as f64;
+            let shift = (f64::from(corner.0) * scale, f64::from(corner.1) * scale);
+            let places: Vec<String> = news
+                .iter()
+                .map(|area| {
+                    let mut area = area.map(|side| (side as f64 * grown).round() as i32);
+                    area[0] -= shift.0 as i32;
+                    area[1] -= shift.1 as i32;
+                    format!("{area:?}")
+                })
+                .collect();
+            text.push_str(&format!(
+                ". Changed, inside this picture x scale: {}",
+                places.join(", ")
+            ));
+        }
     }
     shot.request
         .answer(json!({ "png": base64(png.get_ref()), "text": text }));
+}
+
+/// The part of a picture with everything that changed, with room around it to
+/// tell what it is. Nothing where that is most of the picture, or where there
+/// may be changes that were not told.
+fn changed_part(news: &[Area], grown: f64, (width, height): (u32, u32)) -> Option<[u32; 4]> {
+    if news.is_empty() || news.len() >= TOLD {
+        return None;
+    }
+    let from = news.iter().map(|[x, y, ..]| (*x, *y));
+    let to = news.iter().map(|[x, y, w, h]| (x + w, y + h));
+    let (left, top) = (from.clone().map(|p| p.0).min()?, from.map(|p| p.1).min()?);
+    let (right, bottom) = (to.clone().map(|p| p.0).max()?, to.map(|p| p.1).max()?);
+    let side = |from: usize, to: usize, least: u32, whole: u32| {
+        let from = (from as f64 * grown) as u32;
+        let to = (to as f64 * grown).ceil() as u32;
+        let size = (to.saturating_sub(from) + 2 * AROUND_CHANGE)
+            .max(least)
+            .min(whole);
+        let middle = from + to.saturating_sub(from) / 2;
+        (middle.saturating_sub(size / 2).min(whole - size), size)
+    };
+    let (x, wide) = side(left, right, LEAST_WIDE, width);
+    let (y, high) = side(top, bottom, LEAST_HIGH, height);
+    let most = u64::from(width) * u64::from(height) / 2;
+    (u64::from(wide) * u64::from(high) <= most).then_some([x, y, wide, high])
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -804,6 +905,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_small_change_is_cut_out() {
+        let size = (1000, 800);
+        let [x, y, w, h] = changed_part(&[[500, 400, 16, 16]], 1.0, size).unwrap();
+        assert_eq!((w, h), (LEAST_WIDE, LEAST_HIGH));
+        assert!(x <= 500 && y <= 400 && x + w >= 516 && y + h >= 416);
+        let [x, y, ..] = changed_part(&[[0, 0, 16, 16]], 1.0, size).unwrap();
+        assert_eq!((x, y), (0, 0));
+        assert!(changed_part(&[[0, 0, 900, 700]], 1.0, size).is_none());
+        assert!(changed_part(&[[0, 0, 16, 16]; TOLD], 1.0, size).is_none());
+        assert!(changed_part(&[], 1.0, size).is_none());
+        assert!(changed_part(&[[0, 0, 16, 16]], 1.0, (100, 80)).is_none());
+    }
+
+    #[test]
     fn bytes_become_text() {
         assert_eq!(base64(b""), "");
         assert_eq!(base64(b"M"), "TQ==");
@@ -820,6 +935,7 @@ mod tests {
             window: Some(window),
             monitor: None,
             area: None,
+            around: false,
         };
         shots.known(&key(2, 1));
         for window in 0..VIEWS as u32 + 3 {

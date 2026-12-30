@@ -35,7 +35,7 @@ use crate::state::ClientState;
 
 pub const APP_ID: &str = "lume-settings";
 const SIZE: (i32, i32) = (980, 660);
-const MINIMUM: (i32, i32) = (720, 480);
+const MINIMUM: (i32, i32) = (720, 440);
 
 pub enum Event {
     Ready(Handle),

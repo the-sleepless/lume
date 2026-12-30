@@ -39,6 +39,10 @@ fn main() -> ExitCode {
         }
         Mode::Session { terminal } => terminal,
     };
+    // Before any thread exists, as each has capabilities of its own.
+    if let Err(error) = drop_capabilities() {
+        eprintln!("applications may not load their pictures: {error}");
+    }
     crash::watch();
     match run(terminal) {
         Ok(()) => ExitCode::SUCCESS,
@@ -48,6 +52,21 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The login hands the session a capability to wake the machine, which every
+/// application would inherit. Sandboxes then refuse to start (GTK loads its
+/// pictures in one) and the portals cannot tell who is calling them. Lume has no
+/// use for it.
+fn drop_capabilities() -> rustix::io::Result<()> {
+    use rustix::thread::{CapabilitySet, CapabilitySets};
+    rustix::thread::clear_ambient_capability_set()?;
+    let none = CapabilitySets {
+        effective: CapabilitySet::empty(),
+        permitted: CapabilitySet::empty(),
+        inheritable: CapabilitySet::empty(),
+    };
+    rustix::thread::set_capabilities(None, none)
 }
 
 fn run(terminal: Option<String>) -> Result<(), Box<dyn std::error::Error>> {

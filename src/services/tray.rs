@@ -1,8 +1,9 @@
+use crate::services::sync::lock;
 use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::Duration,
 };
@@ -68,12 +69,6 @@ pub enum Command {
 pub struct Tray {
     shared: Arc<Mutex<Shared>>,
     commands: mpsc::Sender<Command>,
-}
-
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
-    shared
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 struct Watcher(Arc<Mutex<Shared>>, mpsc::Sender<Command>);

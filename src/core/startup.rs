@@ -7,7 +7,7 @@ use std::{
 
 use crate::services::process::Detach;
 use crate::{
-    services::{appearance, autostart, settings},
+    services::{appearance, apps, autostart, cleanup, launching, settings},
     state::Lume,
 };
 
@@ -71,7 +71,22 @@ impl Lume {
         }
     }
 
+    /// Writes again how applications open for the programs that are not Lume.
+    /// Reading the applications' programs takes a while, so in a thread.
+    pub fn publish_launching(&self) {
+        if settings::ACCESSIBLE.get() != 0 {
+            self.services.elements.listen();
+        }
+        std::thread::spawn(|| {
+            if let Err(error) = launching::publish(&apps::list()) {
+                eprintln!("other programs open applications without your arguments: {error}");
+            }
+        });
+    }
+
     pub fn run_autostart(&mut self) {
+        self.publish_launching();
+        cleanup::start();
         if let Err(error) = self.client_command("xdg-user-dirs-update").detach() {
             eprintln!("personal folders were not created: {error}");
         }
@@ -84,8 +99,15 @@ impl Lume {
                 .trim_start_matches("xdg:")
                 .trim_start_matches("cmd:")
                 .trim_end_matches(".desktop");
+            let file = format!("{id}.desktop");
+            // Added commands are not applications, so nothing is added to them.
+            let exec = if entry.id.starts_with("xdg:") && self.shell.menu.has(&file) {
+                launching::command(&file, &entry.command)
+            } else {
+                entry.command.clone()
+            };
             let mut command = self.app_command(id, "sh");
-            command.args(["-c", &entry.command]);
+            command.args(["-c", &exec]);
             if let Err(error) = command.detach() {
                 eprintln!("failed to start {}: {error}", entry.name);
             }

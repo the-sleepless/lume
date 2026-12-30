@@ -40,6 +40,9 @@ const GLIDE: u32 = 3;
 const DRAG: u32 = 10;
 /// The most time for windows to react before the answer tells what changed.
 const SETTLE: Duration = Duration::from_millis(25);
+/// GTK 4 answers before it does what an element was asked to do, 250 ms later.
+/// A key sent meanwhile would pass in front of the click.
+const PRESSED: Duration = Duration::from_millis(300);
 /// After a window opens, drawing and then nothing for this long is its reaction.
 const QUIET: Duration = Duration::from_millis(80);
 /// For a window that just opened to draw what it has.
@@ -283,6 +286,8 @@ pub struct Settling {
     until: Instant,
     /// Waits for a window to open.
     opening: bool,
+    /// Takes all its time, however quiet the window is.
+    whole: bool,
 }
 
 impl Settling {
@@ -293,7 +298,7 @@ impl Settling {
     /// Whether the window in front, which last drew at `drawn`, has reacted.
     fn done(&self, drawn: Option<Instant>, now: Instant) -> bool {
         let quiet = drawn.is_some_and(|drawn| drawn > self.since && now >= drawn + QUIET);
-        now >= self.until || quiet && !self.opening
+        now >= self.until || quiet && !self.opening && !self.whole
     }
 }
 
@@ -513,42 +518,16 @@ pub fn pointer_steps(arguments: &Value) -> Result<Vec<Step>, String> {
 }
 
 impl Lume {
-    /// Whether a forced action is going on, which the user's devices do not stop.
-    pub fn input_forced(&self) -> bool {
+    /// Whether the action in front goes on whatever the user touches.
+    pub fn front_has_priority(&self) -> bool {
         self.assistants
             .gesture
             .as_ref()
-            .is_some_and(|gesture| gesture.request.forced())
-    }
-
-    /// An event of a device of the user. While an action is forced, only keys go
-    /// on, to where `on_key` keeps the ones that end it.
-    pub fn user_input<I: InputBackend>(&mut self, event: InputEvent<I>) {
-        if !self.input_forced()
-            && let InputEvent::Keyboard { event } = &event
-            && self.keep_key(event.key_code().raw() - 8, event.state())
-        {
-            self.assistants.theirs = Some(Instant::now());
-            return;
-        }
-        if self.input_forced() {
-            match event {
-                InputEvent::Keyboard { .. }
-                | InputEvent::DeviceAdded { .. }
-                | InputEvent::DeviceRemoved { .. } => {}
-                // A release still goes, or the button would stay held.
-                InputEvent::PointerButton { ref event }
-                    if event.state() == ButtonState::Released => {}
-                _ => return,
-            }
-        } else {
-            self.user_acted(&event);
-        }
-        self.process_input_event(event);
+            .is_some_and(|gesture| gesture.request.priority)
     }
 
     /// A device of the user was used.
-    fn user_acted<I: InputBackend>(&mut self, event: &InputEvent<I>) {
+    pub fn user_acted<I: InputBackend>(&mut self, event: &InputEvent<I>) {
         if !matches!(
             event,
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. }
@@ -726,7 +705,9 @@ impl Lume {
             return request.refuse("another action is still going on");
         }
         // During a loan, what the user types is kept for them.
-        if !request.forced() && self.assistants.loan.is_none() && self.user_is_busy() {
+        if request.priority {
+            self.let_go_of_user();
+        } else if self.assistants.loan.is_none() && self.user_is_busy() {
             return request.refuse(BUSY);
         }
         let before = match &self.assistants.loan {
@@ -793,7 +774,11 @@ impl Lume {
             self.assistants.gesture = Some(gesture);
             return;
         }
-        if self.is_missed() && gesture.target.is_some() && gesture.can_pause() {
+        if !gesture.request.priority
+            && self.is_missed()
+            && gesture.target.is_some()
+            && gesture.can_pause()
+        {
             if gesture.drained {
                 (gesture.paused, gesture.drained) = (true, false);
                 self.end_loan();
@@ -842,6 +827,13 @@ impl Lume {
             Some(window) => self.settle_behind(gesture.request, gesture.before, &window),
             None => self.settle(gesture.request, gesture.before, None),
         }
+    }
+
+    /// A button of the user, as if they pressed or let it go now.
+    pub fn press_again(&mut self, button: u32, down: bool) {
+        let time = self.start_time.elapsed().as_micros() as u64;
+        let event = Moment(time, Button(button, down));
+        self.process_input_event::<Assistant>(InputEvent::PointerButton { event });
     }
 
     /// A key of the user that waited, as if they pressed it now.
@@ -1036,6 +1028,7 @@ impl Lume {
             since,
             until: since + opening.unwrap_or(SETTLE),
             opening: opening.is_some(),
+            whole: false,
         });
         wake();
     }
@@ -1046,6 +1039,14 @@ impl Lume {
         self.settle(request, before, None);
         if let Some(settling) = self.assistants.settling.last_mut() {
             settling.behind = Some(id);
+        }
+    }
+
+    /// Gives the last answer the time for an element to do what it was asked.
+    pub fn settle_pressed(&mut self) {
+        if let Some(settling) = self.assistants.settling.last_mut() {
+            settling.until = settling.since + PRESSED;
+            settling.whole = true;
         }
     }
 
@@ -1075,6 +1076,9 @@ impl Lume {
             }
             if settling.done(drawn, clock) {
                 let mut told = changes(&settling.before, &now);
+                if settling.opening {
+                    told["note"] = "no new window yet: wait for it, or look at windows".into();
+                }
                 if let Some(id) = settling.behind {
                     told["window"] = id.into();
                 }
@@ -1227,6 +1231,7 @@ mod tests {
             since,
             until: since + SETTLE,
             opening: false,
+            whole: false,
         };
         let after = |millis| since + Duration::from_millis(millis);
         assert!(!settling.done(None, after(20)));

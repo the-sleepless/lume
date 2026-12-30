@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.0 Beta 13 (2026-12-29)
+
+- Assistants can watch a window or one element, such as a list of messages, and are told only what changed. Their guide is shorter.
+- Lume updates itself on Arch systems without Zzzyra, from its own signed releases, in Settings > Updates.
+- Settings > Opening apps: arguments for every application or for one, and a switch that lets assistants read Electron and Chromium ones.
+- Right click on an application shows its own actions. The application menu has its own settings window, where sections can be turned off.
+- Clipboard: copied files show with an icon, what is selected has its own section, and an entry can be dragged into a text box.
+- Do not disturb can turn off after a while, turn on later or follow set times. Shadows can be turned off.
+- Tray icons have no plate behind them and can be dragged into another order. The microphone icon glows while there is voice.
+- Windows fade when they close, minimized ones animate back with Alt+Tab, and its choices appear with an animation.
+- Programs with a window in front get more of the processor when it is busy, and those left without a window less. Leftovers in `/tmp` that nothing uses are removed.
+- Fixed: applications inherited a capability from the login, so Mousepad crashed and portals could not tell who was calling.
+- Fixed: a window screenshot had panels in it, the menu opened before its panel, clearing the clipboard left it pasting, a dodging panel lost its round corners, and drop-downs in Settings opened in the middle of the window.
+- Settings fits the screen at 150% on a 1280×800 monitor. The welcome window tells where to update. Camera test tools are left out of the lists.
+- Assistants: an action answers with a picture of what it changed, often only that part, so they ask for far fewer pictures.
+- Assistants: buttons of GTK 4 applications are no longer taken for disabled, and a key sent after a click no longer passes in front of it.
+- Assistants: errors about a window or an application that is not there tell which ones are, and the log tells how long each request took.
+- Assistants: the permission Force input is now Assistant first. With it on, your mouse and keyboard no longer stop an assistant: your keys wait until its action ends and are typed then, and the pointer is ignored meanwhile. Ctrl+Alt+Escape still cuts it. With it off, your touch stops it, as before.
+- Assistants: a click on a button, check box, link, tab or menu item by name no longer moves the pointer or brings the window forward, where the application offers that.
+- Assistants: waiting for a picture at low sensitivity looks for new edges, such as text, and no longer at tints and highlights.
+
 ## 0.1.0 Beta 12 (2026-12-29)
 
 - Assistants do several things at the same time: a request that waits no longer holds the others, steps can run side by side, and long ones go on in the background.

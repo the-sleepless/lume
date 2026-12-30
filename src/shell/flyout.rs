@@ -18,6 +18,7 @@ use crate::{
     services::status::Status,
     shell::icons::Symbol,
     shell::input::{Input, Style},
+    shell::menu_options,
     shell::theme::{self, CAPTION, Canvas, dim, on_accent, soft, text},
     state::Lume,
 };
@@ -33,6 +34,8 @@ pub enum Kind {
     Tray,
     /// What is connected to the server for assistants.
     Assistants,
+    /// How the application menu looks and which sections it has.
+    MenuOptions,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,6 +43,10 @@ pub enum Action {
     Close,
     /// Turns one of the system's tray icons on or off.
     TrayIcon(usize),
+    /// A choice, a switch or a section of the application menu's window.
+    MenuChoice(usize, usize),
+    MenuNew,
+    MenuSection(usize),
     Month(i32),
     /// Ends this connection of an assistant.
     Disconnect(u32),
@@ -392,7 +399,12 @@ impl<'a> Painter<'a> {
     }
 
     pub fn preview(&mut self, icon: &str, at: (i32, i32)) {
-        if let Some(pixmap) = self.icons.get(icon, 32) {
+        self.picture(icon, at, 32);
+    }
+
+    /// An icon of the theme, `side` pixels wide.
+    pub fn picture(&mut self, icon: &str, at: (i32, i32), side: u32) {
+        if let Some(pixmap) = self.icons.get(icon, side) {
             self.canvas.pixmap(pixmap, at);
         }
     }
@@ -443,6 +455,9 @@ fn paint_tray(p: &mut Painter, width: i32) {
     {
         let area = (8, tray_top(index), width - 16, ROW);
         let on = setting.get() == 1;
+        if index > 0 {
+            p.divider(46, area.1 - 2, width - 58);
+        }
         p.icon_toggle(area, icon, label, on, Action::TrayIcon(index));
     }
     p.caption(
@@ -461,6 +476,7 @@ fn size(kind: Kind) -> (i32, i32) {
         Kind::Clipboard | Kind::Notifications => (360, TALLEST),
         Kind::Tray => (320, tray_top(panels::SYSTEM_ICONS.len()) + 36),
         Kind::Assistants => (development::POPUP, development::popup_height(4, true)),
+        Kind::MenuOptions => menu_options::SIZE,
     }
 }
 
@@ -529,6 +545,10 @@ fn paint_power(p: &mut Painter, confirm: Option<Action>, width: i32) {
     for (row, (label, icon, action)) in POWER.into_iter().enumerate() {
         let area = (PADDING, power_top(row), width - PADDING * 2, ROW);
         let last = last_resort(action);
+        // Between ending the work at this screen and ending it on the machine.
+        if action == Action::System("suspend") {
+            p.divider(19, area.1 - 1, width - 38);
+        }
         if last {
             p.divider(19, area.1 - SEPARATOR / 2 - 1, width - 38);
         }
@@ -556,9 +576,118 @@ fn paint_empty(p: &mut Painter, message: &str, width: i32) -> i32 {
     92
 }
 
+/// Height of an entry and the space after it.
+const ENTRY: i32 = 36;
+const STEP: i32 = 42;
+/// The name of a section and the space around it.
+const HEADING: i32 = 24;
+
+/// An entry of the history, at `top`. `row` is its place there.
+fn paint_copy(
+    p: &mut Painter,
+    entry: &Copied,
+    row: usize,
+    (top, width): (i32, i32),
+    chosen: bool,
+    editing: Option<&(Arc<str>, Input)>,
+) {
+    let area = (14, top, width - 28, ENTRY);
+    if let Some((old, field)) = editing
+        && entry.text() == Some(old)
+    {
+        let style = Style {
+            focused: true,
+            search: false,
+            secret: false,
+        };
+        p.input(area, field, "", style, Action::EditCopy(row));
+        return;
+    }
+    let action = Action::Copy(row);
+    if chosen {
+        p.canvas.selected(area, 9);
+    } else {
+        p.canvas.rounded(area, 9, theme::pane());
+    }
+    if p.hover == Some(action) {
+        p.canvas.rounded(area, 9, soft());
+    }
+    // The buttons come first: a click goes to the first area under it.
+    let mut right = width - 46;
+    p.tool(
+        (right, area.1 + 4, 28, 28),
+        "close",
+        Action::RemoveCopy(row),
+    );
+    match entry {
+        Copied::Text(entry) => {
+            // The field holds one line, so longer texts would lose the rest.
+            if !entry.trim_end_matches('\n').contains('\n') {
+                right -= 30;
+                p.tool((right, area.1 + 4, 28, 28), "pencil", Action::EditCopy(row));
+            }
+            let start: String = entry.chars().take(200).collect();
+            let line = start.split_whitespace().collect::<Vec<_>>().join(" ");
+            p.raw(&line, area.0 + 12, area.1 + 23, right - 6, text());
+        }
+        Copied::Image(picture) => {
+            let (width, height) = picture.preview_size;
+            let factor = (56.0 / width.max(1) as f32).min(28.0 / height.max(1) as f32);
+            let shown = (
+                ((width as f32 * factor) as i32).max(1),
+                ((height as f32 * factor) as i32).max(1),
+            );
+            let at = (
+                area.0 + 8 + (56 - shown.0) / 2,
+                area.1 + 4 + (28 - shown.1) / 2,
+                shown.0,
+                shown.1,
+            );
+            p.canvas.image(&picture.preview, picture.preview_size, at);
+            let size = picture.size;
+            let label = i18n::fill("Image {}×{}", &[&size.0.to_string(), &size.1.to_string()]);
+            p.raw(&label, area.0 + 74, area.1 + 23, right - 6, text());
+        }
+        Copied::Files(files) => {
+            let names: Vec<String> = files
+                .iter()
+                .take(8)
+                .map(|path| {
+                    path.file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_string_lossy()
+                        .into_owned()
+                })
+                .collect();
+            let icon = match files.first() {
+                Some(path) => crate::services::desktop::icon_for(path),
+                None => "text-x-generic",
+            };
+            p.picture(icon, (area.0 + 8, area.1 + 6), 24);
+            let label = match files.len() {
+                1 => names.join(""),
+                count => format!(
+                    "{} · {}",
+                    i18n::fill("{} files", &[&count.to_string()]),
+                    names.join(", ")
+                ),
+            };
+            p.raw(&label, area.0 + 40, area.1 + 23, right - 6, text());
+        }
+    }
+    p.hits.push((area, action));
+}
+
+fn paint_heading(p: &mut Painter, name: &str, top: i32, width: i32) {
+    p.caption(name, 18, top + 15, width - 18);
+    let after = 18 + theme::width_at(p.font, CAPTION, i18n::tr(name)) + 10;
+    p.divider(after, top + 11, width - 18 - after);
+}
+
 fn paint_clipboard(
     p: &mut Painter,
     history: &[Copied],
+    selected: Option<usize>,
     editing: Option<&(Arc<str>, Input)>,
     first: usize,
     (width, height): (i32, i32),
@@ -572,70 +701,30 @@ fn paint_clipboard(
     if history.is_empty() {
         return (paint_empty(p, "Nothing copied yet.", width), 0);
     }
-    let mut end = 0;
+    let mut top = 50;
+    if let Some(row) = selected
+        && let Some(entry) = history.get(row)
+    {
+        paint_heading(p, "Selected", top, width);
+        paint_copy(p, entry, row, (top + HEADING, width), true, editing);
+        top += HEADING + STEP;
+    }
+    let rest: Vec<usize> = (0..history.len())
+        .filter(|&row| Some(row) != selected)
+        .collect();
+    let mut end = top + 8;
     let mut shown = 0;
-    for (row, entry) in history.iter().enumerate().skip(first) {
-        let area = (14, 50 + (row - first) as i32 * 42, width - 28, 36);
-        if area.1 + area.3 > height - 14 {
+    if !rest.is_empty() {
+        paint_heading(p, "Clipboard", top, width);
+        top += HEADING;
+    }
+    for (line, &row) in rest.iter().skip(first).enumerate() {
+        let at = top + line as i32 * STEP;
+        if at + ENTRY > height - 14 {
             break;
         }
-        if let Some((old, field)) = editing
-            && entry.text() == Some(old)
-        {
-            let style = Style {
-                focused: true,
-                search: false,
-                secret: false,
-            };
-            p.input(area, field, "", style, Action::EditCopy(row));
-            shown += 1;
-            end = area.1 + area.3 + 14;
-            continue;
-        }
-        let action = Action::Copy(row);
-        p.canvas.rounded(area, 9, theme::pane());
-        if p.hover == Some(action) {
-            p.canvas.rounded(area, 9, soft());
-        }
-        // The buttons come first: a click goes to the first area under it.
-        let mut right = width - 46;
-        p.tool(
-            (right, area.1 + 4, 28, 28),
-            "close",
-            Action::RemoveCopy(row),
-        );
-        match entry {
-            Copied::Text(entry) => {
-                // The field holds one line, so longer texts would lose the rest.
-                if !entry.trim_end_matches('\n').contains('\n') {
-                    right -= 30;
-                    p.tool((right, area.1 + 4, 28, 28), "pencil", Action::EditCopy(row));
-                }
-                let start: String = entry.chars().take(200).collect();
-                let line = start.split_whitespace().collect::<Vec<_>>().join(" ");
-                p.raw(&line, area.0 + 12, area.1 + 23, right - 6, text());
-            }
-            Copied::Image(picture) => {
-                let (width, height) = picture.preview_size;
-                let factor = (56.0 / width.max(1) as f32).min(28.0 / height.max(1) as f32);
-                let shown = (
-                    ((width as f32 * factor) as i32).max(1),
-                    ((height as f32 * factor) as i32).max(1),
-                );
-                let at = (
-                    area.0 + 8 + (56 - shown.0) / 2,
-                    area.1 + 4 + (28 - shown.1) / 2,
-                    shown.0,
-                    shown.1,
-                );
-                p.canvas.image(&picture.preview, picture.preview_size, at);
-                let size = picture.size;
-                let label = i18n::fill("Image {}×{}", &[&size.0.to_string(), &size.1.to_string()]);
-                p.raw(&label, area.0 + 74, area.1 + 23, right - 6, text());
-            }
-        }
-        p.hits.push((area, action));
-        end = area.1 + area.3 + 14;
+        paint_copy(p, &history[row], row, (at, width), false, editing);
+        end = at + ENTRY + 14;
         shown += 1;
     }
     (end, shown)
@@ -739,6 +828,8 @@ fn anchor(kind: Kind) -> Option<&'static str> {
         Kind::Notifications => "notifications",
         Kind::Tray => "tray",
         Kind::Assistants => "assistant",
+        // A window of its own, in the middle of the screen.
+        Kind::MenuOptions => return None,
         Kind::Launcher => return None,
     })
 }
@@ -949,6 +1040,9 @@ impl Lume {
                 self.close_flyout();
             }
             Action::StopInjection => self.services.development.stop_injection(),
+            Action::MenuChoice(..) | Action::MenuNew | Action::MenuSection(_) => {
+                self.configure_menu(action)
+            }
             Action::TrayIcon(index) => {
                 let (_, setting) = panels::SYSTEM_ICONS[index];
                 setting.set(1 - setting.get());
@@ -966,10 +1060,7 @@ impl Lume {
             }
             Action::Month(step) => flyout.month += step,
             Action::Exit | Action::System(_) | Action::Lock => self.run_power(action),
-            Action::Copy(index) => {
-                self.copy(index);
-                self.close_flyout();
-            }
+            Action::Copy(index) => self.press_copy(index, position),
             Action::EditCopy(index) => {
                 if let Some(entry) = self.clipboard.history.get(index).and_then(Copied::text)
                     && flyout.editing.as_ref().is_none_or(|(old, _)| old != entry)
@@ -980,17 +1071,17 @@ impl Lume {
                 }
             }
             Action::RemoveCopy(index) => {
-                self.clipboard.remove(index);
                 flyout.editing = None;
                 flyout.revision += 1;
+                self.remove_copy(index);
             }
             Action::Dismiss(id) => {
                 self.services.notifications.dismiss(id);
                 flyout.revision += 1;
             }
             Action::ClearClipboard => {
-                self.clipboard.history.clear();
                 self.close_flyout();
+                self.clear_history();
             }
             Action::ClearNotifications => {
                 self.services.notifications.clear();
@@ -1028,11 +1119,12 @@ impl Lume {
             _ => Vec::new(),
         };
         let live = match flyout.kind {
-            Kind::Clipboard => self
-                .clipboard
-                .history
-                .first()
-                .map_or(0, |first| first.id() + self.clipboard.history.len() as u64),
+            Kind::Clipboard => {
+                let history = &self.clipboard.history;
+                let first = history.first().map_or(0, Copied::id);
+                let selected = self.clipboard.selected().map_or(0, |at| at as u64 + 1);
+                (first + history.len() as u64).wrapping_mul(31) + selected
+            }
             Kind::Notifications => {
                 let minutes = list.iter().map(|item| item.at.elapsed().as_secs() / 60);
                 self.services.notifications.revision() + minutes.sum::<u64>()
@@ -1044,6 +1136,7 @@ impl Lume {
                 .fold(0, |bits, (_, setting)| bits * 2 + setting.get() as u64),
             _ => 0,
         };
+        let live_menu = (flyout.kind == Kind::MenuOptions).then(menu_options::stamp);
         let hover = flyout
             .hits
             .iter()
@@ -1053,7 +1146,7 @@ impl Lume {
             .iter()
             .position(|(_, a)| Some(*a) == flyout.confirm);
         let key = format!(
-            "{live}-{hover:?}-{confirm:?}-{}-{}-{}-{}-{}-{:?}-{}",
+            "{live}{live_menu:?}-{hover:?}-{confirm:?}-{}-{}-{}-{}-{}-{:?}-{}",
             flyout.revision,
             self.shell
                 .editor
@@ -1066,7 +1159,9 @@ impl Lume {
             self.shell.art.slides.stamp,
         );
         let count = match flyout.kind {
-            Kind::Clipboard => self.clipboard.history.len(),
+            Kind::Clipboard => {
+                self.clipboard.history.len() - usize::from(self.clipboard.selected().is_some())
+            }
             _ => list.len(),
         };
         // Entries may have been removed since.
@@ -1113,10 +1208,15 @@ impl Lume {
                     paint_tray(p, width);
                     None
                 }
+                Kind::MenuOptions => {
+                    menu_options::paint(p, width);
+                    None
+                }
                 Kind::Clipboard => {
                     let (end, drawn) = paint_clipboard(
                         p,
                         &self.clipboard.history,
+                        self.clipboard.selected(),
                         flyout.editing.as_ref(),
                         first,
                         (width, height),

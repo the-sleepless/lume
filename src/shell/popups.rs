@@ -1,3 +1,4 @@
+use crate::services::disturb;
 use crate::shell::pointer::clickable;
 use smithay::input::pointer::CursorIcon;
 use smithay::utils::{Logical, Point, Rectangle};
@@ -91,6 +92,12 @@ fn admit<T>(shown: &mut Vec<T>, new: T, key: impl Fn(&T) -> (u32, bool)) {
 
 impl Lume {
     pub fn advance_notifications(&mut self) {
+        if disturb::advance() {
+            self.persist();
+            if let Some(prefs) = self.prefs() {
+                prefs.revision += 1;
+            }
+        }
         let arrived = self.services.notifications.revision();
         if arrived != self.services.notifications.seen {
             let new = arrived - self.services.notifications.seen;

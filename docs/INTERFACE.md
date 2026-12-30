@@ -38,7 +38,7 @@ Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V
 
 ## Panels and dock
 
-A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels attach to their edge and keep their length. A hidden panel comes back when the pointer rests for 0.18 s on the edge where it is, not elsewhere along that edge; from 24 pixels away the edge lights up, stronger as the pointer gets closer. It leaves when the pointer moves well past its ends, and stays while a menu, popup or preview it opened is on screen. Over a full-screen window the pointer brings nothing; a key that opens the menu still brings the panels. While the menu is open, every panel on its monitor shows.
+A panel is an edge, a shape and an ordered list of items; the default top bar and dock are ordinary panels. A spacer takes the free length (a clock between two is centered). Panels on one edge stack in list order; vertical ones sit between horizontal ones. Only always-visible panels reserve space. Each is stored in `~/.config/lume/settings` as `panel-<id>=key=value;...`, listed by `panels=`; out-of-range values are clamped. While a window is maximized, floating panels that are always visible or fill their edge attach to it and keep their length; the others stay floating. A hidden panel comes back when the pointer rests for 0.18 s on the edge where it is, not elsewhere along that edge; from 24 pixels away the edge lights up, stronger as the pointer gets closer. It leaves when the pointer moves well past its ends, and stays while a menu, popup or preview it opened is on screen. Over a full-screen window the pointer brings nothing; a key that opens the menu still brings the panels. While the menu is open, every panel on its monitor shows.
 
 A pinned icon collects its application's windows; other windows are grouped by application in the task item. One window: click brings it up. Several: click or hover previews each. Resting on an icon without windows shows its description. While an application opens, its icon breathes (stays faint without animations).
 
@@ -59,15 +59,15 @@ Drag an item to reorder or move it between panels (it may appear more than once)
 
 ## System tray
 
-One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, on a shared plate. An application's icon that refuses the left click opens its menu. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once (also in Settings > Desktop); application icons always show, and so does the one of [assistants](ASSISTANTS.md) while their server is on. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
+One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, with no plate behind them. Dragging an icon moves it among its kind, and the order is kept; an icon never dragged, such as a new application's, stays in its usual place. An application's icon that refuses the left click opens its menu. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone, and it glows while there is voice. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once (also in Settings > Desktop); application icons always show, and so does the one of [assistants](ASSISTANTS.md) while their server is on. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
 
 ## Application menu
 
-Settings > Desktop chooses its size (small, medium, large), a list or a grid, whether it opens at its button or centered, and whether applications not yet opened from it carry a dot. The known ones are kept in `~/.config/lume/seen-apps`. The context menu of the menu button switches list and grid and opens these settings.
+The menu has a settings window of its own (context menu of the menu button, or Settings > Desktop): size (small, medium, large), list or grid, at its button or centered, a dot on applications not yet opened from it, and which sections show (All always does). The known ones are kept in `~/.config/lume/seen-apps`. The context menu of the menu button switches list and grid and opens these settings. A right click on an application offers the actions its desktop file declares.
 
 ## Welcome
 
-The first session of a user shows a dialog about the system (updating, performance, main shortcuts, author), closed with Continue, the cross, Enter or Esc; it is remembered in `~/.config/lume/welcomed`.
+The first session of a user shows a dialog about the system (updating, performance, main shortcuts, author), closed with Continue, the cross, Enter or Esc. It points to Settings > Updates; it is remembered in `~/.config/lume/welcomed`.
 
 ## Startup
 
@@ -141,7 +141,7 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 
 Settings > Effects & Animations: one switch and one speed slider (50% to 200%) for every animation. Clicks follow the final state, not the frame on screen. With motion on, a dark screen with the lamp covers the session start. Switches and segmented selectors slide to their new value.
 
-A closing window stays until its program closes it, and then its last picture fades.
+A closing window stays until its program closes it, and then its last picture fades, also when it closes by itself. A minimized window brought back and the choices of Alt+Tab animate too.
 
 ## Frame generation
 
@@ -166,7 +166,7 @@ If the graphics card cannot keep up, only real frames are shown for some seconds
 
 ## Updates
 
-Settings > Updates works through `zzzyra-update`, on systems installed by Zzzyra. The password is asked in the system's dialog, a system service does the work (it goes on if the session ends), and a notification tells the result.
+Settings > Updates works through `zzzyra-update` on systems installed by Zzzyra, and elsewhere through Lume's own updater, which covers Lume only (programs open `pacman -Syu` in the terminal). The password is asked in the system's dialog, a system service does the work (it goes on if the session ends), and a notification tells the result.
 
 | Option | Does |
 | --- | --- |
@@ -184,13 +184,19 @@ See [ASSISTANTS.md](ASSISTANTS.md).
 
 ## Clipboard
 
-The history keeps texts up to 1 MiB and the five latest images; its tray icon shows only while it has something. Each entry can be removed alone, and the list scrolls. A one-line entry can be edited (Enter saves, Esc cancels).
+The history keeps texts up to 1 MiB, the five latest images and copied files (icon and names); what is selected has a section above the rest. A click selects an entry, and dragging it drops its content into a window (not into X11 ones). Its tray icon shows only while it has something. Removing what is selected also empties the clipboard. Each entry can be removed alone, and the list scrolls. A one-line entry can be edited (Enter saves, Esc cancels).
 
 ## Notifications
+
+Do not disturb can turn off after 30 minutes to 8 hours, turn on later, or follow daily times.
 
 When one of your programs crashes, a notification names it and the signal, at most once a minute for the same program.
 
 Up to three popups, newest on top; a full stack drops the oldest non-critical one. A popup shows icon or image, several lines and up to three buttons, and leaves when its application closes it. Critical ones stay until dismissed and show even with "do not disturb". History keeps icon and two lines, scrolls, and each entry can be removed alone.
+
+## Opening applications
+
+Settings > Opening apps adds arguments to every application or to one. They apply from the menu, the dock, autostart, desktop icons and, through copies of the desktop files in `~/.local/share/lume/launch`, from other programs such as a file manager; a desktop file in the user's own folder comes before the copy. The same page can give `--force-renderer-accessibility` to all Electron and Chromium applications or to chosen ones, so assistants can read them.
 
 ## Lock screen and session
 

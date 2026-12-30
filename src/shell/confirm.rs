@@ -823,7 +823,7 @@ impl Lume {
             let corner = area.loc + Point::from((x, y));
             if let Some(window) = window {
                 let (place, factor) = framed(window.geometry().size, tiles.picture);
-                pieces.push(Piece::Window(window, corner + place.loc, (factor, 5)));
+                pieces.push(Piece::Window(window, corner + place.loc, (factor, 5), 1.0));
                 continue;
             }
             let (place, factor) = framed(monitor.size, tiles.picture);
@@ -843,6 +843,7 @@ impl Lume {
                     window,
                     at + inside.to_i32_round(),
                     (factor, 2),
+                    1.0,
                 ));
             }
             let wall = self.card_art(size);

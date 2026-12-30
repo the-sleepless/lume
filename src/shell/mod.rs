@@ -14,6 +14,7 @@ pub mod input;
 pub mod launcher;
 pub mod lock;
 pub mod menu;
+pub mod menu_options;
 pub mod music;
 pub mod overview;
 pub mod panels;

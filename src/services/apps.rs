@@ -35,6 +35,7 @@ pub struct App {
 /// shortcuts it declares for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Action {
+    pub name: String,
     pub exec: String,
     pub shortcuts: Vec<String>,
 }
@@ -50,19 +51,10 @@ pub const CATEGORIES: [(&str, &[&str]); 8] = [
     ("Utilities", &["Utility"]),
 ];
 
-fn data_home() -> PathBuf {
-    env::var_os("XDG_DATA_HOME")
-        .filter(|dir| !dir.is_empty())
-        .map_or_else(
-            || PathBuf::from(env::var("HOME").unwrap_or_default()).join(".local/share"),
-            PathBuf::from,
-        )
-}
-
 /// Where the applications of the system are, without the user's own folder.
 pub fn system_data_dirs() -> Vec<PathBuf> {
     let listed = env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
-    with_flatpak(&data_home(), &listed)
+    with_flatpak(&crate::services::dirs::data(), &listed)
 }
 
 /// Flatpak adds its folders to the variable only at login, too late for the
@@ -83,7 +75,7 @@ fn with_flatpak(data_home: &Path, listed: &str) -> Vec<PathBuf> {
 }
 
 pub fn data_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![data_home()];
+    let mut dirs = vec![crate::services::dirs::data()];
     dirs.extend(system_data_dirs());
     dirs
 }
@@ -260,9 +252,13 @@ pub fn reload() -> Arc<Vec<App>> {
 
 pub fn refresh() {
     thread::spawn(|| {
-        keep(load());
+        let apps = keep(load());
         REFRESHED.store(true, Ordering::Release);
         wake();
+        // The copies follow what is installed.
+        if let Err(error) = crate::services::launching::publish(&apps) {
+            eprintln!("other programs open applications without your arguments: {error}");
+        }
     });
 }
 
@@ -280,6 +276,9 @@ fn load() -> Vec<App> {
         for entry in entries.flatten() {
             let id = entry.file_name().to_string_lossy().into_owned();
             if !id.ends_with(".desktop") || !seen.insert(id.clone()) {
+                continue;
+            }
+            if unwanted(&id) && dir.starts_with("/usr") {
                 continue;
             }
             if let Ok(text) = fs::read_to_string(entry.path())
@@ -300,12 +299,15 @@ fn load() -> Vec<App> {
     apps
 }
 
+/// Tools that come with a library Lume needs, of no use as applications.
+pub fn unwanted(id: &str) -> bool {
+    matches!(id, "qv4l2.desktop" | "qvidcap.desktop")
+}
+
 fn friendly(id: &str) -> Option<&'static str> {
     Some(match id.strip_suffix(".desktop")? {
         "org.kde.konsole" => "Terminal",
         "org.kde.dolphin" => "Files",
-        "qv4l2" => "Camera Settings",
-        "qvidcap" => "Camera Viewer",
         "avahi-discover" => "Network Services",
         "bssh" => "Remote Shell Finder",
         "bvnc" => "Remote Desktop Finder",
@@ -380,10 +382,20 @@ fn actions(text: &str) -> Vec<Action> {
                 (key.trim() == wanted).then(|| value.trim())
             })
         };
-        if let (Some(exec), Some(keys)) = (value("Exec"), value("X-KDE-Shortcuts")) {
+        let translated = part.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            localized(key.trim(), "Name").then(|| value.trim())
+        });
+        if let (Some(exec), Some(name)) = (value("Exec"), translated.or(value("Name"))) {
+            let keys = value("X-KDE-Shortcuts").unwrap_or_default();
             found.push(Action {
+                name: name.to_string(),
                 exec: crate::services::launchers::command_line(exec),
-                shortcuts: keys.split(',').map(str::to_string).collect(),
+                shortcuts: keys
+                    .split(',')
+                    .filter(|key| !key.is_empty())
+                    .map(str::to_string)
+                    .collect(),
             });
         }
     }
@@ -479,10 +491,7 @@ pub fn fold(text: &str) -> String {
 }
 
 fn favorites_path() -> PathBuf {
-    env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(env::var("HOME").unwrap_or_default()).join(".config"))
-        .join("lume/favorites")
+    settings::directory().join("favorites")
 }
 
 fn seen_path() -> PathBuf {
@@ -544,6 +553,7 @@ mod tests {
         assert_eq!(app.exec, "a");
         assert_eq!(app.shortcuts, ["Meta+A"]);
         let expected = Action {
+            name: "One".into(),
             exec: "a --one".into(),
             shortcuts: vec!["Meta+Shift+A".into(), "Meta+B".into()],
         };

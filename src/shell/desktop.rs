@@ -440,15 +440,17 @@ impl Lume {
             .path
             .file_stem()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        let mut command = match &entry.exec {
+        let added =
+            |exec: &str| crate::services::launching::command(&format!("{id}.desktop"), exec);
+        let mut command = match entry.exec.as_deref().map(added) {
             Some(exec) if entry.terminal => {
                 let mut command = self.app_command(&id, &self.terminal());
-                command.args(["-e", "sh", "-c", exec]);
+                command.args(["-e", "sh", "-c", &exec]);
                 command
             }
             Some(exec) => {
                 let mut command = self.app_command(&id, "sh");
-                command.args(["-c", exec]);
+                command.args(["-c", &exec]);
                 command
             }
             None => {

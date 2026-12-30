@@ -2,10 +2,11 @@
 //! another one is focused, such as push-to-talk. Applications only name their
 //! actions; the user chooses the keys, so none can watch what is typed.
 
+use crate::services::sync::lock;
 use std::{
     collections::HashMap,
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc,
     },
@@ -68,7 +69,7 @@ static REVISION: AtomicU64 = AtomicU64::new(0);
 static CONFIGURE: AtomicBool = AtomicBool::new(false);
 
 fn active() -> MutexGuard<'static, Vec<Action>> {
-    ACTIVE.lock().unwrap_or_else(PoisonError::into_inner)
+    lock(&ACTIVE)
 }
 
 /// What running applications registered.

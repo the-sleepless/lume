@@ -28,7 +28,7 @@ pub enum Command {
 }
 
 pub const CTRL: u32 = 1;
-const ALT: u32 = 2;
+pub const ALT: u32 = 2;
 pub const SHIFT: u32 = 4;
 pub const SUPER: u32 = 8;
 

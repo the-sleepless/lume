@@ -3,8 +3,8 @@ use std::{collections::HashSet, time::Instant};
 use crate::core::wake::wake;
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, Event, InputBackend,
-        InputEvent, KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent,
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+        KeyState, KeyboardKeyEvent, Keycode, PointerAxisEvent, PointerButtonEvent,
         PointerMotionEvent,
     },
     backend::session::Session,
@@ -17,7 +17,6 @@ use smithay::{
 };
 
 use crate::{
-    core::hands::Hand,
     core::xwayland::{Focus, surface_of},
     services::audio::{self, Action, Target as Sound},
     services::media,
@@ -32,8 +31,6 @@ use crate::{
 enum Shortcut {
     /// Ends the connections of assistants.
     Cut,
-    /// A key of the user during a forced action of an assistant.
-    Shielded,
     Trash,
     Run(Command),
     Launch(usize),
@@ -272,6 +269,7 @@ impl Lume {
                         self.end_band();
                         self.release_desktop_icons();
                         self.release_menu_app(pointer.current_location());
+                        self.release_copy();
                         self.receive_drop(pointer.current_location());
                         self.overview_release(pointer.current_location());
                     }
@@ -463,8 +461,6 @@ impl Lume {
         let mut released = false;
         let trashable = keyboard.current_focus().is_none() && self.shell.desktop.has_selection();
         let code = event.key_code();
-        // The assistant's own keys also pass here.
-        let shielded = self.input_forced() && event.device().id() != Hand.id();
         let (filtered, modifiers_changed) =
             keyboard.input_intercept(self, code, event.state(), |state, modifiers, key| {
                 let sym = key.modified_sym().raw();
@@ -494,10 +490,6 @@ impl Lume {
                         == Some(Command::Disconnect)
                 {
                     return FilterResult::Intercept(Shortcut::Cut);
-                }
-                // What the user types does not mix with a forced action.
-                if shielded && pressed {
-                    return FilterResult::Intercept(Shortcut::Shielded);
                 }
                 if let Some(action) = media_key(key.modified_sym()) {
                     return if pressed {
@@ -597,7 +589,6 @@ impl Lume {
             Some(Shortcut::Hardware(Hardware::Player(action))) => media::control(action),
             Some(Shortcut::Hardware(Hardware::Brightness { up })) => self.step_brightness(up),
             Some(Shortcut::Cut) => self.cut_assistants(),
-            Some(Shortcut::Shielded) => {}
             Some(Shortcut::Trash) => self.trash_selected(),
             Some(Shortcut::Key(key, ..)) if locked => {
                 if pressed {
@@ -773,6 +764,7 @@ impl Lume {
         self.drag_band(location);
         self.drag_desktop_icons(location);
         self.drag_menu_app(location);
+        self.drag_copy(location);
         self.shell.panels.hover = self.spot_at(location).map(|(spot, _)| spot);
         self.hover_flyout(location);
         self.hover_settings(location);

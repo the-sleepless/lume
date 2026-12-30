@@ -40,6 +40,14 @@ pub const DESKTOP: &str = "Lume";
 /// an unknown one use no wallet, so what was saved in Plasma cannot be read.
 const CURRENT_DESKTOP: &str = "Lume:KDE";
 
+/// The folders applications are read from, the copies with the user's
+/// arguments first.
+fn data_dirs() -> std::ffi::OsString {
+    let dirs = std::iter::once(crate::services::launching::folder())
+        .chain(crate::services::apps::system_data_dirs());
+    std::env::join_paths(dirs).unwrap_or_default()
+}
+
 impl Lume {
     pub fn client_command(&self, program: &str) -> Command {
         let mut command = Command::new(program);
@@ -55,7 +63,8 @@ impl Lume {
             .env("XDG_SESSION_TYPE", "wayland")
             .env("GTK_USE_PORTAL", "1")
             .env("XDG_CURRENT_DESKTOP", CURRENT_DESKTOP)
-            .env("KDE_SESSION_VERSION", "6");
+            .env("KDE_SESSION_VERSION", "6")
+            .env("XDG_DATA_DIRS", data_dirs());
         if Path::new(KDE_PLATFORM).is_file() {
             command.env("QT_QPA_PLATFORMTHEME", "kde");
         }
@@ -561,6 +570,11 @@ impl Lume {
             .chain(self.windows.open.iter())
             .find(|window| surface_of(window).as_ref() == Some(surface))
             .cloned();
+        if let Some(window) = &window
+            && self.space.elements().any(|other| other == window)
+        {
+            self.bid_farewell(window);
+        }
         self.windows.maximized.retain(|(s, _)| s != surface);
         self.windows.decorated.retain(|s| s != surface);
         self.windows.fullscreen.retain(|(s, _)| s != surface);
@@ -578,6 +592,10 @@ impl Lume {
     }
 
     fn remove_window(&mut self, window: &Window) {
+        // Before its bar and state are forgotten.
+        if self.space.elements().any(|other| other == window) {
+            self.bid_farewell(window);
+        }
         self.forget_context(window);
         self.windows.transitions.retain(|t| &t.window != window);
         self.windows.open.retain(|other| other != window);
@@ -686,6 +704,13 @@ pub struct Windows {
     pub decorated: Vec<WlSurface>,
     pub transitions: Vec<Transition>,
     pub farewells: Vec<Farewell>,
+    /// Where the processes of the windows are told to, and when they last were.
+    pub priority: Option<std::sync::mpsc::Sender<crate::services::priority::Sight>>,
+    pub weighed: Option<std::time::Instant>,
+    /// The renderer whose textures the closing pictures are made of.
+    pub context: Option<
+        smithay::backend::renderer::ContextId<smithay::backend::renderer::gles::GlesTexture>,
+    >,
     pub resize: Option<Resize>,
     pub last_click: Option<(WlSurface, Instant, Point<f64, Logical>)>,
 }
