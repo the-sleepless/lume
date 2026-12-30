@@ -44,6 +44,8 @@ Each call costs the assistant seconds of thinking, and Lume a fraction of one, s
 
 ## Watching
 
+A wait has no limit of its own: without a time it answers only when what is awaited happens, and costs no tokens meanwhile. Every 25 s `lume-mcp` sends an MCP progress notification, so that the assistant's program does not drop the call; that program may still limit it (Claude Code: about 28 hours by default).
+
 `wait` with an element (or a window) answers with what appeared in it and what left, with no picture and no calls in between. `lume-mcp` reads the elements again, 0.3 s to 5 s apart by how long a reading takes, and keeps what each watch last saw, so a change between two waits is told by the next. Elements are compared by what they tell, not by reference, and only those on screen count.
 
 ## Games
@@ -52,7 +54,7 @@ Each call costs the assistant seconds of thinking, and Lume a fraction of one, s
 
 ## Pictures
 
-The first picture of a window, monitor or area comes at once. The next one waits until something really changed, for 10 s by default and up to 1 h, and without a change there is none. `core/changes.rs` compares cells of 16 pixels in shades of gray:
+The first picture of a window, monitor or area comes at once. The next one waits until something really changed, for 10 s by default and as long as asked, and without a change there is none. `core/changes.rs` compares cells of 16 pixels in shades of gray:
 
 - New content counts once it is still for 200 ms, down to one letter.
 - A caret, noise, and what is the same up to 6 pixels to the side do not count.

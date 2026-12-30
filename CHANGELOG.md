@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0 Beta 14 (2026-12-30)
+
+- Assistants can wait for something with no time limit, so automations answer when it happens without asking again and again.
+
 ## 0.1.0 Beta 13 (2026-12-29)
 
 - Assistants can watch a window or one element, such as a list of messages, and are told only what changed. Their guide is shorter.
@@ -129,7 +133,30 @@
 - The clipboard icon shows only when the history has something.
 - While a microphone is in use, a tray icon mutes and unmutes all microphones.
 
-## 0.1.0 Beta, up to Beta 4 (2026-12-27)
+## 0.1.0 Beta 4 (2026-12-27)
+
+- A welcome screen in the first session.
+- Less processor use in Settings; a dodging dock opens only where it is.
+- Applications opened from Lume are listed by System Monitor.
+- Fixed: the bell stayed lit, parts of the screen could keep the text console, and some text stayed in English.
+
+## 0.1.0 Beta 3 (2026-12-27)
+
+- The menu button's context menu switches list and grid and opens the menu settings.
+- Fixed: high processor use while moving the pointer over a long settings page.
+- Fixed: applications that draw their own title bar showed only the close button.
+
+## 0.1.0 Beta 2 (2026-12-27)
+
+- Application menu settings: size, list or grid, position, and a mark on new applications.
+- Neutral gray surfaces; application and tray icons in color.
+- Remove single notifications and clipboard entries; edit one-line entries.
+- The clock widget can show only the time or only the date.
+- Fixed: typing focus, maximized panels, the dock's menu button, System Monitor sensors and autostart.
+
+## 0.1.0 Beta 1 (2026-12-27)
+
+The list below was kept as one up to Beta 4, so part of it may have arrived in Beta 2 to 4.
 
 ### Added
 

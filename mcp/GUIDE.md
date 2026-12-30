@@ -12,6 +12,6 @@ Fast (each call costs you seconds, Lume milliseconds, so make few):
 - `batch` known steps: `keys` ctrl+l, `text`, `keys` Return. `lanes` run at once; `background: true` for long ones.
 - Actions return a picture of what changed. Take no other; `see: false` when not needed.
 - `elements` (text) is cheaper than pictures; filter it. Pictures and positions only where elements are missing, such as games.
-- To await something, never poll: `wait` with `text`; `wait` with `element` or `window` returns just what changed (chat messages, status); `screenshot` again returns once the picture really changes.
+- Never poll. One `wait` call without `seconds` returns only when it happens, costing nothing meanwhile: `text`, or `element`/`window` for just what changed (chat messages, status). `screenshot` again returns once the picture changes.
 
 Topics, when needed: `guide` with a topic: screen, watch, input, windows, commands, logs.

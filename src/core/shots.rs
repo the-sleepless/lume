@@ -43,8 +43,8 @@ const LOOKED: i32 = 1280;
 /// Time between two looks.
 const PACE: Duration = Duration::from_millis(125);
 const SECONDS: u64 = 10;
-/// For one that goes on in the background.
-const MOST_SECONDS: u64 = 3600;
+/// No limit in practice, and still a time that a clock can add.
+const MOST_SECONDS: u64 = 365 * 24 * 3600;
 /// For a window without a picture from before an action to draw.
 const FIRST_DRAW: Duration = Duration::from_millis(300);
 /// The least of a picture of only what changed, and the room around that.

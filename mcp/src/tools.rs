@@ -63,6 +63,10 @@ fn text(about: &str) -> Value {
     json!({ "type": "string", "description": about })
 }
 
+fn time(about: &str) -> Value {
+    json!({ "type": ["integer", "string"], "description": format!("{about}. Such as 30, 30s, 5m or 2h") })
+}
+
 fn pair(about: &str) -> Value {
     json!({
         "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2,
@@ -168,7 +172,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                     "description": "x, y, width and height inside it",
                 },
                 "width": number("Of the picture, 1000 by default"),
-                "seconds": number("To wait for a change: 10 by default, 3600 at most. It answers as soon as there is one"),
+                "seconds": time("To wait for a change, 10 by default, no limit. It answers as soon as there is one"),
                 "fresh": {
                     "type": "boolean",
                     "description": "Now, changed or not: if you do not have the last one any more",
@@ -372,7 +376,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
                 "name": text("Or the element's name, with window"),
                 "role": text("Its kind, if several have the name"),
                 "gone": { "type": "boolean", "description": "Until it leaves" },
-                "seconds": number("10 by default, 50 at most, 3600 as a job"),
+                "seconds": time("Give up after this. Without it, waits until it happens"),
                 "background": background(),
             }),
             vec![],
@@ -393,7 +397,7 @@ fn all() -> Vec<(&'static str, &'static str, Value, Vec<&'static str>)> {
             json!({
                 "action": { "type": "string", "enum": ["list", "wait", "cancel"] },
                 "job": number("Its number. For wait, the first that ends if absent"),
-                "seconds": number("To wait: 30 by default, 50 at most"),
+                "seconds": time("To wait, 30 by default, no limit"),
             }),
             vec![],
         ),

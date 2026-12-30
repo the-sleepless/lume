@@ -14,6 +14,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
+        mpsc,
     },
     thread,
     time::{Duration, Instant},
@@ -28,17 +29,22 @@ use lume::{CANCELLED, Call, Lume, lock};
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MOST_STEPS: usize = 30;
 const MOST_LANES: usize = 8;
-/// Assistants' programs give up on longer calls: these have to be jobs.
+/// Commands over this have to be jobs.
 const LONGEST_CALL: u64 = 120;
-const LONGEST_WAIT: u64 = 50;
+/// No limit in practice, and still a time that a clock can add.
+const UNLIMITED: u64 = 365 * 24 * 3600;
+/// Programs drop a call that says nothing for long, so it says it goes on.
+const BEAT: Duration = if cfg!(test) {
+    Duration::from_millis(20)
+} else {
+    Duration::from_secs(25)
+};
 /// What an action does shows in so long, or nothing changed.
 const SEEN: u64 = 3;
 const NO_WINDOW: &str = "there is no such window";
 /// Between two readings of what is watched.
 const SETTLE: Duration = Duration::from_millis(300);
 const SLOWEST: Duration = Duration::from_secs(5);
-/// A wait in the background.
-const LONGEST_JOB: u64 = 3600;
 const LONGEST: u64 = 4 * 1024 * 1024;
 const INSTRUCTIONS: &str = "Call `guide` first: every other tool answers only that until you do.";
 
@@ -64,7 +70,7 @@ struct Server {
 impl Server {
     /// Calls get a thread each, or one that waits would hold all the others.
     /// Only the guide is answered in its turn, because it opens the rest.
-    fn hear(self: &Arc<Self>, message: Value, say: impl Fn(&Value) + Send + 'static) {
+    fn hear(self: &Arc<Self>, message: Value, say: impl Fn(&Value) + Send + Sync + 'static) {
         if message["method"] == "notifications/cancelled" {
             let name = message["params"]["requestId"].to_string();
             let call = lock(&self.running).get(&name).cloned();
@@ -87,7 +93,15 @@ impl Server {
         lock(&self.running).insert(name.clone(), call.clone());
         let server = self.clone();
         thread::spawn(move || {
+            let say = Arc::new(say);
+            let token = message["params"]["_meta"]["progressToken"].clone();
+            let beat = (!token.is_null()).then(|| beating(token, say.clone()));
             let answer = server.answer(&message, &call);
+            // No progress may follow the answer.
+            if let Some((stop, beat)) = beat {
+                drop(stop);
+                let _ = beat.join();
+            }
             lock(&server.running).remove(&name);
             // The protocol wants no answer to what was cancelled.
             if let Some(answer) = answer.filter(|_| !call.cancelled()) {
@@ -168,6 +182,12 @@ impl Server {
             tools::BATCH => return self.batch(call, &arguments),
             tools::JOBS => return self.jobs(call, &arguments),
             _ => {}
+        }
+        if name == "screenshot" && !arguments["seconds"].is_null() {
+            match time(&arguments["seconds"]) {
+                Ok(seconds) => arguments["seconds"] = seconds.into(),
+                Err(error) => return said(&error, true),
+            }
         }
         let long = arguments["seconds"].as_u64().unwrap_or(0) > LONGEST_CALL;
         if matches!(name, "run" | "admin") && long && !call.background {
@@ -273,7 +293,10 @@ impl Server {
             return self.watch(call, arguments, &text);
         }
         let gone = arguments["gone"].as_bool().unwrap_or(false);
-        let seconds = waited(call, arguments);
+        let seconds = match time(&arguments["seconds"]) {
+            Ok(seconds) => seconds.unwrap_or(UNLIMITED).max(1),
+            Err(error) => return said(&error, true),
+        };
         let end = Instant::now() + Duration::from_secs(seconds);
         let window = &arguments["window"];
         loop {
@@ -337,7 +360,10 @@ impl Server {
             return said("text, window or element is needed.", true);
         }
         let gone = arguments["gone"].as_bool().unwrap_or(false);
-        let seconds = waited(call, arguments);
+        let seconds = match time(&arguments["seconds"]) {
+            Ok(seconds) => seconds.unwrap_or(UNLIMITED).max(1),
+            Err(error) => return said(&error, true),
+        };
         let end = Instant::now() + Duration::from_secs(seconds);
         let search = json!({ "window": window, "element": element, "all": true });
         let key = search.to_string();
@@ -408,9 +434,11 @@ impl Server {
                 None => said("cancel needs the number of a job.", true),
             },
             "wait" => {
-                let seconds = arguments["seconds"].as_u64().unwrap_or(30);
-                let time = Duration::from_secs(seconds.clamp(1, LONGEST_WAIT));
-                match self.jobs.wait(number, time, call) {
+                let seconds = match time(&arguments["seconds"]) {
+                    Ok(seconds) => seconds.unwrap_or(30).max(1),
+                    Err(error) => return said(&error, true),
+                };
+                match self.jobs.wait(number, Duration::from_secs(seconds), call) {
                     Ok(Some((number, about, mut result))) => {
                         if let Some(content) = result["content"].as_array_mut() {
                             content.insert(0, text(&format!("Job {number}, {about}:")));
@@ -512,14 +540,45 @@ impl Server {
     }
 }
 
-/// How long this call waits.
-fn waited(call: &Call, arguments: &Value) -> u64 {
-    let most = if call.background {
-        LONGEST_JOB
-    } else {
-        LONGEST_WAIT
+/// A time as seconds, or as `30s`, `5m` or `2h`; nothing if absent.
+fn time(value: &Value) -> Result<Option<u64>, String> {
+    let wrong = || "seconds is a number, or such as 30s, 5m or 2h".to_string();
+    let seconds = match value {
+        Value::Null => return Ok(None),
+        Value::String(text) => {
+            let text = text.trim();
+            let (number, unit) = match text.char_indices().next_back() {
+                Some((at, 's')) => (&text[..at], 1),
+                Some((at, 'm')) => (&text[..at], 60),
+                Some((at, 'h')) => (&text[..at], 3600),
+                _ => (text, 1),
+            };
+            let number: u64 = number.trim().parse().map_err(|_| wrong())?;
+            number.saturating_mul(unit)
+        }
+        value => value.as_u64().ok_or_else(wrong)?,
     };
-    arguments["seconds"].as_u64().unwrap_or(10).clamp(1, most)
+    Ok(Some(seconds.min(UNLIMITED)))
+}
+
+/// Says that the call goes on, until what is returned is dropped.
+fn beating(
+    token: Value,
+    say: Arc<impl Fn(&Value) + Send + Sync + 'static>,
+) -> (mpsc::Sender<()>, thread::JoinHandle<()>) {
+    let (stop, stopped) = mpsc::channel();
+    let beat = thread::spawn(move || {
+        let mut progress = 0;
+        while stopped.recv_timeout(BEAT) == Err(mpsc::RecvTimeoutError::Timeout) {
+            progress += 1;
+            say(&json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/progress",
+                "params": { "progressToken": token, "progress": progress },
+            }));
+        }
+    });
+    (stop, beat)
 }
 
 /// The picture to take with an action, if one is: as `see` says, or else for
@@ -666,6 +725,50 @@ mod tests {
                 .unwrap()
                 .contains("nothing")
         );
+    }
+
+    #[test]
+    fn times_are_read_and_have_no_limit_of_their_own() {
+        for (given, seconds) in [
+            (json!(90), 90),
+            (json!("90"), 90),
+            (json!("30s"), 30),
+            (json!("5m"), 300),
+            (json!("2h"), 7200),
+            (json!("999999999h"), UNLIMITED),
+        ] {
+            assert_eq!(time(&given), Ok(Some(seconds)), "{given}");
+        }
+        assert_eq!(time(&Value::Null), Ok(None));
+        for wrong in [json!("soon"), json!(""), json!("m"), json!(-1), json!(1.5)] {
+            assert!(time(&wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_long_call_says_that_it_goes_on() {
+        let server = Arc::new(Server::default());
+        call(&server, "guide", json!({}));
+        let job = server.jobs.start("long".into(), Arc::default()).unwrap();
+        let (send, said) = std::sync::mpsc::channel();
+        let message = json!({
+            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": {
+                "name": "jobs",
+                "arguments": { "action": "wait", "seconds": "2h" },
+                "_meta": { "progressToken": "t" },
+            },
+        });
+        server.hear(message, move |answer| send.send(answer.clone()).unwrap());
+        let first = said.recv().unwrap();
+        assert_eq!(first["method"], "notifications/progress");
+        assert_eq!(first["params"]["progressToken"], "t");
+        assert_eq!(said.recv().unwrap()["params"]["progress"], 2);
+        server.jobs.end(job, self::said("over", false));
+        let answer = said.iter().find(|said| said["id"] == 7).unwrap();
+        assert_eq!(answer["result"]["content"][1]["text"], "over");
+        // The sender left with the thread: nothing came after the answer.
+        assert!(said.recv().is_err());
     }
 
     #[test]
