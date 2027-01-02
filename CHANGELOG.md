@@ -11,7 +11,7 @@
 - Fixed: the administrator password window could hide behind the window that asked for it, and the next request failed.
 - Fixed: in half of a small screen, Settings cut off controls.
 - Fixed: a window that filled half of a removed monitor stayed partly off the screen.
-- Fixed: the Alacritty shortcut opened the terminal without what Settings > Opening apps and Auto inject give it.
+- Fixed: the Alacritty shortcut opened the terminal without its settings from Settings > Opening apps and its Auto inject libraries.
 
 ## 0.1.0 Beta 14 (2026-12-30)
 
