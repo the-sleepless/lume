@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.0 Beta 15 (2027-01-03)
+
+- New default look, Beacon: black, greys and white with square lines, dark and light. The previous one stays as Graphite, in Settings > Appearance.
+- The default panel holds the menu, Settings, Files and Konsole, and moves out of the way of windows.
+- Settings > Auto inject loads a library of yours into an application every time it opens.
+- Security: zbus 6.12 fixes two ways for another program on D-Bus to hang or cut off Lume (RUSTSEC-2026-0740 and 0752).
+- Fixed: widgets added with a click covered each other, and Ctrl shortcuts typed their letter in the note widget.
+- Fixed: tray menus showed no mark on checked entries, and doubled underscores lost one.
+- Fixed: the administrator password window could hide behind the window that asked for it, and the next request failed.
+- Fixed: in half of a small screen, Settings cut off controls.
+- Fixed: a window that filled half of a removed monitor stayed partly off the screen.
+- Fixed: the Alacritty shortcut opened the terminal without what Settings > Opening apps and Auto inject give it.
+
 ## 0.1.0 Beta 14 (2026-12-30)
 
 - Assistants can wait for something with no time limit, so automations answer when it happens without asking again and again.
