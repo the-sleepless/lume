@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 Beta 15 (2027-01-03)
+## 0.1.0 Beta 15 (2027-01-02)
 
 - New default look, Beacon: black, greys and white with square lines, dark and light. The previous one stays as Graphite, in Settings > Appearance.
 - The default panel holds the menu, Settings, Files and Konsole, and moves out of the way of windows.
