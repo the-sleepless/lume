@@ -24,15 +24,15 @@ const PREFERENCES: [(&str, &str, &str); 2] = [
 
 static APPLIED: AtomicU8 = AtomicU8::new(0);
 
-pub fn sync(light: bool) {
-    let wanted = 1 + u8::from(light);
+pub fn sync(beacon: bool, light: bool) {
+    let wanted = 1 + u8::from(light) + 2 * u8::from(beacon);
     if APPLIED.swap(wanted, Ordering::Relaxed) == wanted {
         return;
     }
     let Some(config) = Some(crate::services::dirs::config()) else {
         return;
     };
-    if let Err(error) = kde(&config, light) {
+    if let Err(error) = kde(&config, beacon, light) {
         eprintln!("KDE colors are unchanged: {error}");
     }
     for version in GTK {
@@ -235,7 +235,7 @@ fn with_value(text: &str, section: &str, key: &str, value: Option<String>) -> St
     join(&list)
 }
 
-fn kde(config: &Path, light: bool) -> io::Result<()> {
+fn kde(config: &Path, beacon: bool, light: bool) -> io::Result<()> {
     let name = if light { "BreezeLight" } else { "BreezeDark" };
     let scheme = fs::read_to_string(Path::new(SCHEMES).join(format!("{name}.colors")))?;
     let path = config.join("kdeglobals");
@@ -244,19 +244,31 @@ fn kde(config: &Path, light: bool) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
     };
-    let next = with_dialog_defaults(&with_scheme(&current, &recolored(&scheme, light), "Lume"));
+    let next = with_dialog_defaults(&with_scheme(
+        &current,
+        &recolored(&scheme, beacon, light),
+        "Lume",
+    ));
     replace(&path, &current, &next)
 }
 
 /// The Breeze scheme with Lume's colors. Its effects and the keys not named
 /// here stay, so that nothing a KDE application reads goes missing.
-fn recolored(scheme: &str, light: bool) -> String {
+fn recolored(scheme: &str, beacon: bool, light: bool) -> String {
     let pick = |dark: &'static str, pale: &'static str| if light { pale } else { dark };
-    let window = pick("26,27,30", "242,242,244");
-    let view = pick("17,18,20", "255,255,255");
-    let button = pick("44,46,51", "255,255,255");
-    let selection = pick("92,96,106", "170,175,186");
-    let text = pick("236,237,239", "30,32,36");
+    // The default look in black and greys, or Graphite.
+    let of = |black: &'static str, white: &'static str, dark: &'static str, pale: &'static str| {
+        if beacon {
+            pick(black, white)
+        } else {
+            pick(dark, pale)
+        }
+    };
+    let window = of("10,10,10", "242,242,242", "26,27,30", "242,242,244");
+    let view = of("0,0,0", "255,255,255", "17,18,20", "255,255,255");
+    let button = of("22,22,22", "255,255,255", "44,46,51", "255,255,255");
+    let selection = of("60,60,60", "200,200,200", "92,96,106", "170,175,186");
+    let text = of("217,217,217", "26,26,26", "236,237,239", "30,32,36");
     let link = pick("128,196,222", "20,104,136");
     let mut list = sections(scheme);
     for (section, lines) in &mut list {
@@ -275,15 +287,15 @@ fn recolored(scheme: &str, light: bool) -> String {
                     _ => window,
                 },
                 "BackgroundAlternate" => match group {
-                    "View" => pick("22,23,26", "244,248,249"),
-                    "Selection" => pick("62,65,72", "218,220,226"),
+                    "View" => of("10,10,10", "247,247,247", "22,23,26", "244,248,249"),
+                    "Selection" => of("38,38,38", "226,226,226", "62,65,72", "218,220,226"),
                     _ => button,
                 },
-                "DecorationFocus" => pick("130,135,144", "90,96,108"),
+                "DecorationFocus" => of("140,140,140", "94,94,94", "130,135,144", "90,96,108"),
                 "DecorationHover" => selection,
                 "ForegroundActive" if group == "Selection" => text,
                 "ForegroundActive" | "ForegroundLink" => link,
-                "ForegroundInactive" => pick("162,166,173", "92,96,104"),
+                "ForegroundInactive" => of("140,140,140", "94,94,94", "162,166,173", "92,96,104"),
                 "ForegroundNormal" => text,
                 "ForegroundNegative" => pick("242,132,114", "185,58,39"),
                 "ForegroundNeutral" => pick("240,179,91", "204,130,24"),
@@ -434,10 +446,10 @@ mod tests {
     #[test]
     fn colors_change_by_group_and_unknown_keys_stay() {
         let scheme = "[Colors:View]\nBackgroundNormal=1,1,1\nForegroundVisited=2,2,2\n";
-        let dark = recolored(scheme, false);
+        let dark = recolored(scheme, false, false);
         assert!(dark.contains("BackgroundNormal=17,18,20"));
         assert!(dark.contains("ForegroundVisited=2,2,2"));
-        assert!(recolored(scheme, true).contains("BackgroundNormal=255,255,255"));
+        assert!(recolored(scheme, false, true).contains("BackgroundNormal=255,255,255"));
     }
 
     #[test]

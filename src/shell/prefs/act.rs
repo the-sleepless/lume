@@ -43,6 +43,11 @@ impl Lume {
             Act::Set(index, value) => self.set_setting(index, value),
             Act::Slide(knob) => self.begin_drag(knob, position),
             Act::Open(menu) => self.open_dropdown(menu, open),
+            act @ (Act::InjectSwitch(_)
+            | Act::InjectRemove(_)
+            | Act::InjectChoose
+            | Act::InjectCancel
+            | Act::InjectApply) => self.click_injection(act),
             Act::Pick(index) => {
                 if let Some(dropdown) = prefs.dropdown.take()
                     && let Some((_, value)) = dropdown.items.get(index)
@@ -53,6 +58,10 @@ impl Lume {
             Act::Dismiss => prefs.dropdown = None,
             Act::Focus(field) => prefs.focus = Some(field),
             Act::Advanced => prefs.advanced = !prefs.advanced,
+            Act::InjectTab(system) => {
+                prefs.inject_system = system;
+                prefs.scroll = 0;
+            }
             Act::MenuOptions => self.toggle_flyout(Kind::MenuOptions, None),
             act @ (Act::SaveArguments
             | Act::SaveAppArguments
@@ -210,7 +219,7 @@ impl Lume {
             Menu::Shortcut | Menu::Framegen | Menu::OfflineGame => {
                 apps::list().iter().map(|app| app.icon.clone()).collect()
             }
-            Menu::Arguments => apps::list()
+            Menu::Arguments | Menu::Injection => apps::list()
                 .iter()
                 .filter(|app| !apps::own(&app.id))
                 .map(|app| app.icon.clone())

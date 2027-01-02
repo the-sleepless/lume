@@ -16,6 +16,7 @@ use smithay::{
 use crate::{
     services::apps,
     services::audio::{self, Action, Target},
+    services::autoinject,
     services::autostart,
     services::color,
     services::face,
@@ -41,10 +42,13 @@ use crate::{
 mod act;
 mod apply;
 mod catalog;
+mod inject;
 mod keys;
 
 use catalog::*;
 pub use catalog::{index_of, resettable};
+
+pub use inject::Dialog;
 
 pub mod page {
     pub const APPEARANCE: usize = 0;
@@ -69,9 +73,10 @@ pub mod page {
     pub const UPDATES: usize = 19;
     pub const DEVELOPMENT: usize = 20;
     pub const LAUNCHING: usize = 21;
+    pub const INJECTION: usize = 22;
 }
 
-pub const PAGES: [(&str, &str); 22] = [
+pub const PAGES: [(&str, &str); 23] = [
     ("Appearance", "contrast"),
     ("Desktop", "desktop"),
     ("Display", "display"),
@@ -94,6 +99,7 @@ pub const PAGES: [(&str, &str); 22] = [
     ("Updates", "update"),
     ("Developer", "assistant"),
     ("Opening apps", "open"),
+    ("Auto inject", "code"),
 ];
 
 pub enum Loaded {
@@ -103,6 +109,7 @@ pub enum Loaded {
         monitors: Vec<(String, String, Vec<String>)>,
         brightness: Option<usize>,
     },
+    Injection(Vec<String>),
     Startup {
         entries: Vec<autostart::Entry>,
         services: Result<Vec<autostart::Service>, String>,
@@ -152,6 +159,8 @@ pub enum Menu {
     OfflineGame,
     /// An application to add arguments to.
     Arguments,
+    /// An application to load a library into.
+    Injection,
     Mode(usize),
     Profile(usize),
     Output,
@@ -250,6 +259,13 @@ pub enum Act {
     ForgetFilter(u32),
     ForgetGame(String),
     IconPack(usize),
+    /// Shows the system's libraries, or the user's.
+    InjectTab(bool),
+    InjectSwitch(bool),
+    InjectRemove(String),
+    InjectChoose,
+    InjectCancel,
+    InjectApply,
     Rotate(usize, usize),
     Primary(usize),
 }
@@ -322,10 +338,18 @@ pub struct Cache {
     pub displays: Vec<(String, Vec<String>, String)>,
     /// The account has a picture.
     pub face: bool,
+    /// Applications whose library can no longer be loaded, and those that
+    /// may not have one any more.
+    pub broken: Vec<String>,
+    pub refused: Vec<String>,
 }
 
 #[derive(Default)]
 pub struct Prefs {
+    pub inject: Option<Dialog>,
+    pub inject_job: Option<mpsc::Receiver<bool>>,
+    /// The "Advanced" tab of "Auto inject" is shown.
+    pub inject_system: bool,
     pub page: usize,
     pub scroll: i32,
     pub overflow: i32,
@@ -497,6 +521,8 @@ impl Prefs {
         self.cursor = None;
         self.wifi = None;
         self.password.clear();
+        self.inject = None;
+        self.inject_system = false;
         self.load();
     }
 
@@ -516,6 +542,13 @@ impl Prefs {
                             .map(|(_, value, max)| (value as usize * 100) / max as usize),
                     };
                     (screen, None)
+                }));
+            }
+            page::INJECTION => {
+                self.job = Some(job(|| {
+                    // An update of the package may have changed the system's.
+                    autoinject::read();
+                    (Loaded::Injection(autoinject::broken()), None)
                 }));
             }
             page::KEYBOARD => self.preview(),
@@ -638,7 +671,7 @@ impl Prefs {
                 .iter()
                 .map(|app| (app.name.clone(), framegen::key_of(app)))
                 .collect(),
-            Menu::Arguments => apps::list()
+            Menu::Arguments | Menu::Injection => apps::list()
                 .iter()
                 .filter(|app| !apps::own(&app.id))
                 .map(|app| (app.name.clone(), app.id.clone()))

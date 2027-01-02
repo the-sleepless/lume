@@ -419,6 +419,7 @@ pub struct Development {
 impl Development {
     pub fn new() -> Self {
         read();
+        crate::services::autoinject::read();
         let (sender, events) = mpsc::channel();
         let development = Self {
             shared: Arc::default(),

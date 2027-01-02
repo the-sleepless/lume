@@ -26,7 +26,7 @@ pub fn index_of(setting: &'static Setting) -> usize {
 pub(super) fn page_settings(page: usize) -> Vec<&'static Setting> {
     use settings::*;
     match page {
-        page::APPEARANCE => vec![&THEME, &ACCENT, &HUE, &TEXT_SCALE],
+        page::APPEARANCE => vec![&STYLE, &THEME, &ACCENT, &HUE, &TEXT_SCALE],
         page::DESKTOP => vec![
             &WALLPAPER,
             &DESKTOP_ICONS,

@@ -15,6 +15,8 @@ struct Source {
     picture: String,
     changed: Option<SystemTime>,
     style: usize,
+    /// The default look shows the drawn ones in greys.
+    grey: bool,
 }
 
 impl Source {
@@ -24,11 +26,13 @@ impl Source {
             changed: fs::metadata(&chosen).and_then(|data| data.modified()).ok(),
             picture: chosen,
             style: settings::wallpaper_style(),
+            grey: settings::beacon(),
         }
     }
 
     fn paint(&self, (width, height): (i32, i32)) -> Canvas {
-        picture(width, height, &self.picture).unwrap_or_else(|| draw(width, height, self.style))
+        picture(width, height, &self.picture)
+            .unwrap_or_else(|| draw(width, height, self.style, self.grey))
     }
 }
 
@@ -130,8 +134,10 @@ pub const THUMBNAIL: (u32, u32) = (212, 119);
 const DRAWN: &str = "style:";
 const RENDER: (i32, i32) = (848, 476);
 
-pub fn drawn(style: usize) -> String {
-    format!("{DRAWN}{style}")
+const GREY: &str = ":grey";
+
+pub fn drawn(style: usize, grey: bool) -> String {
+    format!("{DRAWN}{style}{}", if grey { GREY } else { "" })
 }
 
 pub fn thumbnail(path: &str) -> Option<Vec<u8>> {
@@ -145,13 +151,21 @@ pub fn current(size: (u32, u32)) -> Option<Vec<u8>> {
     {
         return Some(pixels);
     }
-    sized(&drawn(settings::wallpaper_style()), size)
+    sized(
+        &drawn(settings::wallpaper_style(), settings::beacon()),
+        size,
+    )
 }
 
 fn sized(path: &str, (to_width, to_height): (u32, u32)) -> Option<Vec<u8>> {
     let decoded = match path.strip_prefix(DRAWN) {
         Some(style) => {
-            let canvas = draw(RENDER.0, RENDER.1, style.parse::<usize>().ok()?.min(2));
+            let (style, grey) = match style.strip_suffix(GREY) {
+                Some(style) => (style, true),
+                None => (style, false),
+            };
+            let style = style.parse::<usize>().ok()?.min(2);
+            let canvas = draw(RENDER.0, RENDER.1, style, grey);
             let (width, height) = (RENDER.0 as u32, RENDER.1 as u32);
             image::RgbaImage::from_raw(width, height, canvas.into_pixels())?.into()
         }
@@ -196,7 +210,15 @@ fn picture(width: i32, height: i32, path: &str) -> Option<Canvas> {
     Some(canvas)
 }
 
-pub fn draw(width: i32, height: i32, style: usize) -> Canvas {
+pub fn draw(width: i32, height: i32, style: usize, grey: bool) -> Canvas {
+    let mut canvas = painted(width, height, style);
+    if grey {
+        canvas.grey();
+    }
+    canvas
+}
+
+fn painted(width: i32, height: i32, style: usize) -> Canvas {
     if style < 2 {
         return paper::paint(width, height, style == 1);
     }
@@ -244,6 +266,7 @@ mod tests {
             picture: String::new(),
             changed: None,
             style,
+            grey: false,
         };
         let mut wallpapers = Wallpapers {
             wanted: style(2),

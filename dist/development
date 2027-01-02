@@ -1,7 +1,8 @@
 #!/bin/bash
 # Writes what the Development page of the settings allows. Run by Lume through
 # pkexec: the file belongs to root because any program can write to the user's
-# own settings. It also runs commands as root, for assistants that may do that.
+# own settings. It also runs commands as root, for assistants that may do that,
+# and keeps the libraries that "Auto inject" loads into applications.
 set -euo pipefail
 export PATH=/usr/bin
 
@@ -54,6 +55,73 @@ as_root() {
     kill "$watcher" 2>/dev/null || true
     exit "$status"
 }
+
+# The list and the copies are root's, so that no program can add to the one or
+# swap the other. The library comes on the input: a path read as root could
+# take a file the user cannot.
+inject_list=/etc/lume/inject/$user
+libraries=/var/lib/lume/.libraries/$user
+ID='^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$'
+NAME='^[A-Za-z0-9._+-]{1,200}$'
+MOST_BYTES=$((64 * 1024 * 1024))
+
+inject_change() {
+    local on=0 verb=$1 line id=${2:-} new
+    local -a kept=()
+    if [[ -f $inject_list ]]; then
+        while IFS= read -r line; do
+            if [[ $line == on=1 ]]; then
+                on=1
+            elif [[ $line == library=*/* ]]; then
+                kept+=("${line#library=}")
+            fi
+        done <"$inject_list"
+    fi
+    local -a others=()
+    for line in "${kept[@]}"; do
+        [[ ${line%%/*} == "$id" ]] || others+=("$line")
+    done
+    install -d -m755 /etc/lume /etc/lume/inject
+    case $verb in
+    library-on) [[ $# -eq 1 ]] || refuse "$verb"; on=1 ;;
+    library-off) [[ $# -eq 1 ]] || refuse "$verb"; on=0 ;;
+    library)
+        [[ $# -eq 4 && $2 =~ $ID && $3 =~ $NAME && $4 =~ ^[0-9]{1,9}$ ]] || refuse "$verb"
+        (($4 > 0 && $4 <= MOST_BYTES)) || refuse "the library is too large"
+        ((${#others[@]} < 32)) || refuse "too many libraries"
+        install -d -m755 /var/lib/lume /var/lib/lume/.libraries "$libraries"
+        temporary=$(mktemp "$libraries/.new.XXXXXX")
+        # Not local: the trap runs after the function.
+        trap 'rm -f "$temporary"' EXIT
+        head -c "$4" >"$temporary"
+        [[ $(stat -c %s "$temporary") == "$4" ]] || refuse "a part of the library is missing"
+        chmod 644 "$temporary"
+        mv "$temporary" "$libraries/$2.so"
+        trap - EXIT
+        others+=("$2/$3")
+        ;;
+    library-forget)
+        [[ $# -eq 2 && $2 =~ $ID ]] || refuse "$verb"
+        rm -f -- "$libraries/$2.so"
+        ;;
+    esac
+    new=$(mktemp /etc/lume/inject/.new.XXXXXX)
+    {
+        echo "on=$on"
+        for line in "${others[@]}"; do
+            echo "library=$line"
+        done
+    } >"$new"
+    chmod 644 "$new"
+    mv "$new" "$inject_list"
+}
+
+case ${1:-} in
+library-on | library-off | library | library-forget)
+    inject_change "$@"
+    exit 0
+    ;;
+esac
 
 declare -A values=()
 declare -a programs=() games=()

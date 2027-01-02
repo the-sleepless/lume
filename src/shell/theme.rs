@@ -58,6 +58,14 @@ const ACCENTS: [[[u8; 4]; 4]; 5] = [
     ],
 ];
 
+/// The accent of the default look: white on black, near black on white.
+const PLAIN: [[u8; 4]; 4] = [
+    [255, 255, 255, 255],
+    [22, 22, 22, 255],
+    [22, 22, 22, 255],
+    [22, 22, 22, 255],
+];
+
 pub const INK: [u8; 4] = [24, 25, 28, 255];
 pub const WHITE: [u8; 4] = [250, 252, 252, 255];
 
@@ -68,6 +76,17 @@ pub const TITLE: f32 = 23.0;
 
 pub fn pick(dark: [u8; 4], light: [u8; 4]) -> [u8; 4] {
     if settings::light() { light } else { dark }
+}
+
+/// A color of each style, dark and light.
+fn styled(beacon: [[u8; 4]; 2], graphite: [[u8; 4]; 2]) -> [u8; 4] {
+    let [dark, light] = if settings::beacon() { beacon } else { graphite };
+    pick(dark, light)
+}
+
+/// Corners are square in the default look.
+pub fn corner(radius: i32) -> i32 {
+    if settings::beacon() { 0 } else { radius }
 }
 
 fn contrast() -> bool {
@@ -103,6 +122,9 @@ pub fn ink_on(color: [u8; 4]) -> [u8; 4] {
 const READABLE: f32 = 0.18;
 
 fn shades(index: usize, hue: i32) -> [[u8; 4]; 4] {
+    if index == settings::WHITE_ACCENT {
+        return PLAIN;
+    }
     ACCENTS.get(index).copied().unwrap_or_else(|| {
         let hue = hue as f32;
         let text = (0..6)
@@ -161,14 +183,20 @@ pub fn faded([r, g, b, _]: [u8; 4], alpha: u8) -> [u8; 4] {
 }
 
 pub fn text() -> [u8; 4] {
-    pick([236, 237, 239, 255], [30, 32, 36, 255])
+    styled(
+        [[217, 217, 217, 255], [26, 26, 26, 255]],
+        [[236, 237, 239, 255], [30, 32, 36, 255]],
+    )
 }
 
 pub fn dim() -> [u8; 4] {
     if contrast() {
         pick([220, 222, 226, 255], [44, 46, 52, 255])
     } else {
-        pick([162, 166, 173, 255], [92, 96, 104, 255])
+        styled(
+            [[140, 140, 140, 255], [94, 94, 94, 255]],
+            [[162, 166, 173, 255], [92, 96, 104, 255]],
+        )
     }
 }
 
@@ -192,35 +220,53 @@ pub fn good() -> [u8; 4] {
 
 /// Bars, title bars and side columns.
 pub fn surface() -> [u8; 4] {
-    pick([26, 27, 30, 255], [242, 242, 244, 255])
+    styled(
+        [[10, 10, 10, 255], [242, 242, 242, 255]],
+        [[26, 27, 30, 255], [242, 242, 244, 255]],
+    )
 }
 
 /// What is under the pointer or picked.
 pub fn soft() -> [u8; 4] {
     match contrast() {
         true => pick([200, 203, 210, 84], [40, 44, 52, 66]),
-        false => pick([200, 203, 210, 43], [40, 44, 52, 31]),
+        false => styled(
+            [[255, 255, 255, 22], [0, 0, 0, 20]],
+            [[200, 203, 210, 43], [40, 44, 52, 31]],
+        ),
     }
 }
 
 pub fn ground() -> [u8; 4] {
-    pick([17, 18, 20, 255], [255, 255, 255, 255])
+    styled(
+        [[0, 0, 0, 255], [255, 255, 255, 255]],
+        [[17, 18, 20, 255], [255, 255, 255, 255]],
+    )
 }
 
 /// Cards on `ground`.
 pub fn raised() -> [u8; 4] {
-    pick([36, 38, 42, 255], [247, 247, 248, 255])
+    styled(
+        [[10, 10, 10, 255], [247, 247, 247, 255]],
+        [[36, 38, 42, 255], [247, 247, 248, 255]],
+    )
 }
 
 /// Cards on glass.
 pub fn pane() -> [u8; 4] {
-    pick([200, 203, 210, 26], [255, 255, 255, 158])
+    styled(
+        [[255, 255, 255, 10], [0, 0, 0, 8]],
+        [[200, 203, 210, 26], [255, 255, 255, 158]],
+    )
 }
 
 pub fn line() -> [u8; 4] {
     match contrast() {
         true => pick([108, 112, 120, 255], [122, 126, 134, 255]),
-        false => pick([200, 203, 210, 58], [40, 44, 52, 48]),
+        false => styled(
+            [[38, 38, 38, 255], [217, 217, 217, 255]],
+            [[200, 203, 210, 58], [40, 44, 52, 48]],
+        ),
     }
 }
 
@@ -228,7 +274,10 @@ pub fn line() -> [u8; 4] {
 pub fn edge() -> [u8; 4] {
     match contrast() {
         true => line(),
-        false => pick([200, 203, 210, 38], [40, 44, 52, 33]),
+        false => styled(
+            [[60, 60, 60, 255], [176, 176, 176, 255]],
+            [[200, 203, 210, 38], [40, 44, 52, 33]],
+        ),
     }
 }
 
@@ -239,12 +288,27 @@ pub fn marked() -> [u8; 4] {
 
 /// Fields and the tracks a choice slides in.
 pub fn well() -> [u8; 4] {
-    pick([4, 4, 5, 107], [40, 44, 52, 15])
+    styled(
+        [[0, 0, 0, 255], [255, 255, 255, 255]],
+        [[4, 4, 5, 107], [40, 44, 52, 15]],
+    )
 }
 
 /// Buttons, and the chosen one of a row of choices.
 pub fn key() -> [u8; 4] {
-    pick([200, 203, 210, 43], [255, 255, 255, 255])
+    styled(
+        [[38, 38, 38, 255], [232, 232, 232, 255]],
+        [[200, 203, 210, 43], [255, 255, 255, 255]],
+    )
+}
+
+/// What is written on the chosen one of a row of choices.
+pub fn on_chosen() -> [u8; 4] {
+    if settings::beacon() {
+        ink_on(text())
+    } else {
+        text()
+    }
 }
 
 /// The empty part of a slider and a switch that is off.
@@ -410,7 +474,7 @@ thread_local! {
 
 /// The picture painted for `key`, painting it the first time.
 pub fn remembered(key: String, paint: impl FnOnce() -> Canvas) -> Rc<Canvas> {
-    let key = format!("{key}-{}", density());
+    let key = format!("{key}-{}-{}", density(), settings::beacon());
     if let Some(picture) = PICTURES.with_borrow(|pictures| pictures.get(&key).cloned()) {
         return picture;
     }
@@ -575,7 +639,11 @@ impl Canvas {
         let (left, up) = (self.physical(x), self.physical(y));
         let width = self.physical(x + width) - left;
         let height = self.physical(y + height) - up;
-        self.filled((left, up, width, height), self.physical(radius), color);
+        self.filled(
+            (left, up, width, height),
+            self.physical(corner(radius)),
+            color,
+        );
     }
 
     /// `rounded` in pixels.
@@ -676,7 +744,7 @@ impl Canvas {
             self.physical(x + width) - left,
             self.physical(y + height) - top,
         );
-        let radius = self.physical(radius).min(width / 2).min(height / 2) as f32;
+        let radius = self.physical(corner(radius)).min(width / 2).min(height / 2) as f32;
         let (half_w, half_h) = (width as f32 / 2.0, height as f32 / 2.0);
         let (first, last) = self.rows();
         let inner = depth.map(|depth| radius as i32 + depth + 1);
@@ -770,6 +838,15 @@ impl Canvas {
     }
 
     /// Makes a rounded box transparent again.
+    /// Keeps the light of each pixel and drops its color.
+    pub fn grey(&mut self) {
+        for pixel in self.pixels.as_chunks_mut::<4>().0 {
+            let [r, g, b, _] = *pixel;
+            let light = (54 * u32::from(r) + 183 * u32::from(g) + 19 * u32::from(b)) >> 8;
+            pixel[..3].fill(light as u8);
+        }
+    }
+
     pub fn erase(&mut self, area: (i32, i32, i32, i32), radius: i32) {
         let mut hole = self.clone();
         hole.pixels.fill(0);
@@ -808,8 +885,8 @@ impl Canvas {
         if hovered {
             self.rounded(area, radius, soft());
         }
-        if settings::light() || contrast() {
-            self.ring(area, radius, 1, line());
+        if settings::beacon() || settings::light() || contrast() {
+            self.ring(area, radius, 1, edge());
         }
     }
 
@@ -829,6 +906,10 @@ impl Canvas {
 
     pub fn chosen(&mut self, area: (i32, i32, i32, i32)) {
         let (x, y, width, height) = area;
+        if settings::beacon() {
+            self.rounded(area, 0, text());
+            return;
+        }
         if settings::light() {
             self.glow((x, y + 1, width, height), 7, 3, shade(90));
         }
@@ -837,7 +918,9 @@ impl Canvas {
 
     /// A mark of the accent with its glow.
     pub fn lit(&mut self, area: (i32, i32, i32, i32), radius: i32) {
-        self.glow(area, radius, 7, halo());
+        if !settings::beacon() {
+            self.glow(area, radius, 7, halo());
+        }
         self.rounded(area, radius, accent());
     }
 
@@ -871,7 +954,13 @@ impl Canvas {
         if hovered {
             self.rounded(area, 12, soft());
         }
-        self.knob((x + 3 + (18.0 * on).round() as i32, y + 3, 18, 18));
+        let knob_area = (x + 3 + (18.0 * on).round() as i32, y + 3, 18, 18);
+        if settings::beacon() {
+            let color = if on > 0.5 { on_accent() } else { dim() };
+            self.rounded(knob_area, 0, color);
+        } else {
+            self.knob(knob_area);
+        }
     }
 
     pub fn knob(&mut self, area: (i32, i32, i32, i32)) {
@@ -976,7 +1065,11 @@ impl Canvas {
     }
 
     pub fn blit(&mut self, source: &Canvas, (x, y): (i32, i32), radius: i32) {
-        let (x, y, radius) = (self.physical(x), self.physical(y), self.physical(radius));
+        let (x, y, radius) = (
+            self.physical(x),
+            self.physical(y),
+            self.physical(corner(radius)),
+        );
         let radius_f = radius as f32;
         for row in self.within(y, source.height) {
             for column in 0..source.width {

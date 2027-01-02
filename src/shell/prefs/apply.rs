@@ -366,6 +366,7 @@ impl Lume {
             Menu::Input => return audio::set(Action::Default(Target::Microphone, value)),
             Menu::Program => return self.add_start(&value),
             Menu::Arguments => return self.edit_arguments(value),
+            Menu::Injection => return self.open_injection(&value),
             Menu::OfflineGame => return self.services.development.mark_game(value, true),
             Menu::Framegen => {
                 self.framegen_mark(&value, true);
@@ -429,7 +430,8 @@ impl Lume {
             | Menu::Shortcut
             | Menu::Framegen
             | Menu::OfflineGame
-            | Menu::Arguments => None,
+            | Menu::Arguments
+            | Menu::Injection => None,
         };
         if let Some(key) = key {
             prefs.stage(&key, value);
@@ -563,6 +565,7 @@ impl Lume {
             return;
         }
         self.advance_picker();
+        self.advance_injection();
         let capabilities = self.capabilities();
         let displays: Vec<(String, Vec<String>, String)> = self
             .outputs
@@ -611,7 +614,7 @@ impl Lume {
                     let look = themes::look(&content);
                     [
                         (name.clone(), look.picture),
-                        (name, wallpaper::drawn(look.wallpaper)),
+                        (name, wallpaper::drawn(look.wallpaper, look.beacon)),
                     ]
                 })
                 .collect();
@@ -632,6 +635,7 @@ impl Lume {
         match loaded {
             Loaded::Network(network) => prefs.cache.network = Some(network),
             Loaded::Bluetooth(bluetooth) => prefs.cache.bluetooth = Some(bluetooth),
+            Loaded::Injection(broken) => prefs.cache.broken = broken,
             Loaded::Screen {
                 monitors,
                 brightness,

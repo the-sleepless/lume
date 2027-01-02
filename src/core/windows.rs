@@ -153,7 +153,16 @@ impl Lume {
             "konsole" => "org.kde.konsole",
             other => other,
         };
-        self.app_command(id, &terminal).detach()?;
+        // The shortcut opens the application too, so it gets its libraries.
+        self.refresh_injection_refusals();
+        let line = crate::services::autoinject::preloaded(id, terminal.clone());
+        if line == terminal {
+            self.app_command(id, &terminal).detach()?;
+        } else {
+            let mut command = self.app_command(id, "sh");
+            command.args(["-c", &format!("exec {line}")]);
+            command.detach()?;
+        }
         self.expect_app(id);
         Ok(())
     }

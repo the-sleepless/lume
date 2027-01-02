@@ -2,6 +2,7 @@ pub mod appearance;
 pub mod apps;
 pub mod attempts;
 pub mod audio;
+pub mod autoinject;
 pub mod autostart;
 pub mod cast_stream;
 pub mod cleanup;

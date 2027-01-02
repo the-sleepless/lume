@@ -17,7 +17,8 @@ use crate::{
     core::framegen,
     core::tools::SECRET,
     services::{
-        apps,
+        apps::{self, SCREENSHOT_APP, SETTINGS_APP},
+        autoinject,
         development::{self, HELPER, Permission, Request, Ticket},
         process::installed,
     },
@@ -38,6 +39,8 @@ const LONGEST_AS_ROOT: usize = 60_000;
 const GDB: &str = "/usr/bin/gdb";
 /// The category of games, in `apps::CATEGORIES`.
 const GAMES: usize = 0;
+const PRIVATE: &str = "never into browsers, password managers or Lume itself";
+const ONLINE: &str = "only into games that the user marked as offline, in Settings > Developer";
 
 /// Programs that keep logins, by a part of their name.
 const BROWSERS: [&str; 13] = [
@@ -116,7 +119,13 @@ fn library_fits(path: &str) -> Result<(), String> {
 
 /// Whether a program must not get code of others: it keeps logins.
 fn keeps_logins(names: &str) -> bool {
-    let names = names.to_lowercase();
+    // Options name no program: mpv's `--player-operation-mode` is not Opera.
+    let names = names
+        .split(|c: char| c.is_whitespace() || c == '\0')
+        .filter(|word| !word.starts_with('-'))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
     SECRET
         .iter()
         .chain(&BROWSERS)
@@ -148,6 +157,40 @@ impl Lume {
         self.framegen_keys(app)
             .iter()
             .any(|key| marked.contains(key))
+    }
+
+    /// Why an installed application must not get a library, if it must not:
+    /// the same rules as for the assistants.
+    pub fn injection_refusal(&self, id: &str, exec: &str) -> Result<(), &'static str> {
+        let bare = autoinject::bare(id);
+        let names = format!("{id} {exec}");
+        if id == SETTINGS_APP || id == SCREENSHOT_APP || keeps_logins(&names) {
+            return Err(PRIVATE);
+        }
+        if names.contains("flatpak") {
+            return Err("A sandboxed application cannot use a library of the system");
+        }
+        if self.is_game(bare, &names) && !self.is_offline_game(bare) {
+            return Err(ONLINE);
+        }
+        Ok(())
+    }
+
+    /// Tells the launcher which of the listed applications get no library.
+    pub fn refresh_injection_refusals(&self) {
+        let blocked = autoinject::libraries()
+            .into_iter()
+            .map(|(app, _)| app)
+            .chain(autoinject::system().into_iter().map(|(app, _)| app))
+            .filter(|app| {
+                let file = format!("{app}.desktop");
+                apps::list()
+                    .iter()
+                    .find(|entry| entry.id == file)
+                    .is_none_or(|entry| self.injection_refusal(&entry.id, &entry.exec).is_err())
+            })
+            .collect();
+        autoinject::set_blocked(blocked);
     }
 
     /// Runs what was accepted. The answer comes from a thread.
@@ -208,8 +251,6 @@ impl Lume {
     }
 
     fn injection(&mut self, request: &Request) -> Result<Run, String> {
-        let private = "never into browsers, password managers or Lume itself";
-        let online = "only into games that the user marked as offline, in Settings > Developer";
         let library = request.arguments["library"].as_str().unwrap_or_default();
         library_fits(library)?;
         if let Some(app) = request.arguments["app"].as_str() {
@@ -222,10 +263,10 @@ impl Lume {
             let bare = id.trim_end_matches(".desktop").to_string();
             let names = format!("{id} {exec}");
             if keeps_logins(&names) {
-                return Err(private.into());
+                return Err(PRIVATE.into());
             }
             if self.is_game(&bare, &names) && !self.is_offline_game(&bare) {
-                return Err(online.into());
+                return Err(ONLINE.into());
             }
             // Detached, so that the application does not end with this command.
             let mut run = self.app_command(&bare, "env");
@@ -255,10 +296,10 @@ impl Lume {
             read("cmdline").unwrap_or_default()
         );
         if pid as u32 == std::process::id() || keeps_logins(&names) || self.owns_settings(&window) {
-            return Err(private.into());
+            return Err(PRIVATE.into());
         }
         if self.is_game(&app, &names) && !self.is_offline_game(&app) {
-            return Err(online.into());
+            return Err(ONLINE.into());
         }
         if !installed("gdb") {
             return Err(
@@ -495,5 +536,9 @@ mod tests {
             assert!(keeps_logins(name), "{name}");
         }
         assert!(!keeps_logins("org.kde.dolphin dolphin"));
+        assert!(!keeps_logins(
+            "mpv.desktop mpv --player-operation-mode=pseudo-gui --"
+        ));
+        assert!(keeps_logins("app.desktop /usr/bin/opera --new-window"));
     }
 }

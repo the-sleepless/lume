@@ -42,6 +42,8 @@ impl View<'_> {
             Control::Value(value) => self.width(value).min(width - 230),
             Control::Progress(_) => PROGRESS,
             Control::Switch(..) => 42,
+            Control::Library(..) => 220,
+            Control::Shipped(..) => 120,
             Control::Toggle(_, _, remove) => 42 + if remove.is_some() { 112 } else { 0 },
             Control::Field(..) => 360,
             Control::Accents(setting, _) => setting.options.len() as i32 * SWATCH - 8,
@@ -54,6 +56,7 @@ impl View<'_> {
             Control::Heading
             | Control::Note
             | Control::Themes
+            | Control::Tabs(_)
             | Control::Wallpapers(_)
             | Control::Keyboard(_) => None,
             Control::Shortcut(..) | Control::AppShortcut(..) | Control::GlobalShortcut(..) => {
@@ -152,6 +155,8 @@ impl View<'_> {
             Control::Switch(on, act) => {
                 self.switch(right - 42, middle - 12, (&item.title, on), act)
             }
+            Control::Library(active, remove) => self.library(active, remove, right, middle),
+            Control::Shipped(loads) => self.shipped(loads, right, middle),
             Control::Toggle(on, act, remove) => {
                 self.switch(right - 42, middle - 12, (&item.title, on), act);
                 if let Some(remove) = remove {
@@ -214,6 +219,7 @@ impl View<'_> {
     fn plain_row(&mut self, item: &Row, x: i32, y: i32, width: i32, shift: i32) -> Option<i32> {
         let right = x + width;
         match item.control {
+            Control::Tabs(system) => Some(self.injection_tabs(system, x, y)),
             Control::Heading => {
                 self.title(&item.title, BODY, x, y + 25, right);
                 Some(38)
@@ -294,7 +300,7 @@ impl View<'_> {
             if let Some(font) = font {
                 let label = theme::text_width(Some(font), name);
                 let at = (area.0 + (span - label) / 2, area.1 + 19);
-                let color = if chosen { text() } else { dim() };
+                let color = if chosen { theme::on_chosen() } else { dim() };
                 self.canvas.text(font, name, at, area.0 + span, color);
             }
             self.hit(area, act);
@@ -415,8 +421,11 @@ impl View<'_> {
         hue: &'static Setting,
         (left, middle): (i32, i32),
     ) {
-        for option in 0..accent_setting.options.len() {
-            let at = left + option as i32 * SWATCH;
+        let mut order: Vec<usize> = (0..accent_setting.options.len()).collect();
+        // The accent of the default look comes first.
+        order.sort_by_key(|&option| option != settings::WHITE_ACCENT);
+        for (place, option) in order.into_iter().enumerate() {
+            let at = left + place as i32 * SWATCH;
             let act = Act::Set(index_of(accent_setting), option);
             let around = |by: i32| (at + 2 - by, middle - 12 - by, 24 + by * 2, 24 + by * 2);
             if self.value(accent_setting) == option {
@@ -447,7 +456,7 @@ impl View<'_> {
             if self.canvas.shows(y + 52, tall) {
                 let preview =
                     theme::remembered(format!("wallpaper-{option}-{each}x{tall}"), || {
-                        wallpaper::draw(each, tall, option as usize)
+                        wallpaper::draw(each, tall, option as usize, settings::beacon())
                     });
                 self.canvas.blit(&preview, (at, y + 52), 10);
             }
@@ -574,7 +583,7 @@ impl View<'_> {
             return;
         }
         let look = themes::look(content);
-        let drawn = wallpaper::drawn(look.wallpaper);
+        let drawn = wallpaper::drawn(look.wallpaper, look.beacon);
         let thumbnails = self.thumbnails;
         let ready = |path: &str| thumbnails.get(path).filter(|pixels| !pixels.is_empty());
         let chosen = ready(&look.picture);
@@ -593,7 +602,17 @@ impl View<'_> {
                 preview.image(pixels, wallpaper::THUMBNAIL, (0, 0, width, height));
             }
             let accent = theme::accent_of(look.accent, look.hue);
-            let (surface, side, ink) = if look.light {
+            let (surface, side, ink) = if look.beacon {
+                if look.light {
+                    (
+                        [255, 255, 255, 255],
+                        [242, 242, 242, 255],
+                        [26, 26, 26, 150],
+                    )
+                } else {
+                    ([0, 0, 0, 255], [10, 10, 10, 255], [217, 217, 217, 140])
+                }
+            } else if look.light {
                 (
                     [238, 242, 243, 244],
                     [220, 229, 232, 255],

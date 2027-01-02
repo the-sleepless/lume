@@ -28,6 +28,7 @@ mod connections;
 mod desktop_pages;
 mod device_pages;
 mod framegen_pages;
+mod inject_view;
 mod model;
 mod system_pages;
 mod toast;
@@ -38,6 +39,7 @@ use connections::*;
 use desktop_pages::*;
 use device_pages::*;
 use framegen_pages::*;
+use inject_view::*;
 use model::*;
 use system_pages::*;
 pub use toast::*;
@@ -93,6 +95,7 @@ const SECTIONS: [(&str, &[usize]); 5] = [
             page::ACCESSIBILITY,
             page::UPDATES,
             page::DEVELOPMENT,
+            page::INJECTION,
             page::ABOUT,
         ],
     ),
@@ -108,7 +111,7 @@ fn sidebar_rows(height: i32) -> (i32, i32) {
     if step(HEADER) >= 22 {
         (HEADER, step(HEADER).min(PAGE_ROW))
     } else {
-        (7, step(7).clamp(16, PAGE_ROW))
+        (4, step(4).clamp(16, PAGE_ROW))
     }
 }
 
@@ -121,6 +124,7 @@ fn rows(page: usize, prefs: &Prefs, status: &Status, screen: &str) -> Vec<Row> {
         page::FRAMEGEN => framegen_rows(prefs, screen),
         page::UPDATES => update_rows(prefs),
         page::DEVELOPMENT => development_rows(prefs),
+        page::INJECTION => injection_rows(prefs),
         page::ACCESSIBILITY => accessibility_rows(),
         page::SCREENSHOT => screenshot_rows(prefs),
         page::EFFECTS => effects_rows(prefs),
@@ -378,7 +382,8 @@ pub fn paint(
             | Menu::Shortcut
             | Menu::Framegen
             | Menu::OfflineGame
-            | Menu::Arguments => Vec::new(),
+            | Menu::Arguments
+            | Menu::Injection => Vec::new(),
             Menu::FramegenFps => vec![prefs.read(settings::FRAMEGEN_FPS_KIND.key)],
             Menu::FramegenQuality => vec![prefs.read(settings::FRAMEGEN_QUALITY.key)],
             Menu::Output => vec![status.sound.output.clone()],
@@ -450,6 +455,10 @@ pub fn paint(
         if let Some(dropdown) = &mut prefs.dropdown {
             dropdown.rows = visible as usize;
         }
+    }
+
+    if let Some(dialog) = &mut prefs.inject {
+        view.injection_window(dialog, (width, height));
     }
 
     if prefs.dropdown.is_some() {

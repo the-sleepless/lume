@@ -147,7 +147,9 @@ impl Lume {
         let Some(prefs) = self.prefs() else {
             return;
         };
-        if let Some(dropdown) = &mut prefs.dropdown {
+        if let Some(dialog) = &mut prefs.inject {
+            dialog.wheel(pixels < 0.0);
+        } else if let Some(dropdown) = &mut prefs.dropdown {
             let last = dropdown.matches().len().saturating_sub(dropdown.rows);
             let step = if pixels > 0.0 { 3 } else { -3 };
             dropdown.first = dropdown.first.saturating_add_signed(step).min(last);
@@ -206,6 +208,10 @@ impl Lume {
                     self.after_edit(edit);
                 }
             }
+            return;
+        }
+        if prefs.inject.is_some() && key == Keysym::Escape {
+            self.click_prefs(Act::InjectCancel, (0.0, 0.0).into());
             return;
         }
         if self.navigate(key, mods) {

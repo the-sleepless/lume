@@ -60,7 +60,18 @@ impl Setting {
 }
 
 const THEMES: &[&str] = &["Dark", "Light", "Automatic"];
-const ACCENT_NAMES: &[&str] = &["Blue-purple", "Purple", "Blue", "Green", "Pink", "Custom"];
+const STYLES: &[&str] = &["Beacon", "Graphite"];
+const ACCENT_NAMES: &[&str] = &[
+    "Blue-purple",
+    "Purple",
+    "Blue",
+    "Green",
+    "Pink",
+    "Custom",
+    "White",
+];
+/// The accent the default look is drawn with.
+pub const WHITE_ACCENT: usize = 6;
 const WALLPAPERS: &[&str] = &["Night", "Dawn", "Gradient"];
 const CLOCKS: &[&str] = &["24-hour", "12-hour", "Automatic"];
 const DATES: &[&str] = &[
@@ -73,7 +84,8 @@ const DATES: &[&str] = &[
 ];
 
 pub static THEME: Setting = Setting::choice("theme", 0, THEMES);
-pub static ACCENT: Setting = Setting::choice("accent", 0, ACCENT_NAMES);
+pub static STYLE: Setting = Setting::choice("style", 0, STYLES);
+pub static ACCENT: Setting = Setting::choice("accent", WHITE_ACCENT, ACCENT_NAMES);
 pub static HUE: Setting = Setting::range("hue", 250, 0, 359, 1);
 pub static WALLPAPER: Setting = Setting::choice("wallpaper", 0, WALLPAPERS);
 pub static CLOCK: Setting = Setting::choice("clock", 2, CLOCKS);
@@ -241,7 +253,7 @@ pub static MENU_VIEW: Setting = Setting::choice("menu-view", 0, &["List", "Grid"
 pub static MENU_PLACE: Setting = Setting::choice("menu-place", 0, &["At the button", "Centered"]);
 pub static MENU_NEW: Setting = Setting::choice("menu-new-apps", 1, &["No", "Yes"]);
 
-pub const ALL: [&Setting; 93] = [
+pub const ALL: [&Setting; 94] = [
     &UPDATES,
     &DEVELOPMENT,
     &DEV_SERVER,
@@ -296,6 +308,7 @@ pub const ALL: [&Setting; 93] = [
     &SHADOWS,
     &ACCESSIBLE,
     &CONTRAST,
+    &STYLE,
     &THEME,
     &ACCENT,
     &HUE,
@@ -494,6 +507,11 @@ pub fn light() -> bool {
         2 => !night_hours(),
         _ => false,
     }
+}
+
+/// The default look: black, greys and white with square corners.
+pub fn beacon() -> bool {
+    STYLE.get() == 0
 }
 
 pub fn night() -> bool {

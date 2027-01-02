@@ -381,13 +381,14 @@ impl Lume {
             settings::light(),
             settings::night(),
             theme::density().to_bits(),
+            settings::beacon(),
         );
         if look != self.look {
             self.look = look;
             self.refresh_look();
         }
         if self.environment_watcher.is_some() {
-            appearance::sync(settings::light());
+            appearance::sync(settings::beacon(), settings::light());
         }
         self.lock_timers();
         self.refresh_pointer();
@@ -620,7 +621,7 @@ impl Lume {
             let (start, end) = (zoomed(start), zoomed(end));
             Rectangle::new(start, (end.x - start.x, end.y - start.y).into())
         };
-        let radius = (crate::shell::decor::RADIUS as f64 * scale * zoom.x) as f32;
+        let radius = (theme::corner(crate::shell::decor::RADIUS) as f64 * scale * zoom.x) as f32;
         let mut elements: Vec<Element> = surfaces
             .into_iter()
             .enumerate()
@@ -731,7 +732,7 @@ impl Lume {
         .into_iter()
         .map(|element| {
             let rescale = |element| RescaleRenderElement::from_element(element, origin, factor);
-            let radius = (radius as f64 * scale) as f32;
+            let radius = (theme::corner(radius) as f64 * scale) as f32;
             match Rounded::new(element, rescale, corners, frame, radius) {
                 Ok(rounded) => Element::Rounded(rounded),
                 Err(element) => Element::Window(*element),
@@ -1019,8 +1020,13 @@ impl Lume {
             }
             return Ok(elements);
         }
-        let plain = settings::CONTRAST.get() == 1;
-        let (top, bottom, mut sheen): ([f32; 3], [f32; 3], [f32; 4]) = if settings::light() {
+        // The default look has no glass: flat surfaces ended by a line.
+        let beacon = settings::beacon();
+        let plain = beacon || settings::CONTRAST.get() == 1;
+        let (top, bottom, mut sheen): ([f32; 3], [f32; 3], [f32; 4]) = if beacon {
+            let flat = if settings::light() { 0.95 } else { 0.0 };
+            ([flat; 3], [flat; 3], [0.0; 4])
+        } else if settings::light() {
             (
                 [0.973, 0.973, 0.976],
                 [0.953, 0.953, 0.957],
@@ -1340,7 +1346,10 @@ impl Lume {
                             ),
                             Uniform::new("u_size", [pixels.size.w as f32, pixels.size.h as f32]),
                             Uniform::new("u_half", [0.5 / width, 0.5 / height]),
-                            Uniform::new("u_radius", radius * zoom as f32),
+                            Uniform::new(
+                                "u_radius",
+                                if beacon { 0.0 } else { radius * zoom as f32 },
+                            ),
                             Uniform::new("u_line", (zoom as f32).round().max(1.0)),
                             Uniform::new("u_top", top),
                             Uniform::new("u_bottom", bottom),

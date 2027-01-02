@@ -2,16 +2,27 @@ use std::{fs, path::PathBuf};
 
 use crate::services::settings;
 
-pub const BUILTIN: [(&str, &str); 3] = [
-    ("Night", "theme=0\naccent=0\nwallpaper=0\nwallpaper-image="),
+pub const BUILTIN: [(&str, &str); 4] = [
+    (
+        "Beacon",
+        "style=0\ntheme=0\naccent=6\nwallpaper=0\nwallpaper-image=",
+    ),
+    (
+        "Night",
+        "style=1\ntheme=0\naccent=0\nwallpaper=0\nwallpaper-image=",
+    ),
     (
         "Daybreak",
-        "theme=1\naccent=4\nwallpaper=1\nwallpaper-image=",
+        "style=1\ntheme=1\naccent=4\nwallpaper=1\nwallpaper-image=",
     ),
-    ("Deep", "theme=0\naccent=1\nwallpaper=2\nwallpaper-image="),
+    (
+        "Deep",
+        "style=1\ntheme=0\naccent=1\nwallpaper=2\nwallpaper-image=",
+    ),
 ];
 
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 10] = [
+    "style",
     "theme",
     "accent",
     "hue",
@@ -82,6 +93,7 @@ pub fn delete(name: &str) -> std::io::Result<()> {
 }
 
 pub struct Look {
+    pub beacon: bool,
     pub light: bool,
     pub accent: usize,
     pub hue: i32,
@@ -99,6 +111,8 @@ pub fn look(content: &str) -> Look {
     };
     let number = |key: &str| value(key).and_then(|value| value.parse::<i32>().ok());
     Look {
+        // Themes saved before there were styles were made for Graphite.
+        beacon: number("style") == Some(0),
         light: match number("theme") {
             Some(2) => settings::light(),
             theme => theme == Some(1),
@@ -147,8 +161,12 @@ pub fn current(contents: &[(String, String, bool)]) -> Option<usize> {
 }
 
 pub fn entries(content: &str) -> Vec<(String, String)> {
-    content
-        .lines()
+    // Themes saved before there were styles were made for Graphite.
+    let older = !content.lines().any(|line| line.starts_with("style="));
+    older
+        .then_some("style=1")
+        .into_iter()
+        .chain(content.lines())
         .filter_map(|line| line.split_once('='))
         .filter(|(key, value)| {
             TEXT_KEYS.contains(key) || (KEYS.contains(key) && value.parse::<usize>().is_ok())

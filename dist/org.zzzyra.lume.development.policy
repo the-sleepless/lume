@@ -127,4 +127,56 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">forget-game</annotate>
   </action>
+  <action id="org.zzzyra.lume.development.library-on">
+    <description>Auto inject: library-on</description>
+    <message>The administrator password is needed to turn on Auto inject, which runs a library of yours inside applications</message>
+    <message xml:lang="pt_BR">A senha de administrador é necessária para ligar a injeção automática, que roda uma biblioteca sua dentro de aplicativos</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para activar la inyección automática, que ejecuta una biblioteca suya dentro de las aplicaciones</message>
+    <message xml:lang="fr">Le mot de passe administrateur est nécessaire pour activer l'injection automatique, qui exécute votre bibliothèque dans des applications</message>
+    <message xml:lang="de">Das Administratorpasswort wird benötigt, um die automatische Injektion zu aktivieren, die eine Bibliothek von Ihnen in Anwendungen ausführt</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">library-on</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.library">
+    <description>Auto inject: library</description>
+    <message>The administrator password is needed to load this library into an application every time it opens</message>
+    <message xml:lang="pt_BR">A senha de administrador é necessária para carregar esta biblioteca num aplicativo toda vez que ele abrir</message>
+    <message xml:lang="es">Se necesita la contraseña de administrador para cargar esta biblioteca en una aplicación cada vez que se abra</message>
+    <message xml:lang="fr">Le mot de passe administrateur est nécessaire pour charger cette bibliothèque dans une application à chaque ouverture</message>
+    <message xml:lang="de">Das Administratorpasswort wird benötigt, um diese Bibliothek bei jedem Start in eine Anwendung zu laden</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">library</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.library-off">
+    <description>Auto inject: library-off</description>
+    <message>Turning Auto inject off needs no password</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">library-off</annotate>
+  </action>
+  <action id="org.zzzyra.lume.development.library-forget">
+    <description>Auto inject: library-forget</description>
+    <message>Lume removes a library</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/lume/development</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">library-forget</annotate>
+  </action>
 </policyconfig>

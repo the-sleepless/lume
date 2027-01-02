@@ -299,7 +299,7 @@ impl<'a> Painter<'a> {
         }
         for ((label, action, chosen), slot) in options.iter().zip(slots) {
             if *chosen {
-                self.strong(label, slot, text());
+                self.strong(label, slot, theme::on_chosen());
             } else {
                 if self.hover == Some(*action) {
                     self.canvas.rounded(slot, 7, soft());

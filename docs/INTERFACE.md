@@ -10,23 +10,24 @@ How the desktop is used and customized. KDE Plasma is the reference for what a u
 
 ## Visual design
 
-Neutral graphite surfaces and one warm light. New screens follow these rules; colors live in `shell::theme`.
+Two styles, each dark and light (Settings > Appearance: Style, Mode). **Beacon** is the default: black, greys and white, square 1px lines, flat surfaces, Noto Sans, a grey lighthouse. **Graphite** is the neutral graphite with one warm light, rounded, in Overpass. New screens follow these rules; colors live in `shell::theme`.
 
-| Role (`theme` name) | Dark | Light |
+| Role (`theme` name) | Beacon dark / light | Graphite dark / light |
 | --- | --- | --- |
-| Settings page (`ground`) | `#111214` | `#FFFFFF` |
-| Bars, title bars, sidebar (`surface`) | `#1A1B1E` | `#F2F2F4` |
-| Cards (`raised`) | `#24262A` | `#F7F7F8` |
-| Text (`text`) | `#ECEDEF` | `#1E2024` |
-| Secondary text (`dim`) | `#A2A6AD` | `#5C6068` |
-| Default accent (`accent`) | `#F0B35B` | `#CC8218` |
-| Errors, irreversible (`alarm`) | `#F28472` | `#B93A27` |
+| Settings page (`ground`) | `#000000` / `#FFFFFF` | `#111214` / `#FFFFFF` |
+| Bars, title bars, sidebar (`surface`) | `#0A0A0A` / `#F2F2F2` | `#1A1B1E` / `#F2F2F4` |
+| Cards (`raised`) | `#0A0A0A` / `#F7F7F7` | `#24262A` / `#F7F7F8` |
+| Text (`text`) | `#D9D9D9` / `#1A1A1A` | `#ECEDEF` / `#1E2024` |
+| Secondary text (`dim`) | `#8C8C8C` / `#5E5E5E` | `#A2A6AD` / `#5C6068` |
+| Default accent (`accent`) | white / near black | amber |
+| Errors, irreversible (`alarm`) | `#F28472` / `#B93A27` | the same |
 
-- The accent only marks what is on and where the user is (`accent`, `fill`, `accent_text`, `on_accent`). A choice among options is neutral (`Canvas::track`, `Canvas::chosen`).
+- Corners go through `theme::corner`: `Canvas` squares every shape in Beacon, so code keeps asking for its radius.
+- The accent only marks what is on and where the user is (`accent`, `fill`, `accent_text`, `on_accent`). A choice among options is neutral (`Canvas::track`, `Canvas::chosen`); text on the chosen one is `on_chosen`.
 - A selected row uses `Canvas::selected` (wash and lamp mark), not a filled block.
 - The interface draws its own icons (`shell::glyphs`); the icon theme is only for applications. Its own icons are drawn in the text color; application and tray icons keep their colors, and an application has the same icon in every place. The menu button is a waning moon in the accent color on every panel.
-- Windows have 12 px corners, square when maximized, snapped or full screen.
-- Text sizes: caption 12.5, body 14, page title 23. Overpass; semibold for titles and what is chosen, light for the lock clock.
+- Windows have 12 px corners in Graphite, square in Beacon and when maximized, snapped or full screen.
+- Text sizes: caption 12.5, body 14, page title 23. Bold (Beacon) or semibold for titles and what is chosen, light for the lock clock.
 - Related rows share a card with dividers. Controls align right; drop-downs and sliders are 224 wide.
 - Gradients are only for the wallpaper and the wash behind the lock screen.
 

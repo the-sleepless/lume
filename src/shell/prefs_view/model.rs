@@ -22,6 +22,12 @@ pub(super) enum Control {
     Wallpapers(&'static Setting),
     Picture(&'static str, String),
     Blocked,
+    /// Whether the library loads, and what removes it.
+    Library(bool, Act),
+    /// The two tabs of "Auto inject"; true shows the second.
+    Tabs(bool),
+    /// A library of the system, which nothing changes: whether it loads.
+    Shipped(bool),
     Themes,
     Keyboard(Vec<Vec<String>>),
     Level(Target, Level),

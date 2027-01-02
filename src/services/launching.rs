@@ -15,7 +15,7 @@ use std::{
 
 use crate::services::{
     apps::{self, App},
-    dirs, launchers,
+    autoinject, dirs, launchers,
     process::find,
     settings,
     sync::lock,
@@ -90,6 +90,11 @@ fn inserted(exec: &str, arguments: &str) -> String {
 
 /// The command that opens the application, with what the user adds to it.
 pub fn command(id: &str, exec: &str) -> String {
+    autoinject::preloaded(id, with_arguments(id, exec))
+}
+
+/// The command with the user's arguments, and no library.
+pub fn with_arguments(id: &str, exec: &str) -> String {
     inserted(exec, &arguments(id, exec))
 }
 
@@ -232,7 +237,10 @@ pub fn publish(installed: &[App]) -> io::Result<()> {
             let changed = installed
                 .iter()
                 .find(|app| app.id == id)
-                .is_some_and(|app| !arguments(&id, &launchers::command_line(&app.exec)).is_empty());
+                .is_some_and(|app| {
+                    let exec = launchers::command_line(&app.exec);
+                    command(&id, &exec) != exec
+                });
             if !hidden && !changed {
                 continue;
             }

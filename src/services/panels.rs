@@ -146,7 +146,8 @@ pub fn defaults() -> Vec<Spec> {
             ..blank(1)
         },
         Spec {
-            items: list(&["menu", "files", "monitor", "settings", "tasks"]),
+            visibility: 2,
+            items: list(&["menu", "settings", "files", "terminal", "tasks"]),
             ..blank(2)
         },
     ]

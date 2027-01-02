@@ -2,7 +2,7 @@ use crate::core::wake::wake;
 use crate::i18n;
 use crate::services::userdirs;
 use std::{
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc,
     thread,
@@ -36,8 +36,24 @@ pub fn allowed(path: &str, extensions: &[&str]) -> bool {
             .is_some_and(|found| extensions.iter().any(|one| found.eq_ignore_ascii_case(one)))
 }
 
+/// A dialog for a shared library, whose name can end in a version.
+pub fn open_library(dialog: Command) -> Result<Choice, String> {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+    choose(
+        dialog,
+        "Choose a library",
+        home.into(),
+        i18n::fill("Libraries ({})", &["*.so *.so.*"]),
+        |path| {
+            let path = Path::new(path);
+            path.is_absolute() && path.is_file()
+        },
+        "That is not a file",
+    )
+}
+
 pub fn open(
-    mut dialog: Command,
+    dialog: Command,
     title: &str,
     extensions: &'static [&'static str],
 ) -> Result<Choice, String> {
@@ -48,10 +64,28 @@ pub fn open(
     } else {
         home.into()
     };
+    choose(
+        dialog,
+        title,
+        start,
+        filter(extensions),
+        move |path| allowed(path, extensions),
+        "That file is not a supported image",
+    )
+}
+
+fn choose(
+    mut dialog: Command,
+    title: &str,
+    start: PathBuf,
+    filter: String,
+    accepts: impl Fn(&str) -> bool + Send + 'static,
+    refusal: &'static str,
+) -> Result<Choice, String> {
     let child = dialog
         .args(["--title", i18n::tr(title), "--getopenfilename"])
         .arg(start)
-        .arg(filter(extensions))
+        .arg(filter)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
@@ -66,10 +100,10 @@ pub fn open(
         if !output.status.success() || path.is_empty() {
             return;
         }
-        let result = if allowed(path, extensions) && !path.contains('\n') {
+        let result = if accepts(path) && !path.contains('\n') {
             Ok(path.to_string())
         } else {
-            Err("That file is not a supported image".to_string())
+            Err(refusal.to_string())
         };
         let _ = sender.send(result);
         wake();

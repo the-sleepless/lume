@@ -18,7 +18,7 @@ impl Lume {
             Err(error) => eprintln!("the next session may see this one: {error}"),
         }
         appearance::remember();
-        appearance::sync(settings::light());
+        appearance::sync(settings::beacon(), settings::light());
         let mut command = self.client_command("sh");
         command.args([
             "-c",
@@ -74,6 +74,7 @@ impl Lume {
     /// Writes again how applications open for the programs that are not Lume.
     /// Reading the applications' programs takes a while, so in a thread.
     pub fn publish_launching(&self) {
+        self.refresh_injection_refusals();
         if settings::ACCESSIBLE.get() != 0 {
             self.services.elements.listen();
         }

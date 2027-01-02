@@ -8,24 +8,36 @@ use std::{
 };
 
 use crate::core::wake::wake;
+use crate::services::settings;
 use cosmic_text::{
     Align, Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, Metrics, Shaping,
     SwashCache, SwashContent, Weight, Wrap,
     fontdb::{Database, Source},
 };
 
-const REGULAR: [&str; 2] = [
-    "/usr/share/fonts/TTF/overpass-regular.ttf",
-    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+/// Regular, strong and thin of each style: the default look is set in Noto
+/// Sans, Graphite in Overpass, with Noto when it is missing.
+const BEACON: [&[&str]; 3] = [
+    &["/usr/share/fonts/noto/NotoSans-Regular.ttf"],
+    &["/usr/share/fonts/noto/NotoSans-Bold.ttf"],
+    &["/usr/share/fonts/noto/NotoSans-Light.ttf"],
 ];
-const STRONG: [&str; 2] = [
-    "/usr/share/fonts/TTF/overpass-semibold.ttf",
-    "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+const GRAPHITE: [&[&str]; 3] = [
+    &[
+        "/usr/share/fonts/TTF/overpass-regular.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+    ],
+    &[
+        "/usr/share/fonts/TTF/overpass-semibold.ttf",
+        "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+    ],
+    &[
+        "/usr/share/fonts/TTF/overpass-light.ttf",
+        "/usr/share/fonts/noto/NotoSans-Light.ttf",
+    ],
 ];
-const THIN: [&str; 2] = [
-    "/usr/share/fonts/TTF/overpass-light.ttf",
-    "/usr/share/fonts/noto/NotoSans-Light.ttf",
-];
+const STRONG: usize = 1;
+const THIN: usize = 2;
 
 /// Shaped lines kept, several pages of text.
 const SHAPED: usize = 4096;
@@ -46,9 +58,9 @@ type Face = (Arc<str>, Weight);
 #[derive(Clone)]
 pub struct Font {
     engine: Rc<RefCell<Engine>>,
-    face: Face,
-    strong: Face,
-    thin: Face,
+    /// The faces of each style, so that changing it needs no reload.
+    faces: Rc<[[Face; 3]; 2]>,
+    weight: usize,
 }
 
 fn locale() -> String {
@@ -60,8 +72,8 @@ fn locale() -> String {
         .unwrap_or_else(|| "en-US".into())
 }
 
-fn add(database: &mut Database, paths: [&str; 2]) -> Option<Face> {
-    paths.into_iter().find_map(|path| {
+fn add(database: &mut Database, paths: &[&str]) -> Option<Face> {
+    paths.iter().find_map(|&path| {
         let data = std::fs::read(path)
             .map_err(|error| eprintln!("font {path} unavailable: {error}"))
             .ok()?;
@@ -79,9 +91,19 @@ fn add(database: &mut Database, paths: [&str; 2]) -> Option<Face> {
 /// that login does not wait for it.
 pub fn load() -> Option<Font> {
     let mut database = Database::new();
-    let face = add(&mut database, REGULAR)?;
-    let strong = add(&mut database, STRONG).unwrap_or_else(|| face.clone());
-    let thin = add(&mut database, THIN).unwrap_or_else(|| face.clone());
+    let mut style = |paths: [&[&str]; 3]| {
+        let face = add(&mut database, paths[0])?;
+        let strong = add(&mut database, paths[1]).unwrap_or_else(|| face.clone());
+        let thin = add(&mut database, paths[2]).unwrap_or_else(|| face.clone());
+        Some([face, strong, thin])
+    };
+    let beacon = style(BEACON);
+    let graphite = style(GRAPHITE);
+    let faces = match (beacon, graphite) {
+        (Some(beacon), Some(graphite)) => [beacon, graphite],
+        (Some(one), None) | (None, Some(one)) => [one.clone(), one],
+        (None, None) => return None,
+    };
     let mut full = database.clone();
     let (send, receive) = mpsc::channel();
     thread::spawn(move || {
@@ -98,17 +120,20 @@ pub fn load() -> Option<Font> {
     }));
     Some(Font {
         engine,
-        face,
-        strong,
-        thin,
+        faces: Rc::new(faces),
+        weight: 0,
     })
 }
 
 impl Font {
+    fn face(&self) -> &Face {
+        &self.faces[usize::from(!settings::beacon())][self.weight]
+    }
+
     /// For titles, names and what is chosen.
     pub fn strong(&self) -> Self {
         Self {
-            face: self.strong.clone(),
+            weight: STRONG,
             ..self.clone()
         }
     }
@@ -116,7 +141,7 @@ impl Font {
     /// For very large text, such as the clock of the lock screen.
     pub fn thin(&self) -> Self {
         Self {
-            face: self.thin.clone(),
+            weight: THIN,
             ..self.clone()
         }
     }
@@ -146,8 +171,8 @@ impl Font {
     ) -> Rc<Buffer> {
         let key = (
             text.to_string(),
-            self.face.0.clone(),
-            self.face.1.0,
+            self.face().0.clone(),
+            self.face().1.0,
             size.to_bits(),
             width.map(f32::to_bits),
             wrap == Wrap::None,
@@ -162,8 +187,8 @@ impl Font {
         }
         buffer.set_size(width, None);
         let attrs = Attrs::new()
-            .family(Family::Name(&self.face.0))
-            .weight(self.face.1);
+            .family(Family::Name(&self.face().0))
+            .weight(self.face().1);
         buffer.set_text(text, &attrs, Shaping::Advanced, Some(Align::Left));
         buffer.shape_until_scroll(system, false);
         if shaped.len() >= SHAPED {

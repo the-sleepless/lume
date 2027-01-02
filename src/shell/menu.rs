@@ -879,6 +879,7 @@ impl Lume {
     /// Runs `exec` as the application with the desktop file `id`, with what
     /// the user adds to how it opens.
     pub fn launch_exec(&mut self, id: &str, exec: &str, terminal: bool) {
+        self.refresh_injection_refusals();
         let exec = launching::command(id, exec);
         let id = id.trim_end_matches(".desktop");
         let mut command = if terminal {

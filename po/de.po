@@ -2684,3 +2684,213 @@ msgstr "z. B. --disable-gpu"
 
 msgid "e.g. --incognito"
 msgstr "z. B. --incognito"
+
+msgid "Style"
+msgstr "Stil"
+
+msgid "Beacon is the Lume default"
+msgstr "Beacon ist der Standardstil von Lume"
+
+msgid "Beacon"
+msgstr "Beacon"
+
+msgid "Graphite"
+msgstr "Graphite"
+
+msgid "Auto inject"
+msgstr "Automatische Injektion"
+
+msgid "Loads a library into an application every time it opens."
+msgstr "Lädt bei jedem Start eine Bibliothek in eine Anwendung."
+
+msgid "Auto inject .so"
+msgstr ".so automatisch injizieren"
+
+msgid "Asks for the administrator password to turn on"
+msgstr "Zum Einschalten wird das Administratorpasswort verlangt"
+
+msgid "Applications with a library"
+msgstr "Anwendungen mit Bibliothek"
+
+msgid "Application"
+msgstr "Anwendung"
+
+msgid "Choose an application…"
+msgstr "Anwendung wählen…"
+
+msgid "Active"
+msgstr "Aktiv"
+
+msgid "Failed"
+msgstr "Fehlgeschlagen"
+
+msgid "No library chosen"
+msgstr "Keine Bibliothek gewählt"
+
+msgid "Choose the .so library that the application loads when it opens."
+msgstr "Wählen Sie die .so-Bibliothek, die die Anwendung beim Start lädt."
+
+msgid "This cannot be applied"
+msgstr "Kann nicht angewendet werden"
+
+msgid "Compatible, you can apply"
+msgstr "Kompatibel, kann angewendet werden"
+
+msgid "Apply stays blocked until the check ends."
+msgstr "Anwenden bleibt gesperrt, bis die Prüfung endet."
+
+msgid "The library will load when the application opens"
+msgstr "Die Bibliothek wird beim Start der Anwendung geladen"
+
+msgid "The library was not saved"
+msgstr "Die Bibliothek wurde nicht gespeichert"
+
+msgid "An application that runs in a terminal cannot be tested"
+msgstr "Eine Anwendung im Terminal kann nicht getestet werden"
+
+msgid "A sandboxed application cannot use a library of the system"
+msgstr "Eine abgeschottete Anwendung kann keine Bibliothek des Systems nutzen"
+
+msgid "never into browsers, password managers or Lume itself"
+msgstr "nie in Browser, Passwortmanager oder Lume selbst"
+
+msgid "only into games that the user marked as offline, in Settings > Developer"
+msgstr "nur in Spiele, die unter Einstellungen > Entwickler als offline markiert sind"
+
+msgid "reading {} ({} KB)"
+msgstr "{} wird gelesen ({} KB)"
+
+msgid "64-bit ELF library for x86-64"
+msgstr "64-Bit-ELF-Bibliothek für x86-64"
+
+msgid "looking for dependencies"
+msgstr "Abhängigkeiten werden gesucht"
+
+msgid "{} may receive a library"
+msgstr "{} darf eine Bibliothek erhalten"
+
+msgid "opening a test of {}"
+msgstr "Test von {} wird geöffnet"
+
+msgid "Compatible."
+msgstr "Kompatibel."
+
+msgid "{} → not found"
+msgstr "{} → nicht gefunden"
+
+msgid "dependencies found: {}"
+msgstr "gefundene Abhängigkeiten: {}"
+
+msgid "library loaded"
+msgstr "Bibliothek geladen"
+
+msgid "the application stayed open for {} s"
+msgstr "die Anwendung blieb {} s offen"
+
+msgid "test closed"
+msgstr "Test geschlossen"
+
+msgid "The file name has unusual characters"
+msgstr "Der Dateiname enthält ungewöhnliche Zeichen"
+
+msgid "Rename it with only letters, digits and ._+- and choose it again."
+msgstr "Benennen Sie sie nur mit Buchstaben, Ziffern und ._+- um und wählen Sie sie erneut."
+
+msgid "Could not prepare the test: {}"
+msgstr "Der Test konnte nicht vorbereitet werden: {}"
+
+msgid "Free some space and try again."
+msgstr "Geben Sie Speicherplatz frei und versuchen Sie es erneut."
+
+msgid "This application cannot get a library. Choose another one."
+msgstr "Diese Anwendung kann keine Bibliothek erhalten. Wählen Sie eine andere."
+
+msgid "Could not run ldd: {}"
+msgstr "ldd konnte nicht ausgeführt werden: {}"
+
+msgid "Install glibc again and choose the library again."
+msgstr "Installieren Sie glibc neu und wählen Sie die Bibliothek erneut."
+
+msgid "The loader refuses this file"
+msgstr "Der Lader lehnt diese Datei ab"
+
+msgid "Build it again as a shared library and choose it again."
+msgstr "Bauen Sie sie erneut als gemeinsam genutzte Bibliothek und wählen Sie sie erneut."
+
+msgid "Install the package that brings {} and choose the library again."
+msgstr "Installieren Sie das Paket mit {} und wählen Sie die Bibliothek erneut."
+
+msgid "Could not open {}: {}"
+msgstr "{} konnte nicht geöffnet werden: {}"
+
+msgid "Open it once from the menu and try again."
+msgstr "Öffnen Sie sie einmal über das Menü und versuchen Sie es erneut."
+
+msgid "{} closed with the library in it"
+msgstr "{} wurde mit der Bibliothek beendet"
+
+msgid "The library is not compatible with this application."
+msgstr "Die Bibliothek ist mit dieser Anwendung nicht kompatibel."
+
+msgid "{} closed before loading the library"
+msgstr "{} wurde vor dem Laden der Bibliothek beendet"
+
+msgid "Close its open windows and try again. Some applications cannot load one."
+msgstr "Schließen Sie die offenen Fenster und versuchen Sie es erneut. Manche Anwendungen können keine laden."
+
+msgid "{} did not load the library"
+msgstr "{} hat die Bibliothek nicht geladen"
+
+msgid "It may be a script or a sandboxed program that drops it. Choose another one."
+msgstr "Vielleicht ist es ein Skript oder ein abgeschottetes Programm, das sie verwirft. Wählen Sie eine andere."
+
+msgid "Could not read the file: {}"
+msgstr "Die Datei konnte nicht gelesen werden: {}"
+
+msgid "Choose a file you can read."
+msgstr "Wählen Sie eine Datei, die Sie lesen können."
+
+msgid "That is not a file"
+msgstr "Das ist keine Datei"
+
+msgid "Choose a .so library."
+msgstr "Wählen Sie eine .so-Bibliothek."
+
+msgid "The file is larger than 64 MB"
+msgstr "Die Datei ist größer als 64 MB"
+
+msgid "Choose a smaller library."
+msgstr "Wählen Sie eine kleinere Bibliothek."
+
+msgid "That is not a library"
+msgstr "Das ist keine Bibliothek"
+
+msgid "Choose a .so built for Linux."
+msgstr "Wählen Sie eine für Linux gebaute .so."
+
+msgid "It is not built for 64-bit x86"
+msgstr "Sie ist nicht für 64-Bit-x86 gebaut"
+
+msgid "Build it for x86-64 and choose it again."
+msgstr "Bauen Sie sie für x86-64 und wählen Sie sie erneut."
+
+msgid "It is a program, not a shared library"
+msgstr "Das ist ein Programm, keine gemeinsam genutzte Bibliothek"
+
+msgid "Build it with -shared and choose it again."
+msgstr "Bauen Sie sie mit -shared und wählen Sie sie erneut."
+
+msgid "Choose a library"
+msgstr "Bibliothek wählen"
+
+msgid "Libraries ({})"
+msgstr "Bibliotheken ({})"
+
+msgid "The system loads no library of its own."
+msgstr "Das System lädt keine eigene Bibliothek."
+
+msgid "Part of the system, loaded when Lume opens the application. Nothing here can be changed."
+msgstr "Teil des Systems, wird geladen, wenn Lume die Anwendung öffnet. Hier lässt sich nichts ändern."
+
+msgid "Refused"
+msgstr "Abgelehnt"

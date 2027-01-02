@@ -189,7 +189,8 @@ pub(super) fn appearance_rows(prefs: &Prefs) -> Vec<Row> {
     use settings::*;
     let mut list = vec![
         heading("Colors"),
-        segments("Theme", "Automatic uses light from 7:00 to 19:00", &THEME),
+        segments("Style", "Beacon is the Lume default", &STYLE),
+        segments("Mode", "Automatic uses light from 7:00 to 19:00", &THEME),
         row(
             "Accent color",
             "Selections and active buttons",

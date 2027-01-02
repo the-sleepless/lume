@@ -49,5 +49,11 @@ package() {
         install -Dm644 "$startdir/../$notice" "$pkgdir/usr/share/licenses/$pkgname/$notice"
     done
     install -Dm644 -t "$pkgdir/usr/share/konsole" "$startdir"/../assets/konsole/*.colorscheme
+    local library app
+    for library in "$startdir"/../assets/libraries/*/*.so; do
+        [[ -e $library ]] || continue
+        app=$(basename "$(dirname "$library")")
+        install -Dm755 "$library" "$pkgdir/usr/lib/lume/libraries/$app/$(basename "$library")"
+    done
     install -Dm644 "$startdir/../assets/lume.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/lume.svg"
 }
