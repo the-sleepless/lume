@@ -46,10 +46,22 @@ pub use toast::*;
 use view::*;
 
 const SIDE: i32 = 248;
+/// Below this width, as on half a small screen, the sidebar and the margins
+/// give room to the controls.
+const NARROW: i32 = 640;
 /// Where the page starts to scroll, under its title.
 const DROPDOWN_ROWS: usize = 7;
 const TOP: i32 = 64;
 const MARGIN: i32 = 28;
+
+/// The widths of the sidebar and of the margins beside a page.
+fn columns(width: i32) -> (i32, i32) {
+    if width < NARROW {
+        (200, 16)
+    } else {
+        (SIDE, MARGIN)
+    }
+}
 const ROW: i32 = 54;
 /// A row whose control goes under its texts.
 const TALL_ROW: i32 = 98;
@@ -180,14 +192,15 @@ pub fn paint(
         focus: prefs.focus,
         trash: prefs.trash,
     };
+    let (side, margin) = columns(width);
     view.canvas
         .rounded((0, 0, width, height), 0, theme::ground());
     view.canvas
-        .rounded((0, 0, SIDE, height), 0, theme::surface());
-    view.canvas.upright(SIDE, 0, height);
+        .rounded((0, 0, side, height), 0, theme::surface());
+    view.canvas.upright(side, 0, height);
 
-    let content = (width - SIDE - MARGIN * 2).clamp(240, 700);
-    let x = SIDE + (width - SIDE - content) / 2;
+    let content = (width - side - margin * 2).clamp(240, 700);
+    let x = side + (width - side - content) / 2;
     let search = apps::fold(prefs.search.text());
 
     const BAR: i32 = 64;
@@ -246,7 +259,7 @@ pub fn paint(
     view.canvas.clip = (0, height);
 
     if pending > 0 {
-        view.canvas.divider(SIDE + 1, bottom, width - SIDE - 1);
+        view.canvas.divider(side + 1, bottom, width - side - 1);
         let top = bottom + 15;
         let apply_width = view.button_width("Apply") + 36;
         let mut at = x + content - apply_width;
@@ -264,7 +277,7 @@ pub fn paint(
     };
     view.title(header, TITLE, x, 42, x + content);
 
-    let field = (12, 6, SIDE - 24, 34);
+    let field = (12, 6, side - 24, 34);
     let style = Style {
         search: true,
         focused: prefs.focus == Some(Field::Search),
@@ -279,14 +292,14 @@ pub fn paint(
     let mut top = SEARCH;
     for (section, pages) in SECTIONS {
         if header == HEADER {
-            view.caption(section, 23, top + 21, SIDE - 12);
+            view.caption(section, 23, top + 21, side - 12);
         } else {
-            view.canvas.divider(23, top + header / 2, SIDE - 46);
+            view.canvas.divider(23, top + header / 2, side - 46);
         }
         top += header;
         for &index in pages {
             let (name, icon) = PAGES[index];
-            let area = (12, top, SIDE - 24, step);
+            let area = (12, top, side - 24, step);
             let act = Act::Page(index);
             let current = index == prefs.page && prefs.search.is_empty();
             if current {
@@ -475,7 +488,7 @@ pub fn paint(
         view.canvas.rounded((x - 4, y + h + 2, w + 8, 2), 1, color);
         view.canvas.rounded((x - 4, y - 4, 2, h + 8), 1, color);
         view.canvas.rounded((x + w + 2, y - 4, 2, h + 8), 1, color);
-        if std::mem::take(&mut prefs.follow) && x > SIDE && prefs.dropdown.is_none() {
+        if std::mem::take(&mut prefs.follow) && x > side && prefs.dropdown.is_none() {
             let wanted = if y < TOP {
                 prefs.scroll + y - TOP - 12
             } else if y + h > bottom {

@@ -27,11 +27,15 @@ use crate::{
         render::{Effect, Transition},
     },
     services::settings,
+    shell::decor::title_and_app,
     state::Lume,
 };
 use smithay::xwayland::X11Surface;
 
 const KDE_PLATFORM: &str = "/usr/lib/qt6/plugins/platformthemes/KDEPlasmaPlatformTheme6.so";
+
+/// A part of the name of the window that asks for the administrator's password.
+const AGENT: &str = "polkit";
 
 /// The name programs know this desktop by.
 pub const DESKTOP: &str = "Lume";
@@ -151,6 +155,7 @@ impl Lume {
         let terminal = self.terminal();
         let id = match terminal.as_str() {
             "konsole" => "org.kde.konsole",
+            "alacritty" => "Alacritty",
             other => other,
         };
         // The shortcut opens the application too, so it gets its libraries.
@@ -217,6 +222,21 @@ impl Lume {
         self.seat.get_keyboard()?.current_focus()?.surface()
     }
 
+    /// A request for the administrator's password stays above the window that
+    /// was clicked, usually the one that asked: hidden behind it, it waits
+    /// unseen and the next request fails.
+    fn keep_password_requests_in_sight(&mut self, focused: &Window) {
+        let requests: Vec<Window> = self
+            .space
+            .elements()
+            .filter(|window| *window != focused && title_and_app(window).1.contains(AGENT))
+            .cloned()
+            .collect();
+        for window in requests {
+            self.space.raise_element(&window, false);
+        }
+    }
+
     pub fn focus(&mut self, window: Option<Window>) {
         // X11 menus and tooltips: their application keeps the keyboard.
         if window.as_ref().is_some_and(unmanaged) {
@@ -233,6 +253,7 @@ impl Lume {
             {
                 eprintln!("xwayland: {error}");
             }
+            self.keep_password_requests_in_sight(window);
         } else {
             for window in self.space.elements() {
                 window.set_activated(false);
@@ -668,6 +689,10 @@ impl Lume {
             .collect();
         for window in lost {
             let location = area.loc + Point::from((40, 40 + self.bar_height(&window)));
+            // Half of a screen that is gone is no size for another one.
+            if self.is_snapped(&window) {
+                self.unmaximize(&window);
+            }
             self.space.map_element(window, location, false);
         }
         self.refit_maximized();

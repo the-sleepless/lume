@@ -279,6 +279,15 @@ fn menu_picture(properties: &HashMap<String, OwnedVariant>) -> Option<Arc<Pixels
     png(&data)
 }
 
+/// A menu label without its access key: `_` marks it, `__` is one underscore.
+fn plain(label: &str) -> String {
+    label
+        .split("__")
+        .map(|part| part.replace('_', ""))
+        .collect::<Vec<_>>()
+        .join("_")
+}
+
 fn entries(node: Node, prefix: &str, theme: &str, list: &mut Vec<Entry>) {
     for child in node.2 {
         let Ok(child) = Node::try_from(child) else {
@@ -296,7 +305,7 @@ fn entries(node: Node, prefix: &str, theme: &str, list: &mut Vec<Entry>) {
         {
             continue;
         }
-        let label = text(&child.1, "label").replace('_', "");
+        let label = plain(&text(&child.1, "label"));
         let label = if prefix.is_empty() {
             label
         } else {
@@ -308,6 +317,12 @@ fn entries(node: Node, prefix: &str, theme: &str, list: &mut Vec<Entry>) {
                 if let Some(path) = themed_file(theme, &icon_name) {
                     icon_name = path.to_string_lossy().into_owned();
                 }
+                let on = child
+                    .1
+                    .get("toggle-state")
+                    .and_then(|value| value.downcast_ref::<i32>().ok())
+                    == Some(1);
+                let label = if on { format!("✓ {label}") } else { label };
                 list.push(Entry {
                     id: child.0,
                     label,
@@ -506,6 +521,12 @@ impl Tray {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn access_keys_leave_the_label() {
+        assert_eq!(plain("_Quit"), "Quit");
+        assert_eq!(plain("my__file _x"), "my_file x");
+    }
 
     #[test]
     fn menu_pictures_are_decoded_only_within_limits() {

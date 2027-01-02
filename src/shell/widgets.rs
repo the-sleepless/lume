@@ -67,7 +67,63 @@ fn size(kind: &str) -> Size<i32, Logical> {
     .into()
 }
 
+/// Space left between widgets placed by a click.
+const GAP: i32 = 16;
+
+/// The centre nearest to the middle of `screen` where a widget of `size`
+/// covers none of the `taken` areas; the middle when the screen is full.
+fn free_spot(
+    screen: Rectangle<i32, Logical>,
+    size: Size<i32, Logical>,
+    taken: &[Rectangle<i32, Logical>],
+) -> Point<i32, Logical> {
+    let middle = screen.loc + Point::from((screen.size.w / 2, screen.size.h / 2));
+    let half = Point::from((size.w / 2, size.h / 2));
+    // Places that touch a side of a widget already there, besides the middle.
+    let across = taken.iter().flat_map(|area| {
+        [
+            area.loc.x - size.w - GAP,
+            area.loc.x,
+            area.loc.x + area.size.w + GAP,
+        ]
+    });
+    let down = taken.iter().flat_map(|area| {
+        [
+            area.loc.y - size.h - GAP,
+            area.loc.y,
+            area.loc.y + area.size.h + GAP,
+        ]
+    });
+    let across: Vec<i32> = across.chain([middle.x - half.x]).collect();
+    let down: Vec<i32> = down.chain([middle.y - half.y]).collect();
+    across
+        .iter()
+        .flat_map(|&x| down.iter().map(move |&y| Point::from((x, y))))
+        .filter(|&corner| {
+            let area = Rectangle::new(corner, size);
+            screen.contains_rect(area) && !taken.iter().any(|other| other.overlaps(area))
+        })
+        .map(|corner| corner + half)
+        .min_by_key(|at| {
+            let (x, y) = (at.x - middle.x, at.y - middle.y);
+            x * x + y * y
+        })
+        .unwrap_or(middle)
+}
+
 impl Lume {
+    /// Where a widget chosen without being dragged goes.
+    pub fn widget_place(&self, kind: &str) -> Option<Point<i32, Logical>> {
+        let taken: Vec<_> = self
+            .shell
+            .widgets
+            .list
+            .iter()
+            .filter_map(|spec| self.widget_area(spec))
+            .collect();
+        Some(free_spot(self.work_area()?, size(kind), &taken))
+    }
+
     fn widget_area(&self, spec: &Spec) -> Option<Rectangle<i32, Logical>> {
         let screen = self.work_area()?;
         let size = size(&spec.kind);
@@ -263,6 +319,10 @@ impl Lume {
         let (ctrl, shift) = self.modifiers();
         if (ctrl && matches!(key, Keysym::v | Keysym::V)) || (shift && key == Keysym::Insert) {
             self.request_paste();
+            return;
+        }
+        // Other shortcuts would write their letter.
+        if ctrl {
             return;
         }
         let Some(spec) = self.shell.widgets.list.iter_mut().find(|s| s.id == id) else {
@@ -466,5 +526,30 @@ fn note(
         let x = 17 + theme::raw_width(Some(font), last);
         let y = 40 + shown.len().saturating_sub(1) as i32 * LINE;
         canvas.rounded((x, y - 13, 2, 16), 1, accent());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn widgets_placed_by_a_click_do_not_cover_each_other() {
+        let screen = Rectangle::new((0, 30).into(), (1280, 690).into());
+        let mut taken = Vec::new();
+        for kind in ["clock", "system", "note", "spotify", "note"] {
+            let size = size(kind);
+            let at = free_spot(screen, size, &taken);
+            let area = Rectangle::new(at - Point::from((size.w / 2, size.h / 2)), size);
+            assert!(screen.contains_rect(area), "{kind}");
+            assert!(
+                taken
+                    .iter()
+                    .all(|other: &Rectangle<_, _>| !other.overlaps(area))
+            );
+            taken.push(area);
+        }
+        let small = Rectangle::new((0, 0).into(), (200, 100).into());
+        assert_eq!(free_spot(small, size("note"), &[]), (100, 50).into());
     }
 }

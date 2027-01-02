@@ -516,7 +516,7 @@ impl Job {
             )
         })?;
         let result = self.watch(staged, app, &mut child);
-        end(&mut child);
+        end(&mut child, staged);
         result
     }
 
@@ -560,7 +560,7 @@ impl Job {
 }
 
 /// Ends the trial with all that it started, including what left its group.
-fn end(child: &mut Child) {
+fn end(child: &mut Child, staged: &Path) {
     let group = child.id();
     let _ = Command::new("kill")
         .args(["-TERM", "--", &format!("-{group}")])
@@ -571,6 +571,13 @@ fn end(child: &mut Child) {
         .args(["-KILL", "--", &format!("-{group}")])
         .stderr(Stdio::null())
         .status();
+    // What started a group of its own still has the file of this test.
+    for pid in holders(staged) {
+        let _ = Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status();
+    }
     let _ = child.wait();
 }
 

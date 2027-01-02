@@ -67,6 +67,14 @@ fn only_the_application_keeps_the_libraries() {
     assert!(!has("/usr/bin/bash", &["-c", "cat /proc/self/maps; true"]));
     let script = format!("{} {maps}; true", helper.display());
     assert!(has("/usr/bin/bash", &["-c", &script]));
+    // Named from where the script stands, it is judged the same way.
+    let from = |folder: &Path, name: &str| {
+        let script = format!("cd {} && ./{name} {maps}; true", folder.display());
+        has("/usr/bin/bash", &["-c", &script])
+    };
+    assert!(from(&app, "helper"));
+    assert!(!from(Path::new("/usr/bin"), "cat"));
+    assert!(!from(Path::new("/usr/lib"), "../bin/cat"));
     // A program in the application's folder is part of it, and others are not.
     let main = main.to_str().unwrap();
     assert!(has(

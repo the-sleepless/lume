@@ -166,7 +166,9 @@ impl Lume {
             }))
             .args(["sh", "-c"])
             .arg(format!("exec {}", launching::with_arguments(&app, &exec)));
-        let check = autoinject::check(path.clone().into(), staged, name, allowed, trial);
+        // The log puts it inside sentences, where it is not translated by itself.
+        let shown = crate::i18n::tr(&name).to_string();
+        let check = autoinject::check(path.clone().into(), staged, shown, allowed, trial);
         if let Some(dialog) = self.prefs().and_then(|prefs| prefs.inject.as_mut()) {
             dialog.path = path;
             dialog.checking = Some(check);

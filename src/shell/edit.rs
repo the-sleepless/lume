@@ -1082,10 +1082,10 @@ impl Lume {
         if let Some(kind) = id.strip_prefix(WIDGET) {
             let over = at.is_some_and(|at| self.over_panel(at) || self.over_edit(at));
             if !over {
-                let middle = self
-                    .work_area()
-                    .map(|area| area.loc + Point::from((area.size.w / 2, area.size.h / 2)));
-                if let Some(at) = at.map(|at| at.to_i32_round()).or(middle) {
+                let place = at
+                    .map(|at| at.to_i32_round())
+                    .or_else(|| self.widget_place(kind));
+                if let Some(at) = place {
                     self.add_widget(kind, at);
                 }
             }

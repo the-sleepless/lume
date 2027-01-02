@@ -34,18 +34,18 @@ impl View<'_> {
                     .sum();
                 buttons - 8
             }
-            Control::Select(..) => CONTROL,
-            Control::Picture(..) => 370,
+            Control::Select(..) => CONTROL.min(width),
+            Control::Picture(..) => 370.min(width),
             Control::Blocked => self.width("Unavailable"),
-            Control::Slider(_, value) => CONTROL + self.width(value) + 16,
-            Control::Level(..) => CONTROL + 104,
+            Control::Slider(_, value) => (CONTROL + self.width(value) + 16).min(width),
+            Control::Level(..) => (CONTROL + 104).min(width),
             Control::Value(value) => self.width(value).min(width - 230),
             Control::Progress(_) => PROGRESS,
             Control::Switch(..) => 42,
             Control::Library(..) => 220,
             Control::Shipped(..) => 120,
             Control::Toggle(_, _, remove) => 42 + if remove.is_some() { 112 } else { 0 },
-            Control::Field(..) => 360,
+            Control::Field(..) => 360.min(width),
             Control::Accents(setting, _) => setting.options.len() as i32 * SWATCH - 8,
             _ => 0,
         }
@@ -174,8 +174,12 @@ impl View<'_> {
                     at += button + 8;
                 }
             }
-            Control::Select(value, menu) => self.select(&value, menu, (left, middle)),
-            Control::Picture(key, name) => self.picture(key, &name, (left, middle)),
+            Control::Select(value, menu) => {
+                self.select(&value, menu, (left, middle), control_width);
+            }
+            Control::Picture(key, name) => {
+                self.picture(key, &name, (left, middle), control_width);
+            }
             Control::Blocked => {
                 self.write("Unavailable", left, middle + 5, right + 1, dim());
             }
@@ -202,7 +206,8 @@ impl View<'_> {
                 self.write(&value, left, middle + 5, right + 1, dim());
             }
             Control::Field(value, placeholder, field, submit) => {
-                self.field(&value, placeholder, (field, submit), (left, middle));
+                let submit = (field, submit);
+                self.field(&value, placeholder, submit, (left, middle), control_width);
             }
             Control::Accents(setting, hue) => self.accents(setting, hue, (left, middle)),
             Control::Wallpapers(chosen) => height = self.wallpaper_cards(chosen, (x, y), width),
@@ -308,25 +313,27 @@ impl View<'_> {
         tall - 34
     }
 
-    fn select(&mut self, value: &str, menu: Menu, (left, middle): (i32, i32)) {
-        let area = (left, middle - 17, CONTROL, 34);
+    fn select(&mut self, value: &str, menu: Menu, (left, middle): (i32, i32), wide: i32) {
+        let area = (left, middle - 17, wide, 34);
         let act = Act::Open(menu);
         self.canvas.rounded(area, 9, theme::well());
         self.canvas.ring(area, 9, 1, theme::line());
         if self.hover.as_ref() == Some(&act) {
             self.canvas.rounded(area, 9, soft());
         }
-        self.write(value, left + 13, middle + 5, left + CONTROL - 32, text());
-        let (cx, cy) = ((left + CONTROL - 17) as f32, (middle - 2) as f32);
+        self.write(value, left + 13, middle + 5, left + wide - 32, text());
+        let (cx, cy) = ((left + wide - 17) as f32, (middle - 2) as f32);
         self.canvas.line((cx - 4.0, cy), (cx, cy + 4.0), dim());
         self.canvas.line((cx, cy + 4.0), (cx + 4.0, cy), dim());
         self.hit(area, act);
     }
 
-    fn picture(&mut self, key: &'static str, name: &str, (left, middle): (i32, i32)) {
+    fn picture(&mut self, key: &'static str, name: &str, (left, middle): (i32, i32), wide: i32) {
         let shown = if name.is_empty() { "No picture" } else { name };
-        self.write(shown, left, middle + 5, left + 172, dim());
-        let choose = if name.is_empty() { 282 } else { 180 };
+        // The buttons keep to the end; the name gives them the room.
+        let short = 370 - wide;
+        self.write(shown, left, middle + 5, left + 172 - short, dim());
+        let choose = if name.is_empty() { 282 } else { 180 } - short;
         self.button(
             (left + choose, middle - 16, 88, 32),
             "Choose…",
@@ -335,7 +342,8 @@ impl View<'_> {
         );
         if !name.is_empty() {
             let remove = Act::Choose(key, String::new());
-            self.button((left + 276, middle - 16, 94, 32), "Remove", remove, false);
+            let at = left + 276 - short;
+            self.button((at, middle - 16, 94, 32), "Remove", remove, false);
         }
     }
 
@@ -355,9 +363,10 @@ impl View<'_> {
         let fraction =
             shown.saturating_sub(setting.min) as f32 / (largest - setting.min).max(1) as f32;
         let knob = Knob::Setting(index_of(setting));
-        let start = left + control_width - CONTROL;
+        let track = CONTROL.min(control_width - self.width(value) - 16);
+        let start = left + control_width - track;
         self.write_end(value, start - 16, middle + 5, dim());
-        self.slider(knob, fraction, (start, middle, CONTROL), true);
+        self.slider(knob, fraction, (start, middle, track), true);
     }
 
     fn level(
@@ -384,12 +393,13 @@ impl View<'_> {
         } else {
             format!("{}%", level.volume)
         };
-        let start = left + control_width - CONTROL;
+        let track = CONTROL.min(control_width - 104);
+        let start = left + control_width - track;
         self.write_end(&value, start - 16, middle + 5, dim());
         self.slider(
             Knob::Level(target),
             level.volume as f32 / 100.0,
-            (start, middle, CONTROL),
+            (start, middle, track),
             !level.muted,
         );
     }
@@ -400,8 +410,11 @@ impl View<'_> {
         placeholder: &str,
         (field, submit): (Field, Option<(&str, Act)>),
         (left, middle): (i32, i32),
+        wide: i32,
     ) {
-        let area = (left, middle - 17, 264, 34);
+        // The button beside it takes 96.
+        let long = 264.min(wide - 96);
+        let area = (left, middle - 17, long, 34);
         let style = Style {
             secret: field == Field::Password,
             search: false,
@@ -411,7 +424,7 @@ impl View<'_> {
         self.hit(area, Act::Focus(field));
         if let Some(submit) = submit {
             let (label, act) = submit;
-            self.button((left + 272, middle - 16, 88, 32), label, act, false);
+            self.button((left + long + 8, middle - 16, 88, 32), label, act, false);
         }
     }
 

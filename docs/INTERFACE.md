@@ -35,7 +35,7 @@ Two styles, each dark and light (Settings > Appearance: Style, Mode). **Beacon**
 
 A hand over what can be clicked, a text cursor over fields, resize arrows on edges, and the loading pointer after a launch until a window shows (8 s at most). Over a window the pointer is the application's.
 
-Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V and Shift+Insert work, right-click offers Paste, search fields show a magnifier. A field takes typing only once it has the focus (search fields of menus have it when they open). Password fields mask and paste but never copy or cut; this includes the lock screen, so the clipboard can be pasted there.
+Every text field is `shell::input::Input`: click places the cursor, Ctrl+A/C/X/V and Shift+Insert work, right-click offers Paste, search fields show a magnifier. A field takes typing only once it has the focus (search fields of menus have it when they open). Password fields mask and paste but never copy or cut; this includes the lock screen, so the clipboard can be pasted there. The note widget is the exception: it types at its end, with Backspace, Enter and Ctrl+V.
 
 ## Panels and dock
 
@@ -60,7 +60,7 @@ Drag an item to reorder or move it between panels (it may appear more than once)
 
 ## System tray
 
-One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, with no plate behind them. Dragging an icon moves it among its kind, and the order is kept; an icon never dragged, such as a new application's, stays in its usual place. An application's icon that refuses the left click opens its menu. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone, and it glows while there is voice. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once (also in Settings > Desktop); application icons always show, and so does the one of [assistants](ASSISTANTS.md) while their server is on. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
+One panel item holding the system icons (network, battery, clipboard, notifications, volume, power) and, after them, running applications' icons, with no plate behind them. Dragging an icon moves it among its kind, and the order is kept; an icon never dragged, such as a new application's, stays in its usual place. An application's icon that refuses the left click opens its menu, where checked entries carry a mark. A microphone icon appears while an application records from one; a click mutes or unmutes every microphone, and it glows while there is voice. **Configure system tray** in its context menu (or Configure in panel edit mode) opens a popup beside it that turns each system icon on or off at once (also in Settings > Desktop); application icons always show, and so does the one of [assistants](ASSISTANTS.md) while their server is on. Panels saved with separate system items get one tray in their place, and icons that were on no panel start off.
 
 ## Application menu
 
@@ -128,6 +128,7 @@ Looked up in the chosen pack, then Papirus, Breeze, hicolor, Adwaita and `/usr/s
 - Alt+Tab shows the contents of the desktop's windows, minimized included, while Alt is held; a quick press goes back to the previous one. The pictures shrink when there are many.
 - A shortcut of Lume or of an application is not passed to the focused window: its key never arrives and, until Ctrl, Alt or Super are released, the window has no keyboard.
 - New windows open centred on the pointer's monitor (dialogs over their parent) and shrink to fit the free area. Floating windows cast a shadow.
+- The windows of a monitor that is removed move to another one; those that filled half of it take their own size again. A request for the administrator's password stays above the window that was clicked.
 - Settings > Display and the brightness keys set the brightness. With no backlight (desktop monitors) the picture itself is dimmed, from 25% to 100%, 75% by default.
 - Media keys control the Spotify player. Laptops warn at 15% and 5% of battery.
 - Application search also reads generic names and keywords, ranked.
@@ -198,6 +199,10 @@ Up to three popups, newest on top; a full stack drops the oldest non-critical on
 ## Opening applications
 
 Settings > Opening apps adds arguments to every application or to one. They apply from the menu, the dock, autostart, desktop icons and, through copies of the desktop files in `~/.local/share/lume/launch`, from other programs such as a file manager; a desktop file in the user's own folder comes before the copy. The same page can give `--force-renderer-accessibility` to all Electron and Chromium applications or to chosen ones, so assistants can read them.
+
+## Auto inject
+
+Settings > Auto inject loads a `.so` library into an application every time Lume opens it; the switch and each change ask for the administrator password. Adding one opens a window that checks the file (64-bit ELF, dependencies, an application that may receive it, a test run of it), with a short log, and Apply waits until it passes. The copy that is loaded belongs to the system, so updating the library means choosing it again. Only the application itself gets it, not what it runs. **Advanced** lists the libraries the Lume package ships, with nothing to change.
 
 ## Lock screen and session
 

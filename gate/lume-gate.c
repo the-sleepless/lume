@@ -84,6 +84,18 @@ __attribute__((constructor)) static void start(void)
     loaded = getpid();
 }
 
+/* By the folder itself: a relative path or a link names it in other ways. */
+static int shared(const char *directory)
+{
+    struct stat asked, listed;
+    if (stat(directory, &asked))
+        return 0;
+    for (const char *const *entry = SHARED; *entry; entry++)
+        if (!stat(*entry, &listed) && asked.st_dev == listed.st_dev && asked.st_ino == listed.st_ino)
+            return 1;
+    return 0;
+}
+
 /* Whether the program at `path` is still the application. */
 static int ours(const char *path, int replacing)
 {
@@ -94,17 +106,28 @@ static int ours(const char *path, int replacing)
         return 0;
     if (target.st_dev == self.st_dev && target.st_ino == self.st_ino)
         return 1;
+    /* `./program`, as scripts write it, after `cd` into their folder. */
+    char full[PATH_MAX], parent[PATH_MAX];
+    if (path[0] != '/') {
+        while (!strncmp(path, "./", 2))
+            path += 2;
+        if (!getcwd(full, sizeof full))
+            return 0;
+        size_t used = strlen(full);
+        if ((size_t)snprintf(full + used, sizeof full - used, "/%s", path) >= sizeof full - used)
+            return 0;
+        path = full;
+    }
     if (shell) {
-        char parent[PATH_MAX];
         const char *slash = strrchr(path, '/');
         if (!slash || (size_t)(slash - path) >= sizeof parent)
             return 0;
         memcpy(parent, path, slash - path);
         parent[slash - path] = '\0';
-        return parent[0] == '/' && !one_of(parent, SHARED);
+        return !shared(parent);
     }
     size_t length = strlen(folder);
-    return length && !one_of(folder, SHARED) && !strncmp(path, folder, length) && path[length] == '/';
+    return length && !shared(folder) && !strncmp(path, folder, length) && path[length] == '/';
 }
 
 static size_t count(char *const list[])
@@ -120,7 +143,7 @@ static size_t room(char *const in[])
 {
     size_t length = 0;
     for (; in && *in; in++)
-        if (!strncmp(*in, NAME, NAME_LENGTH))
+        if (!strncmp(*in, NAME, NAME_LENGTH) && strlen(*in) > length)
             length = strlen(*in);
     return strlen(preload) + length + 2;
 }
