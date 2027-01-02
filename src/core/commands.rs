@@ -269,9 +269,14 @@ impl Lume {
                 return Err(ONLINE.into());
             }
             // Detached, so that the application does not end with this command.
-            let mut run = self.app_command(&bare, "env");
-            run.arg(format!("LD_PRELOAD={library}"))
-                .args(["setsid", "--fork", "sh", "-c", &exec]);
+            // `env` after `setsid`, so the libraries start with the shell.
+            let mut run = self.app_command(&bare, "setsid");
+            run.args(["--fork", "env"])
+                .arg(format!(
+                    "LD_PRELOAD={}",
+                    autoinject::joined(&[library.into()])
+                ))
+                .args(["sh", "-c", &exec]);
             return Ok(Run {
                 command: run,
                 root: None,

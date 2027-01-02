@@ -7,7 +7,7 @@ use std::{
 
 use crate::services::process::Detach;
 use crate::{
-    services::{appearance, apps, autostart, cleanup, launching, settings},
+    services::{appearance, apps, autoinject, autostart, cleanup, launching, settings},
     state::Lume,
 };
 
@@ -101,18 +101,38 @@ impl Lume {
                 .trim_start_matches("cmd:")
                 .trim_end_matches(".desktop");
             let file = format!("{id}.desktop");
-            // Added commands are not applications, so nothing is added to them.
-            let exec = if entry.id.starts_with("xdg:") && self.shell.menu.has(&file) {
-                launching::command(&file, &entry.command)
+            // Added commands are not applications, so no arguments are added to
+            // them; nor to an entry named unlike its application.
+            let (id, exec) = if entry.id.starts_with("xdg:") && self.shell.menu.has(&file) {
+                (id.to_string(), launching::command(&file, &entry.command))
             } else {
-                entry.command.clone()
+                with_libraries(id, &entry.command)
             };
-            let mut command = self.app_command(id, "sh");
+            let mut command = self.app_command(&id, "sh");
             command.args(["-c", &exec]);
             if let Err(error) = command.detach() {
                 eprintln!("failed to start {}: {error}", entry.name);
             }
         }
+    }
+}
+
+/// A startup command with the libraries of the application it opens, and the id
+/// it then runs as. Without one, the command and `id` as they are.
+fn with_libraries(id: &str, command: &str) -> (String, String) {
+    let receivers = autoinject::receivers();
+    let opened = (!receivers.is_empty()).then(apps::list).and_then(|apps| {
+        apps.iter()
+            .filter(|app| receivers.contains(autoinject::bare(&app.id)))
+            .find(|app| launching::same_application(command, &app.exec))
+            .map(|app| autoinject::bare(&app.id).to_string())
+    });
+    match opened {
+        Some(app) => {
+            let exec = autoinject::preloaded(&app, command.to_string());
+            (app, exec)
+        }
+        None => (id.to_string(), command.to_string()),
     }
 }
 

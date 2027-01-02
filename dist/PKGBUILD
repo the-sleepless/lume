@@ -1,6 +1,6 @@
 pkgname=lume
 pkgver=0.1.0
-pkgrel=22
+pkgrel=23
 pkgdesc="Zzzyra graphical interface"
 arch=(x86_64)
 url="https://github.com/the-sleepless/lume"
@@ -10,7 +10,7 @@ depends=(seatd libinput libxkbcommon mesa libdrm systemd-libs dbus xorg-xwayland
     konsole dolphin kdialog plasma-systemmonitor networkmanager-qt xdg-desktop-portal-kde libpulse sound-theme-freedesktop
     breeze plasma-integration xdg-desktop-portal xdg-desktop-portal-gtk xdg-user-dirs glib2 curl gsettings-desktop-schemas dconf
     pciutils usbutils libpipewire)
-makedepends=(rust clang pkgconf shaderc)
+makedepends=(rust clang gcc pkgconf shaderc)
 optdepends=('vulkan-icd-loader: frame generation for games'
     'noto-fonts-cjk: Chinese, Japanese and Korean text'
     'pipewire-pulse: sound through PipeWire'
@@ -22,6 +22,7 @@ optdepends=('vulkan-icd-loader: frame generation for games'
 options=(!debug !lto)
 
 build() {
+    gcc $CFLAGS $LDFLAGS -shared -fPIC -o "$srcdir/lume-gate.so" "$startdir/../gate/lume-gate.c" -ldl
     cargo build --profile dist --locked --manifest-path "$startdir/../Cargo.toml" --target-dir "${CARGO_TARGET_DIR:-$srcdir/target}"
     cargo build --release --locked --manifest-path "$startdir/../framegen/Cargo.toml" --target-dir "${CARGO_TARGET_DIR:-$srcdir/target}/framegen"
     cargo build --release --locked --manifest-path "$startdir/../mcp/Cargo.toml" --target-dir "${CARGO_TARGET_DIR:-$srcdir/target}/mcp"
@@ -38,6 +39,7 @@ package() {
     install -Dm644 "$startdir/lume.desktop" "$pkgdir/usr/share/wayland-sessions/lume.desktop"
     install -Dm644 "$startdir/lume-portals.conf" "$pkgdir/usr/share/xdg-desktop-portal/lume-portals.conf"
     install -Dm644 "$startdir/lume-check.hook" "$pkgdir/usr/share/libalpm/hooks/lume-check.hook"
+    install -Dm755 "$srcdir/lume-gate.so" "$pkgdir/usr/lib/lume/lume-gate.so"
     install -Dm755 "$startdir/development" "$pkgdir/usr/lib/lume/development"
     install -Dm644 -t "$pkgdir/usr/share/polkit-1/actions" "$startdir/org.zzzyra.lume.development.policy"
     install -Dm755 "$startdir/lume-update" "$pkgdir/usr/lib/lume/update"

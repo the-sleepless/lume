@@ -36,6 +36,9 @@ const STORE: &str = "/var/lib/lume/.libraries";
 /// Libraries the system ships, as `<application>/<name>.so`, loaded whatever
 /// the switch says: only the package puts files there.
 const SYSTEM: &str = "/usr/lib/lume/libraries";
+/// Loaded before the libraries, it keeps them out of what the application runs
+/// (`gate/lume-gate.c`).
+const GATE: &str = "/usr/lib/lume/lume-gate.so";
 /// More is not a library somebody wrote to change an application.
 pub const LARGEST: u64 = 64 * 1024 * 1024;
 /// How long the application has to stay open with the library in it.
@@ -184,10 +187,11 @@ pub fn preloaded(id: &str, exec: String) -> String {
     format!("env LD_PRELOAD={} {exec}", joined(&paths))
 }
 
-/// Paths as `LD_PRELOAD` takes them.
+/// Paths as `LD_PRELOAD` takes them, behind the gate where it is installed.
 pub fn joined(paths: &[PathBuf]) -> String {
-    paths
-        .iter()
+    let gate = Some(PathBuf::from(GATE)).filter(|path| trusted(path));
+    gate.iter()
+        .chain(paths)
         .map(|path| path.display().to_string())
         .collect::<Vec<_>>()
         .join(":")
@@ -241,6 +245,15 @@ fn helper(arguments: &[String], input: &[u8]) -> io::Result<bool> {
         eprint!("{}", String::from_utf8_lossy(&output.stderr));
     }
     Ok(output.status.success())
+}
+
+/// The applications that have a library, the user's or the system's.
+pub fn receivers() -> HashSet<String> {
+    with_state(|state| {
+        let own = state.libraries.iter().map(|(app, _)| app.clone());
+        own.chain(state.system.iter().map(|(app, _)| app.clone()))
+            .collect()
+    })
 }
 
 /// Listed applications whose copy is gone or misses a library of the system.

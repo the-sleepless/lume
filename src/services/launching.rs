@@ -117,6 +117,7 @@ pub fn chromium(exec: &str) -> bool {
     found
 }
 
+#[derive(PartialEq)]
 enum Program {
     File(PathBuf),
     Flatpak(String),
@@ -138,6 +139,18 @@ fn program(exec: &str) -> Option<Program> {
         find(first)?
     };
     Some(Program::File(fs::canonicalize(path).ok()?))
+}
+
+/// Whether a command typed by hand opens the application of `exec`: the same
+/// program, with everything the application's own command gives it.
+pub fn same_application(command: &str, exec: &str) -> bool {
+    let given: Vec<&str> = command.split_whitespace().collect();
+    let needed = exec
+        .split_whitespace()
+        .skip(1)
+        .filter(|word| !word.starts_with(['-', '%', '@']) && !word.contains('='));
+    program(command).is_some_and(|found| program(exec) == Some(found))
+        && needed.into_iter().all(|word| given.contains(&word))
 }
 
 fn flatpak_folders(id: &str) -> [PathBuf; 2] {
@@ -266,6 +279,18 @@ pub fn publish(installed: &[App]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_typed_command_is_matched_to_its_application() {
+        assert!(same_application("/usr/bin/true", "true %U"));
+        assert!(same_application("true --hidden", "/usr/bin/true"));
+        assert!(!same_application("false", "true"));
+        assert!(same_application(
+            "env A=1 true app.asar",
+            "true app.asar %u"
+        ));
+        assert!(!same_application("true other.asar", "true app.asar"));
+    }
 
     #[test]
     fn arguments_go_before_what_the_application_is_given() {
